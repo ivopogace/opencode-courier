@@ -86,6 +86,7 @@ reply_time() {
 tool_state() { jq -c --arg tool "$1" 'select(.type == "tool_use" and .part.tool == $tool) | .part.state'; }
 notices_with() { api "session/$1/message" | jq -c --arg attribute " $2=" '[.data[] | select(.type == "synthetic") | .text | select(contains($attribute))]'; }
 kv() { XDG_DATA_HOME=$XDG_DATA_HOME bun "$ROOT/e2e/kv.ts" "$@"; }
+probe_log() { jq -Rc 'fromjson? // empty' "$WORK/probe.log"; }
 texts() {
   api "session/$1/message" |
     jq -r '.data[] | (.text // empty), (.content[]? | (.text // empty), (.state.content[]?.text // empty),
@@ -425,7 +426,7 @@ run_reports() {
   check "the child's courier_send, called with queue: true, completed as a report" \
     "$(api "session/$child/message" | jq -r '[.data[] | select(.type == "assistant") | .content[]? | select(.type == "tool" and .name == "courier_send") | .state] | length == 1 and (.[0].status == "completed")')"
   check "OpenCode admitted it steered, as every courier message is" \
-    "$(jq -sr --arg parent "$parent" --arg child "$child" '[.[] | select(.type == "session.inbox.enqueued" and .sessionID == $parent and .item.metadata.from == $child and .item.metadata.status == "done")] | length > 0 and all(.item.delivery == "steer")' "$WORK/probe.log")"
+    "$(jq -sr --arg parent "$parent" --arg child "$child" '[.[] | select(.type == "session.inbox.enqueued" and .sessionID == $parent and .item.metadata.from == $child and .item.metadata.status == "done")] | length > 0 and all(.item.delivery == "steer")' <(probe_log))"
 
   scenario "a message without a status is progress: a child that then ends its turn is reported, and the notice says so"
   out=$(prompt "COURIER-PROGRESS")
@@ -721,7 +722,7 @@ run_person_up() {
   check "the grandchild's brief says courier passes it up, and does not ask it to" \
     "$([ "$(has_text "$leaf" "Do not send it up yourself" 10)" = true ] && ! texts "$leaf" | grep -qF "the person's word" && echo true || echo false)"
   check "the grandchild's task prompt reached its inbox marked as courier's" \
-    "$(jq -sr --arg leaf "$leaf" '[.[] | select(.type == "session.inbox.enqueued" and .sessionID == $leaf and .item.type == "user")] | first | .item.metadata.source == "courier" and .item.metadata.task == true' "$WORK/probe.log")"
+    "$(jq -sr --arg leaf "$leaf" '[.[] | select(.type == "session.inbox.enqueued" and .sessionID == $leaf and .item.type == "user")] | first | .item.metadata.source == "courier" and .item.metadata.task == true' <(probe_log))"
   prompt_in "$leaf" "PERSON-SAYS: print the number, do not write a file" >/dev/null
   check "the root replied to the envelope" "$([ -n "$(reply_time "$root" "ROOT HEARD TYPED" 45)" ] && echo true || echo false)"
   check "the middle replied to the envelope" "$([ -n "$(reply_time "$mid" "RELAYER HEARD TYPED" 45)" ] && echo true || echo false)"
@@ -907,7 +908,7 @@ run_depth() {
     "$(has_text "$root" "PARENT TOLD SILENT" 60 >/dev/null; turn_ended "$middle"; end_handled "$middle" "$root" && notices_with "$root" ended | jq -r --arg middle "$middle" 'length == 1 and (.[0] | contains("<courier from=\"" + $middle + "\" ended="))' || echo false)"
   check "every request of a leaf was named a leaf, and the courier's hook left it courier_send, courier_tree, courier_later and courier_cancel alone (#633)" \
     "$(jq -sr --argjson leaves "$leaves" '[.[] | select(.type == "probe.context" and (.sessionID | IN($leaves[])))]
-      | length > 0 and all(.role == "leaf" and '"$LEAF_TOOLS"')' "$WORK/probe.log")"
+      | length > 0 and all(.role == "leaf" and '"$LEAF_TOOLS"')' <(probe_log))"
   check "the model saw those four in every request of a leaf, and courier_spawn beside them only where the probe put it back (#633)" \
     "$(jq -sr --argjson leaves "$leaves" '[.[] | select((.session | IN($leaves[])) and (.tools | length > 0))]
       | length > 0 and all(('"$COURIER_TOOLS"' - ["courier_spawn"] | sort) == '"$LEAF_LIST"')' "$WORK/model.log")"
@@ -959,7 +960,7 @@ run_role_entry() {
   check "every request of the leaf named it a leaf, with four of the courier's tools, and the hook saw the role too" \
     "$(jq -sr --arg leaf "$role_leaf" '[.[] | select(.session == $leaf and (.tools | length > 0))]
       | length > 0 and all(.role == "leaf" and '"$LEAF_TOOLS"')' "$WORK/model.log" |
-      grep -qx true && jq -sr --arg leaf "$role_leaf" '[.[] | select(.type == "probe.context" and .sessionID == $leaf)] | length > 0 and all(.role == "leaf")' "$WORK/probe.log" | grep -qx true && echo true || echo false)"
+      grep -qx true && jq -sr --arg leaf "$role_leaf" '[.[] | select(.type == "probe.context" and .sessionID == $leaf)] | length > 0 and all(.role == "leaf")' <(probe_log) | grep -qx true && echo true || echo false)"
   check "the root had no role line, in a part or an entry, until it had started a child, then was named the top of the tree by its entry alone" \
     "$(jq -sr --arg root "$role_root" '[.[] | select(.session == $root and (.tools | length > 0))] | (map(.role) | index("top")) as $i
       | $i > 0 and (.[:$i] | all(.role == null and (.rolePart | not) and (.roleEntry | not))) and (.[$i:] | all(.role == "top" and .roleEntry and (.rolePart | not)))' "$WORK/model.log")"
@@ -1353,7 +1354,7 @@ run_probe() {
   probe_types='["permission.asked","permission.replied","form.created","form.replied","form.cancelled","session.execution.failed"]'
   read_probe() {
     local probed
-    probed=$(jq -sc --arg child "$child" '(map(select(.sessionID == $child)) | first | .pid) as $pid | map(select(.pid == $pid))' "$WORK/probe.log")
+    probed=$(jq -sc --arg child "$child" '(map(select(.sessionID == $child)) | first | .pid) as $pid | map(select(.pid == $pid))' <(probe_log))
     instances=$(jq -c --argjson locations "$locations" '
       [.[] | select(.type == "probe.loaded" or .type == "probe.unloaded")] | group_by(.location)
       | map(select(last.type == "probe.loaded") | .[0].location) + $locations | unique' <<<"$probed")
@@ -1378,7 +1379,7 @@ run_probe() {
   check "the courier subscribes with its modules' types through every hub subscription" \
     "$(grep -qF "courier watch: following $(jq -r 'join(", ")' <<<"$COURIER_TYPES") through " "$WORK/server.log" &&
       ! grep -qF "courier watch: following every event" "$WORK/server.log" && echo true || echo false)"
-  probed=$(jq -sc --arg child "$child" '(map(select(.sessionID == $child)) | first | .pid) as $pid | map(select(.pid == $pid and .sessionID == $child))' "$WORK/probe.log")
+  probed=$(jq -sc --arg child "$child" '(map(select(.sessionID == $child)) | first | .pid) as $pid | map(select(.pid == $pid and .sessionID == $child))' <(probe_log))
   echo "  unfiltered, the child's event types: $(jq -c 'map(select(.id != null and (.type | startswith("probe.") | not)) | .type) | unique' <<<"$probed")"
   check "the unfiltered subscription got the child's streamed step and tool events" \
     "$(jq -r 'map(.type) | any(startswith("session.step.")) and any(startswith("session.tool."))' <<<"$probed")"
@@ -1948,7 +1949,7 @@ run_subagent_role() {
   check "every request of the subagent had no role line, no hook part, and courier_send, courier_tree, courier_later and courier_cancel alone of the courier's tools" \
     "$(jq -sr --arg sub "$sub" '[.[] | select(.session == $sub and (.tools | length > 0))]
       | length > 0 and all(.role == null and (.rolePart | not) and (.roleEntry | not) and '"$LEAF_TOOLS"')' "$WORK/model.log" |
-      grep -qx true && jq -sr --arg sub "$sub" '[.[] | select(.type == "probe.context" and .sessionID == $sub)] | length > 0 and all(.role == null and '"$LEAF_TOOLS"')' "$WORK/probe.log" | grep -qx true && echo true || echo false)"
+      grep -qx true && jq -sr --arg sub "$sub" '[.[] | select(.type == "probe.context" and .sessionID == $sub)] | length > 0 and all(.role == null and '"$LEAF_TOOLS"')' <(probe_log) | grep -qx true && echo true || echo false)"
   check "the child kept its role and all eight tools" \
     "$(jq -sr --arg child "$child" '[.[] | select(.session == $child and (.tools | length > 0))] | length > 0 and all(.role == "depth" and (.tools | index("courier_spawn")) and '"$ALL_TOOLS"')' "$WORK/model.log")"
 }

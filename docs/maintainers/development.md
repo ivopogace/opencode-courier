@@ -46,6 +46,8 @@ and openssl. New behaviour gets a scenario there.
   about a session with OpenCode's `parentID` (a subagent, or the roster entry `stored-native` plants
   with `e2e/kv.ts`) prompts its parent through the API (`api_prompt`), not `opencode run`
   ([the trap](plugin-api-notes.md#opencodes-subagent-tool)).
+- A check reads the probe plugin's log through `probe_log`, which leaves out a line the server is
+  still writing: `jq -s` on the file itself fails on a half-written last line.
 - A check that something did not happen never waits out a timeout. It first waits for an event
   ordered after the point where the unwanted thing would have happened, then checks once:
   `end_handled` after `turn_ended` for what the courier does at a turn's end (it deletes a marker

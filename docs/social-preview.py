@@ -34,9 +34,10 @@ d = ImageDraw.Draw(im)
 
 X = MARGIN
 d.text((X, TOP - 20), "opencode-courier", font=f("Bold", 88), fill="#f4f4f6")
-d.text((X, TOP + 110), "Multi-session orchestration", font=f("Medium", 50), fill="#d0d0da")
-d.text((X, TOP + 174), "for OpenCode V2", font=f("Medium", 50), fill="#d0d0da")
-y = TOP + 290
+d.text((X, TOP + 110), "Start multiple OpenCode V2", font=f("Medium", 50), fill="#d0d0da")
+d.text((X, TOP + 174), "sessions from one and", font=f("Medium", 50), fill="#d0d0da")
+d.text((X, TOP + 238), "coordinate them in parallel", font=f("Medium", 50), fill="#d0d0da")
+y = TOP + 344
 for line in ["Spawn child sessions.", "Be woken when they report.", "Relay their questions.",
              "Wake on messages or timers.", "No polling."]:
     d.text((X, y), line, font=f("Regular", 40), fill="#a4a4b4")

@@ -45,8 +45,8 @@ record_pane() {
 start_demo
 
 scene "A lead per issue"
-caption "Ask the top session to fix two issues in parallel, with a lead per issue"
-submit "Fix issues #12 and #15 in parallel, one lead per issue"
+caption "Ask for two issues fixed in parallel: a lead per issue, and two sessions under each"
+submit "Fix issues #12 and #15 in parallel: one lead per issue, each with one session for the cause and one for a failing test"
 look "courier_spawn [title=Issue #12" 5 110
 caption "It starts a lead per issue with courier_spawn"
 hold 3.5

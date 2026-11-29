@@ -4,11 +4,11 @@ import { send } from "../src/tree/send.js"
 import { spawn } from "../src/tree/spawn.js"
 import { admit, liveBelow } from "../src/tree/limits.js"
 import { shapeContext } from "../src/tree/context.js"
-import { busy, DEFAULT_LIMITS, endedAt, endsIdle, nativeRootOf, readLimits, readRemovedOptions, turnEnd, type RosterEntry } from "../src/tree/domain.js"
+import { busy, DEFAULT_LIMITS, endedAt, endsIdle, readLimits, readRemovedOptions, turnEnd, type RosterEntry } from "../src/tree/domain.js"
 import { runs, turnOf } from "../src/tree/running.js"
 import type { ContextPorts, CourierPorts, LimitPorts, Role, SpawnGate } from "../src/tree/ports.js"
 import { SKILL_ID } from "../src/kernel/protocol.js"
-import { childBrief, depthRefusal, childrenRefusal, HOST_REPORTS, ROLE_KEY, ROLE_PREFIX, rolePart, STANDING_KEY, standingEntry, totalRefusal } from "../src/tree/text.js"
+import { childBrief, depthRefusal, childrenRefusal, ROLE_KEY, ROLE_PREFIX, rolePart, STANDING_KEY, standingEntry, totalRefusal } from "../src/tree/text.js"
 import { reportOf } from "../src/tree/report.js"
 import { childStore, wakeStore } from "../src/tree/store.js"
 
@@ -86,9 +86,8 @@ describe("readRemovedOptions", () => {
     for (const memory of [true, false, null, "on", 0, {}]) expect(readRemovedOptions({ memory, maxDepth: 2 })).toEqual([problem])
   })
 
-  test("has one problem for a nativeChildren option present in the options, whatever its value, saying how to ask for a native child", () => {
-    const problem =
-      "the nativeChildren option is not read: it was removed in 0.17.0. Remove it from the config; a spawn asks for a native child with native: true."
+  test("has one problem for a nativeChildren option present in the options, whatever its value", () => {
+    const problem = "the nativeChildren option is not read: it was removed in 0.17.0. Remove it from the config."
     for (const nativeChildren of [true, false, null, "yes"]) expect(readRemovedOptions({ nativeChildren, maxChildren: 5 })).toEqual([problem])
     expect(readRemovedOptions({ memory: true, nativeChildren: true })).toHaveLength(2)
   })
@@ -118,20 +117,6 @@ describe("readLimits", () => {
       'maxChildren must be a positive integer, not "4"; using 5',
       "maxTotal must be a positive integer, not 2.5; using 30",
     ])
-  })
-})
-
-describe("nativeRootOf", () => {
-  const entry = (sessionID: string, parentID: string, native?: true) =>
-    ({ sessionID, parentID, title: "t", directory: "/repo", isolated: !native, createdAt: 1, ...(native ? { native } : {}) }) as RosterEntry
-
-  test("is the session itself when it is not a native child", () => {
-    expect(nativeRootOf([entry("ses_c", "ses_p")])).toBe("ses_c")
-  })
-
-  test("climbs native parents to the first session that is not a native child", () => {
-    expect(nativeRootOf([entry("ses_c", "ses_p", true), entry("ses_p", "ses_top", true)])).toBe("ses_top")
-    expect(nativeRootOf([entry("ses_c", "ses_p", true), entry("ses_p", "ses_top")])).toBe("ses_p")
   })
 })
 
@@ -950,91 +935,33 @@ describe("spawn", () => {
     expect(roles.has("ses_a")).toBe(false)
   })
 
-  describe("what OpenCode's own message at a native child's turn end is (#604)", () => {
-    const rolePuts = (calls: string[], sessionID: string) => calls.filter((call) => call.startsWith(`put ${sessionID} ${ROLE_KEY}: `))
+  test("a roster entry with native: true, as 1.1.0 wrote it, changes no role entry: the root's is put once, the same bytes, and a session in between gets none", async () => {
+    const entries = new Map<string, Map<string, unknown>>()
+    const { courier, calls, roles, storage } = spawnPorts(DEFAULT_LIMITS, entries)
+    const rolePuts = (sessionID: string) => calls.filter((call) => call.startsWith(`put ${sessionID} ${ROLE_KEY}: `))
+    const stored = (parentID: string, sessionID: string) =>
+      childStore(storage).record({ sessionID, parentID, title: sessionID, directory: "/repo", isolated: false, createdAt: Date.now(), native: true })
+    await stored("ses_root", "ses_a")
+    await stored("ses_a", "ses_b")
 
-    test("a nativeChildren field left on the ports puts the text in no entry", async () => {
-      const entries = new Map<string, Map<string, unknown>>()
-      const { courier } = spawnPorts(DEFAULT_LIMITS, entries)
-      ;(courier as any).nativeChildren = true
+    await spawn(courier, "ses_root", { task: "t" })
+    await spawn(courier, "ses_root", { task: "u" })
+    await spawn(courier, "ses_a", { task: "v" })
 
-      await spawn(courier, "ses_root", { task: "t" })
-      await spawn(courier, "ses_new1", { task: "u" })
+    expect(rolePuts("ses_root")).toEqual([`put ses_root ${ROLE_KEY}: ${rolePart(0, DEFAULT_LIMITS)}`])
+    expect(rolePuts("ses_a")).toEqual([])
+    expect(roles.get("ses_root")).toEqual({ depth: 0, entry: true })
+    for (const [sessionID, depth] of [["ses_new1", 1], ["ses_new2", 1], ["ses_new3", 2]] as const) expect(entries.get(sessionID)?.get(ROLE_KEY)).toBe(rolePart(depth, DEFAULT_LIMITS))
+  })
 
-      for (const sessionID of ["ses_root", "ses_new1", "ses_new2"]) expect(String(entries.get(sessionID)?.get(ROLE_KEY))).not.toContain(HOST_REPORTS)
-    })
+  test("two first spawns of a root in one step leave its role entry at the one value", async () => {
+    const entries = new Map<string, Map<string, unknown>>()
+    const { courier, roles } = spawnPorts(DEFAULT_LIMITS, entries)
 
-    test("with no native child, nobody gets the text", async () => {
-      const entries = new Map<string, Map<string, unknown>>()
-      const { courier } = spawnPorts(DEFAULT_LIMITS, entries)
+    await Promise.all([spawn(courier, "ses_root", { task: "t" }), spawn(courier, "ses_root", { task: "u" })])
 
-      await spawn(courier, "ses_root", { task: "t" })
-      await spawn(courier, "ses_new1", { task: "u" })
-
-      for (const sessionID of ["ses_root", "ses_new1", "ses_new2"]) expect(String(entries.get(sessionID)?.get(ROLE_KEY))).not.toContain(HOST_REPORTS)
-    })
-
-    test("native: true at the root's first spawn puts the text in the root's entry, and the child's has none", async () => {
-      const entries = new Map<string, Map<string, unknown>>()
-      const { courier, calls } = spawnPorts(DEFAULT_LIMITS, entries)
-
-      await spawn(courier, "ses_root", { task: "t", native: true })
-
-      expect(rolePuts(calls, "ses_root")).toEqual([`put ses_root ${ROLE_KEY}: ${rolePart(0, DEFAULT_LIMITS, true)}`])
-      expect(entries.get("ses_new1")?.get(ROLE_KEY)).toBe(rolePart(1, DEFAULT_LIMITS))
-    })
-
-    test("a session's first native child renews its role entry with the text, and every later spawn carries the same bytes", async () => {
-      const entries = new Map<string, Map<string, unknown>>()
-      const { courier, calls, roles } = spawnPorts(DEFAULT_LIMITS, entries)
-      const told = `put ses_root ${ROLE_KEY}: ${rolePart(0, DEFAULT_LIMITS, true)}`
-
-      await spawn(courier, "ses_root", { task: "t" })
-      expect(rolePuts(calls, "ses_root")).toEqual([`put ses_root ${ROLE_KEY}: ${rolePart(0, DEFAULT_LIMITS)}`])
-      await spawn(courier, "ses_root", { task: "u", native: true })
-      expect(rolePuts(calls, "ses_root").slice(1)).toEqual([told])
-      await spawn(courier, "ses_root", { task: "v" })
-      await spawn(courier, "ses_root", { task: "w", native: true })
-      expect(rolePuts(calls, "ses_root").slice(1)).toEqual([told, told])
-
-      roles.delete("ses_root")
-      await spawn(courier, "ses_root", { task: "x" })
-      expect(rolePuts(calls, "ses_root").slice(1)).toEqual([told, told, told])
-      expect(entries.get("ses_root")?.get(ROLE_KEY)).toBe(rolePart(0, DEFAULT_LIMITS, true))
-    })
-
-    test("a native and a plain child started in one step leave the text in the root's entry, whichever is named first", async () => {
-      for (const order of [[true, false], [false, true]]) {
-        const entries = new Map<string, Map<string, unknown>>()
-        const { courier } = spawnPorts(DEFAULT_LIMITS, entries)
-
-        await Promise.all(order.map((native) => spawn(courier, "ses_root", { task: "t", native })))
-
-        expect(entries.get("ses_root")?.get(ROLE_KEY)).toBe(rolePart(0, DEFAULT_LIMITS, true))
-      }
-    })
-
-    test("the native child of a session in between renews that session's entry at its own depth", async () => {
-      const entries = new Map<string, Map<string, unknown>>()
-      const { courier, calls, roles, child } = spawnPorts(DEFAULT_LIMITS, entries)
-      await child("ses_root", "ses_a")
-
-      await spawn(courier, "ses_a", { task: "t", native: true })
-
-      expect(rolePuts(calls, "ses_a")).toEqual([`put ses_a ${ROLE_KEY}: ${rolePart(1, DEFAULT_LIMITS, true)}`])
-      expect(roles.get("ses_a")).toEqual({ depth: 1, entry: true })
-      expect(entries.get("ses_new1")?.get(ROLE_KEY)).toBe(rolePart(2, DEFAULT_LIMITS))
-    })
-
-    test("the text names the courier's child only: not a subagent started with OpenCode's tool, nor a session cleaned up", () => {
-      expect(HOST_REPORTS).toContain("a session you started with courier_spawn as your OpenCode subagent")
-      expect(HOST_REPORTS).toEndWith(
-        "This holds only for sessions you started with courier_spawn and have not removed with courier_cleanup: the <background-result> message of a subagent you started with OpenCode's subagent tool is that subagent's result.",
-      )
-      expect(HOST_REPORTS).not.toContain("\n")
-      expect(rolePart(DEFAULT_LIMITS.maxDepth, DEFAULT_LIMITS, true)).toBe(rolePart(DEFAULT_LIMITS.maxDepth, DEFAULT_LIMITS))
-      for (const depth of [0, 1, 2]) expect(rolePart(depth, DEFAULT_LIMITS, true)).toBe(`${rolePart(depth, DEFAULT_LIMITS)}\n${HOST_REPORTS}`)
-    })
+    expect(entries.get("ses_root")?.get(ROLE_KEY)).toBe(rolePart(0, DEFAULT_LIMITS))
+    expect(roles.get("ses_root")).toEqual({ depth: 0, entry: true })
   })
 
   test("on a host without keyed instructions writes no entry: the context hook adds the part", async () => {
@@ -1179,41 +1106,16 @@ describe("the context hook", () => {
     expect(ports.roles.get("ses_d1")).toEqual({ depth: 1, entry: true })
   })
 
-  describe("the role part of a session whose entry could not be written, and OpenCode's own message at a turn end (#604)", () => {
-    const native = (storage: Parameters<typeof childStore>[0], parentID: string, sessionID: string) =>
-      childStore(storage).record({ sessionID, parentID, title: sessionID, directory: "/repo", isolated: false, createdAt: 1, native: true })
+  test("the role part of a session whose entry could not be written is the role alone, the same bytes on two requests, a child with native: true stored under it or not", async () => {
+    const { shape, child, storage } = contextPorts()
+    await chainTo(child, 2)
+    await childStore(storage).record({ sessionID: "ses_kid", parentID: "ses_d1", title: "ses_kid", directory: "/repo", isolated: false, createdAt: 1, native: true })
 
-    test("carries the text, the same bytes on two requests, for a session with a native child", async () => {
-      const { shape, child, storage } = contextPorts()
-      await chainTo(child, 1)
-      await native(storage, "ses_d1", "ses_kid")
-
-      const [first, second] = [await shape("ses_d1"), await shape("ses_d1")]
-
-      expect(first.system.at(-1)).toEqual({ type: "text", text: rolePart(1, DEFAULT_LIMITS, true) })
+    for (const [sessionID, depth] of [["ses_root", 0], ["ses_d1", 1], ["ses_d2", 2], ["ses_kid", 2]] as const) {
+      const [first, second] = [await shape(sessionID), await shape(sessionID)]
+      expect(first.system.at(-1)).toEqual({ type: "text", text: rolePart(depth, DEFAULT_LIMITS) })
       expect(second.system.at(-1)?.text).toBe(first.system.at(-1)!.text)
-      expect((await shape("ses_root")).system.at(-1)?.text).toBe(rolePart(0, DEFAULT_LIMITS))
-    })
-
-    test("leaves it out for a session with no native child, a nativeChildren field on the ports or not", async () => {
-      const { ports, child } = contextPorts()
-      await chainTo(child, 2)
-      const shape = async (sessionID: string) => {
-        const event = { sessionID, tools: tools() as Record<string, unknown>, system: [{ type: "text" as const, text: "base" }] }
-        await shapeContext({ ...ports, nativeChildren: true } as typeof ports, event)
-        return event.system.at(-1)!.text
-      }
-
-      for (const [sessionID, depth] of [["ses_root", 0], ["ses_d1", 1], ["ses_d2", 2]] as const) expect(await shape(sessionID)).toBe(rolePart(depth, DEFAULT_LIMITS))
-    })
-
-    test("leaves it out for a session with no native child", async () => {
-      const { shape, child } = contextPorts()
-      await chainTo(child, 2)
-
-      for (const [sessionID, depth] of [["ses_root", 0], ["ses_d1", 1], ["ses_d2", 2]] as const)
-        expect((await shape(sessionID)).system.at(-1)).toEqual({ type: "text", text: rolePart(depth, DEFAULT_LIMITS) })
-    })
+    }
   })
 
   test("adds the part, the same on every request, when the entries hold no role, and reads them once", async () => {
@@ -1437,7 +1339,7 @@ describe("the context hook", () => {
     expect(ports.roles.get("ses_sub")).toEqual({ depth: null, entry: false, subagent: true })
   })
 
-  test("treats as subagents those of the tree's top and of a subagent in the tree, and leaves a native courier child its role", async () => {
+  test("treats as subagents those of the tree's top and of a subagent in the tree, and leaves a courier child with OpenCode's parentID, as 1.1.0 started one with native: true, its role", async () => {
     const { shape, child, parents } = contextPorts()
     await chainTo(child, 1)
     parents.set("ses_d1", "ses_root")

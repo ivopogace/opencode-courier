@@ -54,7 +54,7 @@ export const origin = (startedBy?: string) =>
 export const STAYS_QUIET =
   "and then it does not report back on its own: if it stays quiet, message it with courier_send to have it carry on."
 
-export function permissionNotice(title: string, request: PermissionRequest, startedBy?: string, native = false) {
+export function permissionNotice(title: string, request: PermissionRequest, startedBy?: string) {
   const resources = request.resources.slice(0, MAX_RESOURCES).map((resource) => `- ${clip(resource)}`)
   if (request.resources.length > MAX_RESOURCES) resources.push(`- and ${request.resources.length - MAX_RESOURCES} more`)
   return [
@@ -63,7 +63,7 @@ export function permissionNotice(title: string, request: PermissionRequest, star
     ...(resources.length ? ["On:", ...resources] : []),
     ...(request.message ? [`Note: ${request.message}`] : []),
     "",
-    ...(native ? nativePermission(request) : permissionAsk(request)),
+    ...permissionAsk(request),
   ].join("\n")
 }
 
@@ -73,12 +73,6 @@ const permissionAsk = (request: PermissionRequest) => [
   "- reject: refuse it, with a reason if the person gave one; the session's call fails and it carries on",
   `Call courier_answer with sessionID "${request.sessionID}", requestID "${request.id}", reply set to the choice and, with reject, message set to the reason.`,
   "Propose once unless the person has told you to refuse it, or the request plainly goes against what they asked of you; with once, the call returns when they have answered the prompt (or your rules allow the action without one). A refusal there with a reason fails the call with it, which the session is given; one without a reason ends your turn, and the session waits on.",
-]
-
-const nativePermission = (request: PermissionRequest) => [
-  "OpenCode already shows this request to the person you are working with, as its own permission prompt in your session (and in the paired app's request dock), where they answer it; you will be told once it is answered.",
-  "Do not ask them yourself, with your question tool or in your reply, and do not call courier_answer for it, which would only ask them a second time: at most tell them in one line that this session waits on their permission, then end your turn.",
-  `Only if they tell you to answer it for them, call courier_answer with sessionID "${request.sessionID}", requestID "${request.id}" and reply set to once or reject (with reject, message set to the reason); with once, OpenCode asks them again in your session before it is passed on.`,
 ]
 
 export function permissionSettledNotice(title: string, requestID: string, reply: Reply) {
@@ -123,22 +117,14 @@ const WEBSEARCH_NOTE = [
   'Besides answering the form, the person can make it by running a web search in their own session, or under OpenCode\'s "Third-party search" setting.',
 ]
 
-function formPlace(sessionID: string, shownIn: string, top: string) {
-  if (shownIn === sessionID) return { where: `in session ${sessionID} itself`, which: "that session" }
-  const lists = "where OpenCode shows the forms of the sessions under it"
-  if (shownIn === top) return { where: `in your own session, ${lists}`, which: "your session" }
-  return { where: `in session ${shownIn}, ${lists}`, which: `session ${shownIn}` }
-}
-
-export function formNotice(title: string, form: Form, startedBy?: string, shownIn = form.sessionID, top = "") {
-  const { where, which } = formPlace(form.sessionID, shownIn, top)
+export function formNotice(title: string, form: Form, startedBy?: string) {
   return [
     `This session, "${title}", ${origin(startedBy)} shows a form, "${clip(form.title)}", and waits until it is answered.`,
     ...formLines(form.fields),
     ...(kindOf(form) === WEBSEARCH_FORM ? ["", ...WEBSEARCH_NOTE] : []),
     "",
-    `Neither you nor courier_answer can answer it: only the person you are working with can, ${where}.`,
-    `Do not choose for them. Tell them ${which} shows this form and waits on them, then carry on.`,
+    `Neither you nor courier_answer can answer it: only the person you are working with can, in session ${form.sessionID} itself.`,
+    "Do not choose for them. Tell them that session shows this form and waits on them, then carry on.",
   ].join("\n")
 }
 
@@ -187,19 +173,8 @@ export function questionNotice(asked: Asked, cutOff?: CutOff) {
   ].join("\n")
 }
 
-export function nativeQuestionNotice(asked: Asked) {
-  return [
-    `This session, "${asked.title}", ${origin(asked.startedBy)} asks the question below and waits for the answer.`,
-    ...describeQuestions(asked.questions),
-    "",
-    "OpenCode shows this question to the person you are working with in your own session, and they answer it there; you will be told once it is answered.",
-    "Do not ask them yourself, with your question tool or in your reply, and do not answer it: at most tell them in one line that this session's question waits for them, then end your turn.",
-    `If they give you the answer some other way, call courier_answer with sessionID "${asked.sessionID}", requestID "${asked.requestID}" and answers: one entry per question, in order, each the label they chose or the text they gave (a list of labels where a question allows several).`,
-  ].join("\n")
-}
-
 function settledHow(asked: Asked, how: Elsewhere) {
-  const where = asked.native || (how.by === "child" && how.via === "inbox") ? "by the person" : "in its own session"
+  const where = how.by === "child" && how.via === "inbox" ? "by the person" : "in its own session"
   if (how.by === "child") return `answered ${where} (${answeredText(asked.questions, how.answers)})`
   if (how.by === "dismissed") return `dismissed ${where}, without an answer`
   return `ended without an answer: its question call failed (${how.error})`

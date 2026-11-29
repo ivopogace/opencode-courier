@@ -152,7 +152,7 @@ describe("nudgeSilent", () => {
     expect(await nudgeSilent(answered.ports, new Set(), outside, idle())).toBe(false)
   })
 
-  test("leaves a child that reported before OpenCode's report of its own native child, but reminds one a subagent's report reached", async () => {
+  test("leaves a child that reported before OpenCode's report of a session on its own roster, as one 1.1.0 started with native: true gets, but reminds one a subagent's report reached", async () => {
     const enqueued = (inboxID: string, childID: string) => ({
       data: { sessionID: "ses_child", inboxID, item: { type: "synthetic", payload: { metadata: { source: "subagent", childID, agent: "subagent", state: "completed" } } } },
     })
@@ -172,7 +172,7 @@ describe("nudgeSilent", () => {
     expect(await nudgeSilent(subagent.ports, new Set(), outside, idle())).toBe(true)
   })
 
-  test("counts OpenCode's report of a native child the session dropped as a prompt, like a subagent's", async () => {
+  test("counts OpenCode's report of a session it dropped from its roster as a prompt, like a subagent's", async () => {
     const { ports } = await prompted()
     const inbox = new Map<string, string>()
     const children = childStore(ports.storage)
@@ -216,7 +216,7 @@ describe("nudgeSilent", () => {
 
     expect(await nudgeSilent(ports, new Set(), outside, idle("ses_child", [{ sessionID: "ses_child" }]))).toBe(false)
     expect(sent).toEqual([])
-    expect(await nudgeSilent(ports, new Set(), outside, idle("ses_child", [{ sessionID: "ses_native" }]))).toBe(true)
+    expect(await nudgeSilent(ports, new Set(), outside, idle("ses_child", [{ sessionID: "ses_below" }]))).toBe(true)
   })
 
   test("its delivery is not a prompt: the child still owes the same report, and its parent is told if it ends without one", async () => {

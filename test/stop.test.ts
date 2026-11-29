@@ -8,6 +8,9 @@ import type { RosterEntry, StopPorts } from "../src/tree/ports.js"
 import { SETTLE_MS, stop } from "../src/tree/stop.js"
 import { RETENTION_MS } from "../src/tree/roster.js"
 import { subtree, tree } from "../src/tree/subtree.js"
+import { cleanup } from "../src/tree/cleanup.js"
+import { panel } from "../src/tree/panel.js"
+import { send } from "../src/tree/send.js"
 
 type Call = { method: string; input: any }
 
@@ -44,7 +47,7 @@ async function fixture(options: { idle?: string[]; missing?: string[]; failing?:
       calls.push({ method: "synthetic", input })
       return { id: "msg" }
     },
-    get: async ({ sessionID }: any) => ({ id: sessionID, title: `title ${sessionID}`, time: { created: 1, updated: 2, idle: 2 } }),
+    get: async ({ sessionID }: any) => ({ id: sessionID, title: `title ${sessionID}`, location: { directory: "/repo" }, time: { created: 1, updated: 2, idle: 2 } }),
     context: async () => [],
     ...(options.listed
       ? {
@@ -65,6 +68,7 @@ async function fixture(options: { idle?: string[]; missing?: string[]; failing?:
     log: (message: string) => void logs.push(message),
     pending: async () => [],
     forms: async () => [],
+    models: async () => [],
   }
   const later = { storage, session, now: () => 5_000, newID: (() => { let n = 0; return () => `later_${++n}` })(), log: courier.log } as unknown as LaterPorts
   const removed: any[] = []
@@ -163,7 +167,7 @@ describe("subtree with OpenCode's subagents (#438)", () => {
     expect(nodes.map((node) => node.entry.sessionID)).toContain("broken")
   })
 
-  test("does not take a native child past retention for a subagent, though OpenCode still lists it", async () => {
+  test("does not take a roster child past retention for a subagent, though OpenCode still lists it under its parent, as it does one 1.1.0 started with native: true", async () => {
     const { ports } = await fixture({ listed: { root: [["side", RETENTION_MS + 2]] } })
 
     const { nodes } = await subtree(ports.courier.storage, "root", { now: RETENTION_MS + 3, exists: () => false }, ports.courier.session)
@@ -297,50 +301,6 @@ describe("stop", () => {
     expect(order.slice(0, 2).sort()).toEqual(["bg", "fg"])
     expect(order.slice(2)).toEqual(["leaf2", "leaf2"])
     expect(Date.now() - started).toBeLessThan(SETTLE_MS)
-  })
-
-  test("interrupts a stopped parent again once OpenCode's report that its native child was stopped has woken it, not the caller", async () => {
-    const { ports, calls } = await fixture()
-    await childStore(ports.courier.storage as any).record(entry("leaf2", "mid", 4, { native: true }))
-    await childStore(ports.courier.storage as any).record(entry("mid", "root", 1, { native: true }))
-    const session = ports.courier.session as any
-    let noticed = false
-    session.context = async ({ sessionID }: any) =>
-      sessionID === "mid" && noticed ? [{ type: "synthetic", time: { created: Date.now() }, metadata: { source: "subagent", childID: "leaf2", state: "cancelled" }, text: "" }] : []
-    const interrupt = session.interrupt
-    session.interrupt = async (input: any) => {
-      if (input.sessionID === "leaf2") setTimeout(() => (noticed = true), 100)
-      return interrupt(input)
-    }
-
-    const started = Date.now()
-    await stop(ports, "root", { sessionID: "mid" })
-
-    const order = calls.filter((call) => call.method === "interrupt").map((call) => call.input.sessionID)
-    expect(order.slice(0, 2).sort()).toEqual(["leaf1", "leaf2"])
-    expect(order.slice(2)).toEqual(["mid", "mid"])
-    expect(Date.now() - started).toBeLessThan(SETTLE_MS)
-  })
-
-  test("does not wait for OpenCode's report of a native child that was idle, or of one whose parent it did not stop", async () => {
-    const idle = await fixture({ idle: ["leaf2"] })
-    await childStore(idle.ports.courier.storage as any).record(entry("leaf2", "mid", 4, { native: true }))
-    await childStore(idle.ports.courier.storage as any).record(entry("mid", "root", 1, { native: true }))
-
-    const started = Date.now()
-    await stop(idle.ports, "root", { sessionID: "mid" })
-
-    expect(Date.now() - started).toBeLessThan(SETTLE_MS)
-    expect(idle.calls.filter((call) => call.method === "interrupt" && call.input.sessionID === "mid")).toHaveLength(1)
-
-    const target = await fixture()
-    await childStore(target.ports.courier.storage as any).record(entry("leaf2", "mid", 4, { native: true }))
-
-    const again = Date.now()
-    await stop(target.ports, "root", { sessionID: "leaf2" })
-
-    expect(Date.now() - again).toBeLessThan(SETTLE_MS)
-    expect(target.calls.filter((call) => call.method === "interrupt").map((call) => call.input.sessionID)).toEqual(["leaf2"])
   })
 
   test("waits at most SETTLE_MS for a notice that does not come, and interrupts nothing more", async () => {
@@ -670,5 +630,102 @@ describe("stop", () => {
 
       expect(stopText(result)).toContain("None of them ran in a worktree of its own.")
     })
+  })
+})
+
+describe("a roster entry with native: true, written by 1.1.0 (#693)", () => {
+  const stored = async () => {
+    const made = await fixture({ listed: { mid: [["leaf2", 4]], root: [["mid", 1]] } })
+    await childStore(made.ports.courier.storage as any).record(entry("leaf2", "mid", 4, { native: true, reports: "status" }))
+    await childStore(made.ports.courier.storage as any).record(entry("mid", "root", 1, { native: true, reports: "status" }))
+    return made
+  }
+
+  test("reads as it was written, the field kept and not read", async () => {
+    const { ports, store } = await stored()
+
+    expect(store.get("roster/mid/leaf2")).toMatchObject({ sessionID: "leaf2", parentID: "mid", isolated: false, native: true })
+    expect(await childStore(ports.courier.storage as any).entry("mid", "leaf2")).toMatchObject({ sessionID: "leaf2", parentID: "mid", native: true })
+    expect((await childStore(ports.courier.storage as any).lineage("leaf2")).map((one) => one.sessionID)).toEqual(["leaf2", "mid"])
+  })
+
+  test("lists once in courier_tree and in the panel, as the courier child it is, though OpenCode lists it under its parent too", async () => {
+    const { ports, store } = await stored()
+    store.set(promptKey("leaf2"), { at: 10 })
+
+    const listing = await tree(ports.courier, "root")
+    const rows = (await panel(ports.courier, "root")).rows
+
+    expect(listing.sessions.map((one) => one.sessionID)).toEqual(["mid", "leaf1", "leaf2", "side"])
+    expect(rows.map((row) => row.sessionID)).toEqual(["mid", "leaf1", "leaf2", "side"])
+    for (const one of [listing.sessions[2]!, rows[2]!, listing.sessions[0]!, rows[0]!]) {
+      expect(one).not.toHaveProperty("native")
+      expect(one).not.toHaveProperty("subagent")
+    }
+    expect(listing.sessions[2]).toMatchObject({ sessionID: "leaf2", parentID: "mid", depth: 2, isolated: false, report: { owes: true } })
+    expect(rows[2]).toMatchObject({ sessionID: "leaf2", parentID: "mid", depth: 2, report: { state: "owed" } })
+  })
+
+  test("reports to its parent like any child: a status settles what it owes", async () => {
+    const { ports, store, calls } = await stored()
+    store.set(promptKey("leaf2"), { at: 10 })
+
+    const sent = await send(ports.courier as any, "leaf2", { sessionID: "mid", message: "all done", status: "done" })
+
+    expect(sent).toMatchObject({ status: "done", report: true })
+    expect(store.get(settledKey("leaf2"))).toMatchObject({ by: "report", status: "done" })
+    expect(calls.filter((call) => call.method === "synthetic").map((call) => [call.input.sessionID, call.input.metadata])).toEqual([
+      ["mid", { source: "courier", from: "leaf2", status: "done" }],
+    ])
+    expect((await tree(ports.courier, "root")).sessions[2]).toMatchObject({ sessionID: "leaf2", report: { owes: false, status: "done" } })
+  })
+
+  test("is stopped with its subtree, each session interrupted once, without waiting for OpenCode's own report of its end", async () => {
+    const { ports, store, calls } = await stored()
+
+    const started = Date.now()
+    const result = await stop(ports, "root", { sessionID: "mid" })
+
+    expect(Date.now() - started).toBeLessThan(SETTLE_MS)
+    const order = calls.filter((call) => call.method === "interrupt").map((call) => call.input.sessionID)
+    expect(order.slice(0, 2).sort()).toEqual(["leaf1", "leaf2"])
+    expect(order.slice(2)).toEqual(["mid"])
+    expect(result.stopped.map((one) => [one.sessionID, one.outcome, "subagent" in one]).sort()).toEqual([
+      ["leaf1", "interrupted", false],
+      ["leaf2", "interrupted", false],
+      ["mid", "interrupted", false],
+    ])
+    for (const id of ["leaf2", "mid"]) {
+      expect(store.get(settledKey(id))).toMatchObject({ by: "interrupted" })
+      expect(store.has(stoppedKey(id))).toBe(true)
+    }
+  })
+
+  test("can be the target of a stop, and its parent is told", async () => {
+    const { ports, calls } = await stored()
+
+    const result = await stop(ports, "root", { sessionID: "leaf2" })
+
+    expect(result.stopped).toEqual([{ sessionID: "leaf2", title: "title leaf2", depth: 0, outcome: "interrupted" }])
+    expect(result.told).toBe("mid")
+    expect(calls.filter((call) => call.method === "synthetic").map((call) => call.input.text)).toEqual([expect.stringContaining(stoppedNotice("title leaf2", "root"))])
+  })
+
+  test("is cleaned up by its parent: forgotten with its report state, and from then on OpenCode's listing shows it as a subagent of that parent", async () => {
+    const { ports, store } = await stored()
+    store.set(promptKey("leaf2"), { at: 10 })
+    store.set(settledKey("leaf2"), { at: 20, by: "report", status: "done" })
+
+    expect(await cleanup(ports.cleanup, "mid", { sessionID: "leaf2" })).toEqual({ sessionID: "leaf2", directory: "/repo", outcome: "forgotten" })
+
+    expect([...store.keys()].filter((key) => key.includes("leaf2"))).toEqual([])
+    const listing = await tree(ports.courier, "root")
+    expect(listing.sessions.map((one) => [one.sessionID, "subagent" in one])).toEqual([
+      ["mid", false],
+      ["leaf1", false],
+      ["leaf2", true],
+      ["side", false],
+    ])
+    expect(listing.sessions[2]).not.toHaveProperty("report")
   })
 })

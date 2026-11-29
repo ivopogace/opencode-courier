@@ -5,7 +5,7 @@ import { described, status } from "../src/tree/status.js"
 import type { CourierPorts } from "../src/tree/ports.js"
 import { DEFAULT_LIMITS } from "../src/tree/domain.js"
 import { describeFailure, envelope } from "../src/kernel/protocol.js"
-import { childBrief, modelFormatRefusal, nativeIsolateRefusal, reportBody, spawnText, variantWithoutModelRefusal } from "../src/tree/text.js"
+import { childBrief, modelFormatRefusal, reportBody, spawnText, variantWithoutModelRefusal } from "../src/tree/text.js"
 import { childStore, progressKey, rosterKey, settledKey } from "../src/tree/store.js"
 
 const CHILD_RULES = [
@@ -115,12 +115,11 @@ describe("spawn", () => {
     expect(spawnText(child)).not.toContain("top session")
   })
 
-  describe("a native child, OpenCode's subagent of its parent", () => {
-    const AS_SUBAGENT = { title: "Fix the bug", parentID: "ses_parent", permissions: CHILD_RULES, metadata: { courier: { parentID: "ses_parent" } } }
+  describe("every child is a standalone session", () => {
     const STANDALONE = { title: "Fix the bug", permissions: CHILD_RULES, metadata: { courier: { parentID: "ses_parent" } } }
     const created = (calls: Call[]) => calls.find((call) => call.method === "session.create")!.input
 
-    test("a child without native is standalone: no parentID, nothing recorded", async () => {
+    test("a child gets no OpenCode parentID, and its roster entry no native field", async () => {
       const { ports, calls, store } = fakePorts()
 
       const child = await spawn(ports, "ses_parent", { task: "Fix the bug" })
@@ -130,65 +129,29 @@ describe("spawn", () => {
       expect(store.get(rosterKey("ses_parent", "ses_child"))).not.toHaveProperty("native")
     })
 
-    test("native: true makes the child a subagent", async () => {
-      const { ports, calls, store } = fakePorts()
+    test("a native field a caller still passes is not read: the child is standalone, whatever its value", async () => {
+      for (const native of [true, false, null, "yes"]) {
+        const { ports, calls, store } = fakePorts()
 
-      const child = await spawn(ports, "ses_parent", { task: "Fix the bug", native: true })
+        const child = await spawn(ports, "ses_parent", { task: "Fix the bug", native } as Parameters<typeof spawn>[2])
 
-      expect(created(calls)).toEqual(AS_SUBAGENT)
-      expect(child).toEqual({ sessionID: "ses_child", directory: "/repo", native: true })
-      expect(store.get(rosterKey("ses_parent", "ses_child"))).toMatchObject({ isolated: false, native: true })
+        expect(created(calls)).toEqual(STANDALONE)
+        expect(child).toEqual({ sessionID: "ses_child", directory: "/repo" })
+        expect(store.get(rosterKey("ses_parent", "ses_child"))).not.toHaveProperty("native")
+      }
     })
 
-    test("native: false keeps the child standalone", async () => {
-      const { ports, calls, store } = fakePorts()
+    test("an isolated child is created in its worktree's location, with no parentID, a native field passed with it or not", async () => {
+      for (const extra of [{}, { native: true }]) {
+        const { ports, calls, store } = fakePorts()
 
-      const child = await spawn(ports, "ses_parent", { task: "Fix the bug", native: false })
+        const child = await spawn(ports, "ses_parent", { task: "t", isolate: true, ...extra })
 
-      expect(created(calls)).toEqual(STANDALONE)
-      expect(child).toEqual({ sessionID: "ses_child", directory: "/repo" })
-      expect(store.get(rosterKey("ses_parent", "ses_child"))).not.toHaveProperty("native")
-    })
-
-    test("a null native, as some models send an optional field left out, is a standalone child", async () => {
-      const { ports, calls } = fakePorts()
-      await spawn(ports, "ses_parent", { task: "Fix the bug", native: null as unknown as undefined })
-      expect(created(calls)).toEqual(STANDALONE)
-    })
-
-    test("a nativeChildren field left on the ports makes no child native", async () => {
-      const { ports, calls } = fakePorts()
-      ;(ports as any).nativeChildren = true
-      await spawn(ports, "ses_parent", { task: "Fix the bug" })
-      expect(created(calls)).toEqual(STANDALONE)
-    })
-
-    test("an isolated child is created in its worktree's location, with no parentID", async () => {
-      const { ports, calls, store } = fakePorts()
-
-      const child = await spawn(ports, "ses_parent", { task: "t", isolate: true })
-
-      expect(created(calls)).toEqual({ title: "t", location: { directory: "/repo/.worktrees/ses" }, permissions: CHILD_RULES, metadata: { courier: { parentID: "ses_parent" } } })
-      expect(child).not.toHaveProperty("native")
-      expect(store.get(rosterKey("ses_parent", "ses_child"))).not.toHaveProperty("native")
-    })
-
-    test("native: true with isolate: true is refused before anything is started, naming both", async () => {
-      const { ports, calls, store } = fakePorts()
-
-      await expect(spawn(ports, "ses_parent", { task: "t", native: true, isolate: true })).rejects.toThrow(nativeIsolateRefusal())
-
-      expect(calls).toEqual([])
-      expect(store.size).toBe(0)
-      expect(ports.gate.reserved.size).toBe(0)
-    })
-
-    test("native: false with isolate: true is an isolated child as any other", async () => {
-      const { ports, calls } = fakePorts()
-
-      await spawn(ports, "ses_parent", { task: "t", native: false, isolate: true })
-
-      expect(created(calls)).toEqual({ title: "t", location: { directory: "/repo/.worktrees/ses" }, permissions: CHILD_RULES, metadata: { courier: { parentID: "ses_parent" } } })
+        expect(created(calls)).toEqual({ title: "t", location: { directory: "/repo/.worktrees/ses" }, permissions: CHILD_RULES, metadata: { courier: { parentID: "ses_parent" } } })
+        expect(child).not.toHaveProperty("native")
+        expect(store.get(rosterKey("ses_parent", "ses_child"))).toMatchObject({ isolated: true })
+        expect(store.get(rosterKey("ses_parent", "ses_child"))).not.toHaveProperty("native")
+      }
     })
   })
 

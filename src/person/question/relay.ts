@@ -4,13 +4,12 @@ import type { Answers, Elsewhere, Outcome, Prompt, Question, QuestionPorts, With
 import {
   answeredText,
   DISMISSED,
-  nativeQuestionNotice,
   passedNote,
   questionNotice,
   questionSettledNotice,
   unlinkedNote,
 } from "../text.js"
-import { lineage, nativeRootOf } from "../../tree/index.js"
+import { lineage } from "../../tree/index.js"
 import { deliver, forget, tell, tellCutOff } from "./answer.js"
 import { closingSoon } from "./lifecycle.js"
 import {
@@ -47,8 +46,7 @@ async function relay(ports: QuestionPorts, question: Question) {
   shared.questions.set(question.requestID, question)
   try {
     await ports.storage.set(keyOf(question.requestID), storedOf(question) as never)
-    if (question.native) await tell(ports, question, nativeQuestionNotice(question), { asks: "question", request: question.requestID, shown: "native" })
-    else await tell(ports, question, questionNotice(question), { asks: "question", request: question.requestID })
+    await tell(ports, question, questionNotice(question), { asks: "question", request: question.requestID })
     return true
   } catch (error) {
     ports.log(`courier question: could not tell ${question.top} about ${question.requestID}: ${String(error)}`)
@@ -109,16 +107,14 @@ function asking(ports: () => QuestionPorts | undefined, directory: string, origi
       let acceptancePromise: Promise<boolean> | undefined
       const acceptance = () => (acceptancePromise ??= Effect.runPromise(Deferred.await(accepted)))
       let handed = false
-      const top = chain.at(-1)!.parentID
       const question: Question = {
         requestID: current.newID(),
         sessionID: context.sessionID,
-        top,
+        top: chain.at(-1)!.parentID,
         title: chain[0]!.title,
         ...(chain.length > 1 ? { startedBy: chain[0]!.parentID } : {}),
         questions: promptsOf(input),
         askedAt: current.now(),
-        ...(nativeRootOf(chain) === top ? { native: true as const } : {}),
         directory,
         call: (outcome) => {
           if (handed) return acceptance().then(() => false)
@@ -167,7 +163,7 @@ function asking(ports: () => QuestionPorts | undefined, directory: string, origi
 }
 
 const linkable = (question: Question, sessionID: string) =>
-  question.top === sessionID && !question.link && !isPassing(question.requestID) && !(question.native && question.call)
+  question.top === sessionID && !question.link && !isPassing(question.requestID)
 
 function linkFor(sessionID: string, questions: ReadonlyArray<Prompt>) {
   const asked = { choices: choices(questions), wording: wording(questions) }

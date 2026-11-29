@@ -92,7 +92,6 @@ describe("permissionNotice", () => {
 
   test("never offers always, whatever the request would save: courier_answer grants no standing rule", () => {
     expect(permissionNotice("t", { ...request, save: ["*"] })).not.toContain("always")
-    expect(permissionNotice("t", { ...request, save: ["*"] }, undefined, true)).not.toContain("always")
   })
 
   test("shortens long resources, caps how many are listed, and passes on OpenCode's note", () => {

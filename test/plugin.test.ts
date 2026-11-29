@@ -408,14 +408,14 @@ test("logs no memory line without a memory option", async () => {
   }
 })
 
-test("does not read a nativeChildren option present in the options, whatever its value, logs one line for it, and starts a child without native: true standalone", async () => {
+test("does not read a nativeChildren option present in the options, whatever its value, logs one line for it, and starts a standalone child", async () => {
   for (const nativeChildren of [true, false, "yes"]) {
     const logged = spyOn(console, "error").mockImplementation(() => {})
     try {
       const { tools, calls } = await setUp({}, { nativeChildren, maxChildren: 2 })
       const lines = logged.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("nativeChildren"))
       expect(lines).toEqual([
-        "courier: the nativeChildren option is not read: it was removed in 0.17.0. Remove it from the config; a spawn asks for a native child with native: true.",
+        "courier: the nativeChildren option is not read: it was removed in 0.17.0. Remove it from the config.",
       ])
       await tools.get("courier_spawn").execute({ task: "t" }, { sessionID: "ses_parent" })
       expect(calls.find((call) => call.method === "session.create")!.input).not.toHaveProperty("parentID")
@@ -435,17 +435,21 @@ test("logs no nativeChildren line without the option", async () => {
   }
 })
 
-test("courier_spawn with native: true gives a child OpenCode's parentID, and refuses it with isolate", async () => {
+test("courier_spawn given a native field starts a standalone child, with isolate too, and its result names no native", async () => {
   const { tools, calls } = await setUp()
+  const created = () => calls.filter((call) => call.method === "session.create").at(-1)!.input
 
   const result = await tools.get("courier_spawn").execute({ task: "t", native: true }, { sessionID: "ses_parent" })
-  expect(calls.find((call) => call.method === "session.create")!.input).toMatchObject({ parentID: "ses_parent", permissions: [{ action: "automation_*", resource: "*", effect: "deny" }, { action: "opencode_session_interrupt", resource: "*", effect: "deny" }] })
-  expect(result.metadata).toMatchObject({ native: true })
+  expect(created()).not.toHaveProperty("parentID")
+  expect(created()).toMatchObject({ permissions: [{ action: "automation_*", resource: "*", effect: "deny" }, { action: "opencode_session_interrupt", resource: "*", effect: "deny" }] })
+  expect(result.metadata).not.toHaveProperty("native")
+  expect(result.content).not.toContain("native")
 
-  await expect(tools.get("courier_spawn").execute({ task: "t", native: true, isolate: true }, { sessionID: "ses_parent" })).rejects.toThrow(
-    "courier_spawn failed: Not started: native: true and isolate: true cannot go together.",
-  )
-  expect(calls.filter((call) => call.method === "worktree.create")).toEqual([])
+  const isolated = await tools.get("courier_spawn").execute({ task: "t", native: true, isolate: true }, { sessionID: "ses_parent" })
+  expect(created()).not.toHaveProperty("parentID")
+  expect(created()).toHaveProperty("location")
+  expect(isolated.metadata).not.toHaveProperty("native")
+  expect(calls.filter((call) => call.method === "worktree.create")).toHaveLength(1)
 })
 
 test("tool inputs decode with their schemas", async () => {
@@ -454,9 +458,8 @@ test("tool inputs decode with their schemas", async () => {
   const decode = (name: string, value: unknown) => Schema.decodeUnknownSync(tools.get(name).input)(value)
   expect(decode("courier_spawn", { task: "t", isolate: true })).toEqual({ task: "t", isolate: true })
   expect(decode("courier_spawn", { task: "t", group: "reviews" })).toEqual({ task: "t" })
-  expect(decode("courier_spawn", { task: "t", native: true })).toEqual({ task: "t", native: true })
-  expect(decode("courier_spawn", { task: "t", native: false, isolate: true })).toEqual({ task: "t", native: false, isolate: true })
-  expect(() => decode("courier_spawn", { task: "t", native: "yes" })).toThrow()
+  expect(decode("courier_spawn", { task: "t", native: true })).toEqual({ task: "t" })
+  expect(decode("courier_spawn", { task: "t", native: "yes", isolate: true })).toEqual({ task: "t", isolate: true })
   expect(decode("courier_send", { sessionID: "s", message: "m" })).toEqual({ sessionID: "s", message: "m" })
   expect(decode("courier_send", { sessionID: "s", message: "m", queue: true })).toEqual({ sessionID: "s", message: "m" })
   expect(decode("courier_send", { sessionID: "s", message: "m", status: "done", finding: "f" })).toEqual({ sessionID: "s", message: "m", status: "done" })

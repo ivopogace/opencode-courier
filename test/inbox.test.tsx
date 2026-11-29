@@ -33,7 +33,6 @@ function fakeContext(asks: Asks, forms: Record<string, unknown[]> = {}) {
   const calls: { method: string; input: unknown; options?: unknown }[] = []
   const toasts: { message: string; variant?: string }[] = []
   const notified: any[] = []
-  const native = new Set<string>()
   const listeners = new Set<(event: { details: { type: string } }) => void>()
   const layers: (() => any)[] = []
   const sizes: unknown[] = []
@@ -63,11 +62,7 @@ function fakeContext(asks: Asks, forms: Record<string, unknown[]> = {}) {
       location: { default: () => ({ directory: "/default" }) },
       session: {
         get: (sessionID: string) =>
-          sessionID === "ses_root"
-            ? { id: sessionID, title: "Root", location: { directory: "/project" } }
-            : native.has(sessionID)
-              ? { id: sessionID, parentID: "ses_root" }
-              : undefined,
+          sessionID === "ses_root" ? { id: sessionID, title: "Root", location: { directory: "/project" } } : undefined,
       },
       listen: (handler: (event: { details: { type: string } }) => void) => {
         listeners.add(handler)
@@ -125,7 +120,6 @@ function fakeContext(asks: Asks, forms: Record<string, unknown[]> = {}) {
   }
   return {
     context,
-    native,
     state,
     dialogs,
     answers,
@@ -358,7 +352,7 @@ describe("answering a permission request", () => {
       const fake = await answer(pick(choice))
       expect(fake.replies()).toEqual([{ method: "permission.reply", input: { sessionID: "ses_b", requestID: "per_1", decision } }])
       expect(fake.dialogs.map((dialog) => dialog.kind)).toEqual(["select", "select"])
-      expect(fake.calls.filter(({ method }) => method === "asks")).toHaveLength(3)
+      expect(fake.calls.filter(({ method }) => method === "asks")).toHaveLength(2)
     }
   })
 
@@ -572,64 +566,29 @@ describe("answering a form", () => {
 })
 
 describe("attention", () => {
-  test("a native child's new ask gets one blurred notification of the courier's, without a sound (OpenCode's plays it)", async () => {
+  test("a new ask gets no notification and no sound of the courier's, one of a session with OpenCode's parentID included: OpenCode's own announce it", async () => {
     const fake = fakeContext(empty)
-    fake.native.add("ses_a").add("ses_b")
-    addAsksInbox(fake.context, FOLLOWS)
-    await settle()
-
-    fake.state.asks = { ...empty, permissions: [bash] }
-    fake.emit("permission.asked")
-    fake.emit("permission.asked")
-    await settle()
-    expect(fake.notified).toEqual([
-      { title: "Root › Fix the bug › Write tests", message: "Permission: bash bun test", notification: { when: "blurred" }, sound: false },
-    ])
-
-    fake.state.asks = { ...empty, permissions: [bash], questions: [greeting] }
-    fake.emit("session.text.delta")
-    await settle()
-    expect(fake.notified).toHaveLength(1)
-    fake.emit("form.created")
-    await settle()
-    expect(fake.notified.map((options) => options.message)).toEqual(["Permission: bash bun test", expect.stringContaining("Greeting")])
-  })
-
-  test("in a mixed tree, the native sibling's ask gets the courier's notification and the standalone sibling's none; the inbox lists both", async () => {
-    const fake = fakeContext(empty)
-    fake.native.add("ses_b")
+    const get = fake.context.data.session.get
+    fake.context.data.session.get = (id: string) => (id === "ses_b" ? ({ id, parentID: "ses_a" } as any) : get(id))
     const inbox = addAsksInbox(fake.context, FOLLOWS)
     await settle()
 
     fake.state.asks = { ...empty, permissions: [bash], questions: [greeting] }
-    fake.emit("permission.asked")
+    fake.emit("permission.asked", "ses_b")
+    fake.emit("form.created", "ses_a")
     await settle()
-    expect(fake.notified).toEqual([
-      { title: "Root › Fix the bug › Write tests", message: "Permission: bash bun test", notification: { when: "blurred" }, sound: false },
-    ])
+    expect(fake.notified).toEqual([])
 
     fake.answers.push(() => undefined)
     await inbox.open()
     expect((fake.dialogs[0]!.options as any).options.map((option: any) => option.description)).toEqual(["Root › Fix the bug", "Root › Fix the bug › Write tests"])
-  })
-
-  test("a child that is not native gets none of the courier's: OpenCode sounds and notifies it", async () => {
-    const fake = fakeContext(empty)
-    addAsksInbox(fake.context, FOLLOWS)
-    await settle()
-    fake.state.asks = { ...empty, permissions: [bash], questions: [greeting] }
-    fake.emit("permission.asked")
-    await settle()
     expect(fake.notified).toEqual([])
   })
 
-  test("nothing sounds on the home screen, and its cleanup stops listening", async () => {
+  test("its cleanup stops listening", async () => {
     const fake = fakeContext({ ...empty, permissions: [bash] })
-    fake.goHome()
     const inbox = addAsksInbox(fake.context, FOLLOWS)
-    fake.emit("permission.asked")
-    await settle()
-    expect(fake.notified).toEqual([])
+    expect(fake.listeners.size).toBe(1)
 
     inbox.cleanup()
     expect(fake.listeners.size).toBe(0)
@@ -638,17 +597,12 @@ describe("attention", () => {
   test("names where an ask comes from by the sessions' current titles, the RPC's as the fallback", async () => {
     const fake = fakeContext(empty)
     const get = fake.context.data.session.get
-    fake.native.add("ses_b")
     fake.context.data.session.get = (id: string) => (id === "ses_a" ? ({ id, title: "Renamed", parentID: "ses_root", location: { directory: "/workspace" } } as any) : get(id))
     const inbox = addAsksInbox(fake.context, FOLLOWS)
     await settle()
     fake.state.asks = { ...empty, permissions: [bash] }
     await inbox.open()
     expect((fake.dialogs[0]!.options as any).options[0].description).toBe("Root › Renamed › Write tests")
-
-    fake.emit("permission.asked")
-    await settle()
-    expect(fake.notified[0].title).toBe("Root › Renamed › Write tests")
   })
 
   test("pathOf falls back to the RPC's title for a session the TUI does not know or that has none yet", () => {
@@ -841,23 +795,3 @@ describe("a form field's default", () => {
   })
 })
 
-test("an unrelated request does not sound asks that were already waiting", async () => {
-  const fake = fakeContext({ ...empty, permissions: [bash], questions: [greeting] })
-  addAsksInbox(fake.context, FOLLOWS)
-  await settle()
-  fake.emit("permission.asked", "ses_elsewhere")
-  await settle()
-  expect(fake.notified).toEqual([])
-})
-
-test("the first ask in a tree reached after start sounds, the ones already waiting there do not", async () => {
-  const fake = fakeContext({ ...empty, permissions: [bash], questions: [greeting] })
-  fake.native.add("ses_a")
-  fake.goHome()
-  addAsksInbox(fake.context, FOLLOWS)
-  await settle()
-  fake.goSession("ses_root")
-  fake.emit("form.created", "ses_a")
-  await settle()
-  expect(fake.notified.map((options) => options.message)).toEqual([expect.stringContaining("Greeting")])
-})

@@ -5,7 +5,7 @@ import { chooseModel } from "./model.js"
 import type { CourierPorts, RosterEntry } from "./ports.js"
 import { syncStanding } from "./standing.js"
 import { childStore } from "./store.js"
-import { childBrief, childBranch, nativeIsolateRefusal, ROLE_KEY, rolePart } from "./text.js"
+import { childBrief, childBranch, ROLE_KEY, rolePart } from "./text.js"
 
 export interface SpawnInput {
   readonly task: string
@@ -14,7 +14,6 @@ export interface SpawnInput {
   readonly isolate?: boolean
   readonly model?: string
   readonly variant?: string
-  readonly native?: boolean
 }
 
 const CHILD_RULES = [
@@ -34,11 +33,9 @@ async function dropWorktree(ports: CourierPorts, directory: string) {
 }
 
 export async function spawn(ports: CourierPorts, parentID: string, input: SpawnInput) {
-  const native = typeof input.native === "boolean" ? input.native : undefined
-  if (native && input.isolate) throw new Error(nativeIsolateRefusal())
   const admitted = await admit(ports, parentID)
   try {
-    return await start(ports, parentID, { ...input, native }, admitted)
+    return await start(ports, parentID, input, admitted)
   } finally {
     admitted.release()
   }
@@ -70,7 +67,6 @@ async function start(ports: CourierPorts, parentID: string, input: SpawnInput, a
     ...(handedDown?.from ? { fromParent: true } : {}),
     ...(handedDown?.uncommitted ? { uncommitted: true } : {}),
     ...(model ? { model } : {}),
-    ...(entry.native ? { native: true } : {}),
     ...(admitted.depth > 1 ? { belowTop: true } : {}),
   }
 }
@@ -83,14 +79,12 @@ async function create(ports: CourierPorts, parentID: string, input: SpawnInput) 
     : undefined
   const base = worktree ? await ports.head(worktree) : undefined
   const title = input.title ?? titleOf(input.task)
-  const native = input.native === true && !worktree
   const child = await ports.session
     .create({
       title,
       ...(input.agent ? { agent: input.agent } : {}),
       ...(model ? { model } : {}),
       ...(worktree ? { location: { directory: worktree } } : {}),
-      ...(native ? { parentID } : {}),
       permissions: [...CHILD_RULES],
       metadata: { courier: { parentID } },
     })
@@ -105,7 +99,6 @@ async function create(ports: CourierPorts, parentID: string, input: SpawnInput) 
     worktree,
     handedDown,
     ...(base ? { base } : {}),
-    ...(native ? { native: true as const } : {}),
     ...(model && (!parent || modelName(model) !== modelName(parent)) ? { model: modelName(model) } : {}),
   }
 }
@@ -140,41 +133,21 @@ async function handOver(ports: CourierPorts, entry: RosterEntry, depth: number, 
   }
 }
 
-const naming = new Map<string, Promise<unknown>>()
-
-function nameBoth(ports: CourierPorts, child: RosterEntry, depth: number) {
+async function nameBoth(ports: CourierPorts, child: RosterEntry, depth: number) {
   const { parentID } = child
-  const before = (naming.get(parentID) ?? Promise.resolve()).catch(() => undefined)
-  const run = before.then(() => nameEach(ports, child, depth))
-  const done: Promise<unknown> = run.then(
-    () => naming.get(parentID) === done && naming.delete(parentID),
-    () => naming.get(parentID) === done && naming.delete(parentID),
-  )
-  naming.set(parentID, done)
-  return run
-}
-
-async function nameEach(ports: CourierPorts, child: RosterEntry, depth: number) {
-  const { parentID } = child
-  await nameRole(ports, child.sessionID, depth, false)
+  await nameRole(ports, child.sessionID, depth)
   const rootNamed = ports.roles.get(parentID)?.entry === true
   const fresh = depth === 1 && !rootNamed
-  const renamed = fresh || child.native ? await nameRole(ports, parentID, depth - 1, await hostReportsReach(ports, child)) : false
+  const renamed = fresh ? await nameRole(ports, parentID, depth - 1) : false
   if (renamed || (depth === 1 && rootNamed)) ports.roles.set(parentID, { depth: depth - 1, entry: true })
   else ports.roles.delete(parentID)
 }
 
-async function hostReportsReach(ports: CourierPorts, child: RosterEntry) {
-  if (child.native) return true
-  const started = await childStore(ports.storage).children(child.parentID).catch(() => [])
-  return started.some((entry) => entry.native)
-}
-
-async function nameRole(ports: CourierPorts, sessionID: string, depth: number, hostReports: boolean) {
+async function nameRole(ports: CourierPorts, sessionID: string, depth: number) {
   const entries = ports.session.instructions?.entry
   if (!entries) return false
   try {
-    await entries.put({ sessionID, key: ROLE_KEY, value: rolePart(depth, ports.limits, hostReports) })
+    await entries.put({ sessionID, key: ROLE_KEY, value: rolePart(depth, ports.limits) })
     return true
   } catch (error) {
     ports.log(`courier_spawn: the role entry of ${sessionID} could not be written, so its role goes in a system part: ${String(error)}`)

@@ -32,7 +32,6 @@ const Row = Schema.Struct({
     Schema.Struct({ state: Schema.Literals(["owed", "reported", "ended"]), status: Schema.optionalKey(Schema.String), progressed: Schema.Boolean }),
   ),
   isolated: Schema.Boolean,
-  native: Schema.optionalKey(Schema.Boolean),
   subagent: Schema.optionalKey(Schema.Boolean),
   model: Schema.optionalKey(Schema.String),
   created: Schema.Number,

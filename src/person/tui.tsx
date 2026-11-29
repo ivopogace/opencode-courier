@@ -463,51 +463,12 @@ export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>) {
     }
   }
 
-  const sounded = new Set<string>()
-  const readTops = new Set<string>()
-  let named = new Set<string>()
-  let settling: ReturnType<typeof setTimeout> | undefined
-  const sound = async () => {
-    const sessionID = openSession()
-    if (!sessionID) {
-      named.clear()
-      return
-    }
-    const { asks, listed } = await read(sessionID)
-    const eventSessions = named
-    named = new Set()
-    const top = ctx.data.session.get(asks.top)?.title ?? asks.top
-    const first = !readTops.has(asks.top)
-    readTops.add(asks.top)
-    for (const ask of listed) {
-      if (sounded.has(ask.key)) continue
-      sounded.add(ask.key)
-      if (first && !eventSessions.has(ask.session.sessionID)) continue
-      if (!ctx.data.session.get(ask.session.sessionID)?.parentID) continue
-      void ctx.attention.notify({
-        title: pathOf(asks, ask.session.sessionID, top, currentTitle),
-        message: askTitle(ask),
-        notification: { when: "blurred" },
-        sound: false,
-      })
-    }
-  }
-  void sound().catch(() => undefined)
   const unlisten = ctx.data.listen(({ details }) => {
     if (listing && follows.has(details.type) && !following)
       following = setTimeout(() => {
         following = undefined
         void follow().catch(() => undefined)
       }, SETTLE_MS)
-    if (details.type !== "permission.asked" && details.type !== "form.created") return
-    const data = (details as { data?: { sessionID?: string; form?: { sessionID?: string } } }).data
-    const eventSession = data?.sessionID ?? data?.form?.sessionID
-    if (eventSession) named.add(eventSession)
-    if (settling) return
-    settling = setTimeout(() => {
-      settling = undefined
-      void sound().catch(() => undefined)
-    }, SETTLE_MS)
   })
 
   ctx.keymap.layer(() => ({
@@ -529,7 +490,6 @@ export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>) {
   return {
     open,
     cleanup: () => {
-      clearTimeout(settling)
       clearTimeout(following)
       unlisten()
     },

@@ -1,10 +1,10 @@
 # Plugin API traps
 
 What the OpenCode V2 plugin API and host do that the plugin works around or relies on, at
-`@opencode/plugin@2.4.2` and OpenCode 2.4.2. Only two kinds are listed: traps no unit or e2e test
+`@opencode/plugin@2.4.3` and OpenCode 2.4.3. Only two kinds are listed: traps no unit or e2e test
 catches, and facts a pin bump must re-check. A trap a test fails on lives in that test. OpenCode's
 source is on the `v2` branch of https://github.com/anomalyco/opencode, each release tagged
-(`v2.4.2`); a host path is given where a pin bump must find the code again. A "since" stays only
+(`v2.4.3`); a host path is given where a pin bump must find the code again. A "since" stays only
 where the plugin branches on an older host. How the modules fit together:
 [architecture.md](architecture.md).
 
@@ -18,7 +18,9 @@ code handles it.
   `src/*/tools.ts`.
 - **Undeclared keys are deleted** before a tool runs (`tool-input-repair`), so a renamed optional key
   stays declared under its old name while it is accepted, and a key a tool does not declare, as
-  `native` on `courier_spawn`, never reaches it. Where: `src/*/tools.ts`.
+  `native` on `courier_spawn`, never reaches it. When a required key is missing they are kept, so the
+  decode error names the keys the model sent, and the call fails before the tool runs. Where:
+  `src/*/tools.ts`.
 - **Reading `context.signal` opts into a cooperative stop**: the tool's return becomes its result
   on the person's stop. Courier's tools read only `sessionID`, `id` and `messageID` and never spread
   the context, so a stop interrupts them. Where: `src/*/tools.ts`.
@@ -234,6 +236,13 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
   it by `parentID`, and that session's children by `parentID`. `CHILD_RULES` denies it on `*`, as
   it does `automation_*`, so a spawned session cannot stop its courier parent or a sibling; a root
   keeps it.
+- **Code Mode's `agent()`** (`packages/core/src/tool/plugin/codemode-agents.ts`, only with the
+  `codemode_agents` flag) asserts `subagent` and creates a child with `parentID`, which it runs
+  inside the script: no job, so no `<background-result>`. `courier_tree` lists it as a subagent, and
+  `courier_stop` interrupts it without waiting for a report, since no `subagent` tool call names it.
+  The child's metadata copies its parent's, a spawned session's `courier` key included; courier
+  reads that key only in the `fork` hook, which `session.create` does not run. A pin bump re-checks
+  both. Where: `src/tree/stop.ts`, `startedBy` in `src/tree/fork.ts`.
 - **`session.list({ parentID })`** lists children from any location, 50 by default. Where:
   `src/tree/subtree.ts`.
 

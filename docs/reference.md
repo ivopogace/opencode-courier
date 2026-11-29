@@ -81,8 +81,7 @@ directory.
 
 The limits are positive integers. A value that is not valid keeps the default, and the server log
 says so. A change applies once OpenCode loads the plugin again. The `webhook`, `memory` and
-`nativeChildren` options are not read; remove them from the config. A child is
-[native](#native-child-sessions) only when its spawn passes `native: true`.
+`nativeChildren` options are not read; remove them from the config.
 
 The terminal part gets no options from `opencode.json`. It reads them from its own config,
 `~/.config/opencode/cli.json`:
@@ -109,7 +108,7 @@ for a git elsewhere.
 
 | Tool | Parameters | Does |
 |---|---|---|
-| `courier_spawn` | `task`, `title?`, `agent?`, `model?`, `variant?`, `isolate?`, `native?` | Creates a session, sends it the task and a brief, and returns at once. `model` and `variant` choose [what it runs on](#the-model-a-child-runs-on). `isolate: true` gives it its own [worktree](#worktrees). `native` says whether it is an OpenCode subagent ([native child sessions](#native-child-sessions)). Refused past the [limits](#session-trees-and-their-limits). |
+| `courier_spawn` | `task`, `title?`, `agent?`, `model?`, `variant?`, `isolate?` | Creates a session, sends it the task and a brief, and returns at once. `model` and `variant` choose [what it runs on](#the-model-a-child-runs-on). `isolate: true` gives it its own [worktree](#worktrees). Refused past the [limits](#session-trees-and-their-limits). |
 | `courier_send` | `sessionID`, `message`, `status?`, `artifacts?` | Delivers a message, waking the session if idle. A running turn reads it at its next step, after the tool call in progress returns, and nothing is cut short. From a child to its parent, a `status` makes it the child's [report](#a-childs-report). |
 | `courier_tree` | `sessionID?` | One look at the [whole tree](#seeing-and-stopping-a-subtree) under this session (or `sessionID`): every session started from it, directly or through others. |
 | `courier_stop` | `sessionID`, `cleanup?` | [Stops](#seeing-and-stopping-a-subtree) a session below this one and everything under it. |
@@ -435,40 +434,10 @@ Don't set a goal on a session that waits on courier children: their reports wake
 [check-in](#check-ins) covers the rest. A goal on a session that does the work itself is not affected.
 Once the reports are in, `/goal resume` picks a paused goal up again.
 
-## Native child sessions
-
-A native child is an OpenCode subagent of its parent. The parent chooses per spawn with
-`courier_spawn`'s `native`: `true` makes that child a subagent; unset or `false` keeps it a
-standalone session. A tree may mix both kinds. Leave it unset for a part you may want to open or
-that should outlive the parent. Use native children only with OpenCode's TUI or the paired app,
-which show their prompts. What changes for a native child:
-
-- **Asks are answered in OpenCode's view.** A native child's permission requests, questions and
-  forms show in the TUI's view, and the paired app's request dock, of its nearest ancestor that is
-  not itself a native child. The top session's model is only told of them. With a bare API client
-  nothing shows the prompts: `courier_answer` is the fallback, with the ids from `courier_tree`'s
-  `pending`.
-- **OpenCode reports each turn's end too**, with a message of its own that wakes the parent. So each
-  child turn costs an extra parent turn, at every native level above it. Native children are worth
-  it for OpenCode's own view of the children, not for fewer turns.
-- **Deleting a session deletes its native children.**
-- **The child gets courier's own permission rules**, not its parent's session rules, as a standalone
-  child does.
-- **Providers see a subagent.** GitHub Copilot meters subagents differently; courier is not tested
-  on Copilot.
-- **A native child leaves the TUI's session lists.** Reach it from the parent's subagent tab.
-- **`autoaccept` and `opencode run`** in the session whose view shows a native child's asks answer
-  them: `autoaccept` and `run --auto` approve them, `run` without `--auto` rejects them. `opencode
-  run` waits for native children, and may not exit when one ends after the run's own last turn.
-- **`courier_tree` and the [tree panel](#the-tree-panel)** mark it `native`.
-
-An isolated child cannot be native: `native: true` with `isolate: true` is refused. A tree with
-isolated children shows in OpenCode as several trees, split at each isolated child; `courier_tree`
-shows the whole.
-
 ## OpenCode's subagents
 
-A session in a tree may start subagents with OpenCode's own `subagent` tool. Courier finds them
+Every session `courier_spawn` starts is a session of its own, with no OpenCode parent. For a
+subagent, a session in a tree uses OpenCode's own `subagent` tool. Courier finds those subagents
 under every session of the tree, subagents' own subagents too.
 
 - **`courier_tree` and the [tree panel](#the-tree-panel)** list them under the session that started
@@ -534,7 +503,7 @@ is told unless that parent is the root.
 forgets it as `courier_cleanup` would from its parent, never with `force`, after a confirm. Like
 `s`, it reaches any row in the tree but the root. A live row is never forgotten.
 
-**Sounds.** A standalone child's report plays OpenCode's `subagent_done` sound.
+**Sounds.** A child's report plays OpenCode's `subagent_done` sound.
 
 ### The asks inbox
 
@@ -548,8 +517,7 @@ permission request offers `Allow once`, `Always allow` (when it has a rule to sa
 with or without a reason. A form is asked field by field, a question one question at a time, with
 your own answer where it allows one. A form that opens a page is answered in its own session.
 
-New asks play OpenCode's own sounds. A native child's new ask, which OpenCode does not announce,
-also shows a notification naming its path in the tree.
+New asks play OpenCode's own sounds.
 
 ## Two servers on one data directory
 

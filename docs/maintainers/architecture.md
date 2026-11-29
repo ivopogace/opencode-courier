@@ -48,7 +48,7 @@ race on gets keys of its own, one writer each. `test/store.test.ts` pins the tre
 
 | Key | Holds |
 |---|---|
-| `roster/<parentID>/<sessionID>` | A child's entry: `sessionID`, `parentID`, title, directory, `isolated` (with `source`, `project` and `base` commit), `createdAt`, `reports: "status"`, `native`, `model` (`provider/model#variant`, when not its parent's). |
+| `roster/<parentID>/<sessionID>` | A child's entry: `sessionID`, `parentID`, title, directory, `isolated` (with `source`, `project` and `base` commit), `createdAt`, `reports: "status"`, `model` (`provider/model#variant`, when not its parent's). |
 | `roster-by-child/<sessionID>` | `{ ancestors }`, parent first, top last. Only an index: `roster/` confirms a hit. |
 | `report/<sessionID>/prompt` | `{ at }`: when a prompt last reached the session. |
 | `report/<sessionID>/settled` | `{ at, by, status, resumesAt }`: when it last reported, failed or was interrupted; `resumesAt` only for a failed turn whose provider limit gave a retry time, the event's `created` plus `retryAfterMs`. |
@@ -64,8 +64,12 @@ race on gets keys of its own, one writer each. `test/store.test.ts` pins the tre
 | `scheduler/owner` | `{ server, at }`: the server whose scheduler delivers. |
 
 A user's storage may also hold `webhook/<topic>/<sessionID>`, `memory/<projectID>/<topSessionID>`
-with its `pin` and `reads/`, and `group/<parentID>/<name>/<sessionID>` keys, and a `group` field on
-a roster entry, written by earlier releases. Nothing reads or writes them.
+with its `pin` and `reads/`, and `group/<parentID>/<name>/<sessionID>` keys, a `group` field on a
+roster entry, and `native: true` on a roster entry or a stored question, written by earlier
+releases. Nothing reads or writes them. A roster entry with `native: true` is a child like any
+other; its session has its parent as OpenCode's `parentID`, so OpenCode
+[lists it and reports its turn ends](plugin-api-notes.md#opencodes-subagent-tool) as it does a
+subagent's.
 
 A session owes a report while `prompt` is later than `settled`. Its parent waits on it while
 `prompt` is later than `told` too. The prompt's time is the event's `created`; the report's is the
@@ -107,14 +111,10 @@ The host facts behind this are in [plugin-api-notes.md](plugin-api-notes.md#the-
 The courier writes two [keyed session instructions](plugin-api-notes.md#keyed-session-instructions):
 
 - `role`: a spawned session's role part (`spawn.ts`, before the first prompt, so it is in the
-  baseline and moves no cached prefix). At a parent's first `native: true` spawn, `spawn.ts` puts
-  its entry again, ending with the line about OpenCode's own message at a
-  [native child's turn end](plugin-api-notes.md#native-parentid): that put comes after the
-  parent's first prompt, so it leaves the baseline and the cached prefix alone and reaches the model
-  as one instruction update, as a root's entry does at its first spawn. Later native spawns put the
-  same value, which announces nothing; the puts for one parent run one at a time, so two spawns in
-  one step cannot leave the older value. Where the role goes in a system part instead, `context.ts`
-  adds the same line.
+  baseline and moves no cached prefix), and a root's at its first spawn: that put comes after the
+  root's first prompt, so it leaves the baseline and the cached prefix alone and reaches the model
+  as one instruction update. A later put of the same value, as after a restart, announces nothing.
+  Where an entry cannot be written, `context.ts` adds the same text as a system part.
 - `standing`: a parent's children (`tree/standing.ts`, from the tools and events that move a child,
   removed with the last child).
 

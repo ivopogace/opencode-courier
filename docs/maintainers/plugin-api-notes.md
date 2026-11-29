@@ -17,7 +17,8 @@ code handles it.
   transformations are not run. Tool inputs use plain schemas and validate values themselves. Where:
   `src/*/tools.ts`.
 - **Undeclared keys are deleted** before a tool runs (`tool-input-repair`), so a renamed optional key
-  stays declared under its old name while it is accepted. Where: `src/*/tools.ts`.
+  stays declared under its old name while it is accepted, and a key a tool has dropped, as
+  `courier_spawn`'s `native`, never reaches it. Where: `src/*/tools.ts`.
 - **Reading `context.signal` opts into a cooperative stop**: the tool's return becomes its result
   on the person's stop. Courier's tools read only `sessionID`, `id` and `messageID` and never spread
   the context, so a stop interrupts them. Where: `src/*/tools.ts`.
@@ -208,47 +209,31 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
   (`packages/schema/src/config/flag.ts`). Automations are no flag: they are on unless the config
   says `"automations": false` (`packages/core/src/automation.ts`). A pin bump re-checks the list.
 
-## Native `parentID`
-
-What a native child (`courier_spawn` with `native: true`) rests on:
-
-- **`Session.create` takes a `location` or a `parentID`**, never both, so an isolated child cannot
-  be native. With a parent it inherits the parent's ruleset and `metadata` unless given its own, so
-  courier passes `CHILD_RULES` and its metadata. Where: `src/tree/spawn.ts`.
-- **OpenCode reports every turn end to the parent**: when a child's execution succeeds, fails or is
-  interrupted by the person, the host admits
-  `<background-result kind="subagent" sessionID="…" state="completed|error|cancelled|running">` with its last text
-  (`packages/core/src/session/subagent-completion.ts`, `metadata.source: "subagent"`, `steer`, no `resume: false`) and wakes the parent. Nothing opts
-  out. `HOST_REPORTS` names the tag, so a pin bump re-checks it. `notePrompt` keeps it from counting as a prompt, and
-  the parent's `role` entry explains it (`HOST_REPORTS`) rather than the `context` hook editing it,
-  since it is the only copy of the child's last text. Where: `src/tree/events.ts`,
-  `src/tree/text.ts`.
-- **`opencode run` owns the family**: it answers its asks and cancels its forms, and re-checks for
-  exit only when a turn ends in the root or a job (`packages/cli/src/run/noninteractive.ts`). A
-  native child still running then holds the run; a report may not end a later root turn first.
-  Where: `api_prompt` in `e2e/run.sh`.
-- **Deleting a session deletes its native children**, a `session.deleted` each. Where:
-  `src/tree/events.ts`.
-- **No generated title** for a session with a `parentID`; courier sets it. Where:
-  `src/tree/spawn.ts`.
-- **Moving a session moves its direct children** in the same workspace
-  (`packages/core/src/session/move.ts`), a `move` inbox item each, so a native child follows its
-  parent's directory; a child's failed move is only logged.
-- **With the `compaction_jobs` flag a checkpoint lists the direct children** as `<subagents>`, with
-  id, title and `running` or `idle` (`packages/core/src/session/compaction-subagents.ts`), native
-  courier children included.
-
 ## OpenCode's subagent tool
 
-- **`subagent`** (`packages/core/src/tool/plugin/subagent.ts`) creates a child with `parentID`, runs
-  it in the background, and sends the [report above](#native-parentid) at each end, so
-  `courier_stop` waits for it (`SETTLE_MS`). Given the id of the caller's child it prompts it as a
-  plain `user` item, which the fan-up passes up; a pin bump re-checks it. Where: `src/tree/stop.ts`,
-  `src/tree/relay.ts`.
+- **`subagent`** (`packages/core/src/tool/plugin/subagent.ts`) creates a child with `parentID` and
+  runs it in the background. Given the id of the caller's child it prompts it as a plain `user`
+  item, which the fan-up passes up; a pin bump re-checks it. Where: `src/tree/relay.ts`.
+- **OpenCode reports every turn end to the parent**: when the execution of a session with a
+  `parentID` succeeds, fails or is interrupted by the person, the host admits
+  `<background-result kind="subagent" sessionID="…" state="completed|error|cancelled|running">` with its last text
+  (`packages/core/src/session/subagent-completion.ts`, `metadata.source: "subagent"` and `childID`, `steer`, no `resume: false`) and wakes the parent. Nothing opts
+  out. So `courier_stop` waits (`SETTLE_MS`) for the report its interrupt of a background subagent
+  brings, and interrupts again the parent it woke. A spawned session counts the report as a
+  prompt, except the report of a session on its own roster, which a
+  [roster entry with `native: true`](architecture.md#storage) brings: that session reports with
+  `courier_send`. A pin bump re-checks the metadata. Where: `src/tree/stop.ts`, `reportOfOwnChild`
+  in `src/tree/events.ts`.
+- **`opencode run` owns the family**: it answers the asks of its session's children by `parentID`
+  and cancels their forms, and re-checks for exit only when a turn ends in the root or a job
+  (`packages/cli/src/run/noninteractive.ts`). A child still running then holds the run. So a
+  scenario prompts a session that has such a child through the API. Where: `api_prompt` in
+  `e2e/run.sh`.
 - **`opencode_session_interrupt`** (`packages/core/src/tool/plugin/session-interrupt.ts`, only with
-  the `full_codemode` flag) stops any session of the project but the caller and its native parents,
-  and that session's native children. `CHILD_RULES` denies it on `*`, as it does `automation_*`, so
-  a spawned session, native or not, cannot stop its courier parent or a sibling; a root keeps it.
+  the `full_codemode` flag) stops any session of the project but the caller and the sessions above
+  it by `parentID`, and that session's children by `parentID`. `CHILD_RULES` denies it on `*`, as
+  it does `automation_*`, so a spawned session cannot stop its courier parent or a sibling; a root
+  keeps it.
 - **`session.list({ parentID })`** lists children from any location, 50 by default. Where:
   `src/tree/subtree.ts`.
 
@@ -306,8 +291,8 @@ writes: [architecture.md](architecture.md#instruction-entries).
   keyed on "the last message is a tool result" must skip it. A pin bump re-checks these cache rules. Where: `src/tree/spawn.ts`, `src/tree/standing.ts`.
 - **A compaction folds the current value into the baseline**, and its request runs the `compaction`
   hook, not `context`, so a leaf's compaction model sees every tool.
-- **A fork copies the entries and seeds its baseline from their current values**; a native child
-  and `session.create` copy nothing. The `fork` session hook (since 2.3.0) runs after the copy;
+- **A fork copies the entries and seeds its baseline from their current values**; `session.create`
+  copies nothing. The `fork` session hook (since 2.3.0) runs after the copy;
   `onFork` removes `role` and `standing`, announced as one update, and admits a `resume: false`
   notice. The stale block stays until a compaction, so `context.ts` adds no part. Where:
   `src/tree/fork.ts`, `src/index.ts`.

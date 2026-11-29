@@ -86,7 +86,7 @@ reply_time() {
 tool_state() { jq -c --arg tool "$1" 'select(.type == "tool_use" and .part.tool == $tool) | .part.state'; }
 notices_with() { api "session/$1/message" | jq -c --arg attribute " $2=" '[.data[] | select(.type == "synthetic") | .text | select(contains($attribute))]'; }
 kv() { XDG_DATA_HOME=$XDG_DATA_HOME bun "$ROOT/e2e/kv.ts" "$@"; }
-probe_log() { jq -Rc 'fromjson? // empty' "$WORK/probe.log"; }
+probe_log() { whole_lines "$WORK/probe.log"; }
 texts() {
   api "session/$1/message" |
     jq -r '.data[] | (.text // empty), (.content[]? | (.text // empty), (.state.content[]?.text // empty),
@@ -902,7 +902,7 @@ run_depth() {
     "$(has_text "$middle" "Tool is not available for this request: courier_stop" 60)"
   check "the leaf that called it anyway was refused by courier_spawn, naming maxDepth" \
     "$(has_text "$middle" "Not started: this session is at depth 2 of its session tree, and the tree goes at most 2 deep (maxDepth)" 60)"
-  leaves=$(jq -sc '[.[] | select(.reply.args.task? == "CHILD-TOO-DEEP") | .session] | unique' "$WORK/model.log")
+  leaves=$(jq -sc '[.[] | select(.reply.args.task? == "CHILD-TOO-DEEP") | .session] | unique' <(model_log))
   check "two leaves tried" "$(jq -r 'length == 2' <<<"$leaves")"
   check "the root was told once that the child in between ended without a report, once its leaves had reported" \
     "$(has_text "$root" "PARENT TOLD SILENT" 60 >/dev/null; turn_ended "$middle"; end_handled "$middle" "$root" && notices_with "$root" ended | jq -r --arg middle "$middle" 'length == 1 and (.[0] | contains("<courier from=\"" + $middle + "\" ended="))' || echo false)"
@@ -911,17 +911,17 @@ run_depth() {
       | length > 0 and all(.role == "leaf" and '"$LEAF_TOOLS"')' <(probe_log))"
   check "the model saw those four in every request of a leaf, and courier_spawn beside them only where the probe put it back (#633)" \
     "$(jq -sr --argjson leaves "$leaves" '[.[] | select((.session | IN($leaves[])) and (.tools | length > 0))]
-      | length > 0 and all(('"$COURIER_TOOLS"' - ["courier_spawn"] | sort) == '"$LEAF_LIST"')' "$WORK/model.log")"
+      | length > 0 and all(('"$COURIER_TOOLS"' - ["courier_spawn"] | sort) == '"$LEAF_LIST"')' <(model_log))"
   check "the model saw no courier_spawn in a leaf's tool list unless the probe put it back" \
     "$(jq -sr --argjson leaves "$leaves" '[.[] | select((.session | IN($leaves[])) and (.tools | length > 0))] | group_by(.session)
-      | map(any(.tools | index("courier_spawn"))) | sort == [false, true]' "$WORK/model.log")"
+      | map(any(.tools | index("courier_spawn"))) | sort == [false, true]' <(model_log))"
   check "the child in between is named by its depth, with all eight tools" \
-    "$(jq -sr --arg middle "$middle" '[.[] | select(.session == $middle and (.tools | length > 0))] | length > 0 and all(.role == "depth" and (.tools | index("courier_spawn")) and '"$ALL_TOOLS"')' "$WORK/model.log")"
+    "$(jq -sr --arg middle "$middle" '[.[] | select(.session == $middle and (.tools | length > 0))] | length > 0 and all(.role == "depth" and (.tools | index("courier_spawn")) and '"$ALL_TOOLS"')' <(model_log))"
   check "the root had all eight tools on every request, before its first spawn and after (#633)" \
-    "$(jq -sr --arg root "$root" '[.[] | select(.session == $root and (.tools | length > 0))] | length > 1 and all('"$ALL_TOOLS"')' "$WORK/model.log")"
+    "$(jq -sr --arg root "$root" '[.[] | select(.session == $root and (.tools | length > 0))] | length > 1 and all('"$ALL_TOOLS"')' <(model_log))"
   check "the root had no role line until it had started a child, then was named the top of the tree" \
     "$(jq -sr --arg root "$root" '[.[] | select(.session == $root and (.tools | length > 0)) | .role] | index("top") as $i
-      | $i > 0 and (.[:$i] | all(. == null)) and (.[$i:] | all(. == "top"))' "$WORK/model.log")"
+      | $i > 0 and (.[:$i] | all(. == null)) and (.[$i:] | all(. == "top"))' <(model_log))"
   check "a leaf that has reported reads as finished and owes no report, so it no longer counts against the limits" \
     "$(for _ in $(seq 1 30); do leaf=$(jq -r '.[0]' <<<"$leaves"); [ "$(finished "$leaf")" = true ] && [ "$(reported "$leaf")" = true ] && { echo true; exit; }; sleep 1; done; echo false)"
   leaf=$(jq -r '.[0]' <<<"$leaves")
@@ -956,14 +956,14 @@ run_role_entry() {
       $(role_entry_of "$role_leaf") == "opencode-courier role: leaf, at depth 2"* ]] && echo true || echo false)"
   check "every request of the middle session and the leaf carried the role in the entry's block, none in a part of the hook's" \
     "$(jq -sr --arg mid "$role_mid" --arg leaf "$role_leaf" '[.[] | select((.session == $mid or .session == $leaf) and (.tools | length > 0))]
-      | length >= 3 and all(.roleEntry and (.rolePart | not))' "$WORK/model.log")"
+      | length >= 3 and all(.roleEntry and (.rolePart | not))' <(model_log))"
   check "every request of the leaf named it a leaf, with four of the courier's tools, and the hook saw the role too" \
     "$(jq -sr --arg leaf "$role_leaf" '[.[] | select(.session == $leaf and (.tools | length > 0))]
-      | length > 0 and all(.role == "leaf" and '"$LEAF_TOOLS"')' "$WORK/model.log" |
+      | length > 0 and all(.role == "leaf" and '"$LEAF_TOOLS"')' <(model_log) |
       grep -qx true && jq -sr --arg leaf "$role_leaf" '[.[] | select(.type == "probe.context" and .sessionID == $leaf)] | length > 0 and all(.role == "leaf")' <(probe_log) | grep -qx true && echo true || echo false)"
   check "the root had no role line, in a part or an entry, until it had started a child, then was named the top of the tree by its entry alone" \
     "$(jq -sr --arg root "$role_root" '[.[] | select(.session == $root and (.tools | length > 0))] | (map(.role) | index("top")) as $i
-      | $i > 0 and (.[:$i] | all(.role == null and (.rolePart | not) and (.roleEntry | not))) and (.[$i:] | all(.role == "top" and .roleEntry and (.rolePart | not)))' "$WORK/model.log")"
+      | $i > 0 and (.[:$i] | all(.role == null and (.rolePart | not) and (.roleEntry | not))) and (.[$i:] | all(.role == "top" and .roleEntry and (.rolePart | not)))' <(model_log))"
   echo "  instruction updates in the root's transcript: $(instruction_updates "$role_root")"
   check "the root's transcript shows its entries' arrival as system messages, Instructions updated: api/…, one naming the role" \
     "$(instruction_updates "$role_root" | jq -r 'length >= 1 and any(contains("api/role"))')"
@@ -974,11 +974,11 @@ run_role_entry() {
   prompt_in "$role_leaf" "CHILD-ROLE-AGAIN" >/dev/null
   check "after the compaction the leaf still has its entry, and its request named it a leaf through the block, with the same four tools" \
     "$([[ $(role_entry_of "$role_leaf") == "opencode-courier role: leaf"* ]] && jq -sr --arg leaf "$role_leaf" '[.[] | select(.session == $leaf and (.tools | length > 0))]
-      | last | .role == "leaf" and .roleEntry and (.rolePart | not) and '"$LEAF_TOOLS"' and (.reply.text == "LEAF AGAIN")' "$WORK/model.log")"
+      | last | .role == "leaf" and .roleEntry and (.rolePart | not) and '"$LEAF_TOOLS"' and (.reply.text == "LEAF AGAIN")' <(model_log))"
 }
 
 fork_of() { api_post "session/$1/fork" '{}' | jq -r '(.data // .).id // empty'; }
-system_hashes() { jq -sc --arg session "$1" '[.[] | select(.session == $session and (.tools | length > 0)) | .systemHash] | unique' "$WORK/model.log"; }
+system_hashes() { jq -sc --arg session "$1" '[.[] | select(.session == $session and (.tools | length > 0)) | .systemHash] | unique' <(model_log); }
 run_fork() {
   scenario "a fork of a session in a tree is told that courier did not start it, loses its role and standing entries and reports to no one (#602)"
   child_delay 1000
@@ -1028,17 +1028,17 @@ run_fork() {
   echo "  system prompt hashes: leaf $(system_hashes "$fork_leaf"), its fork $(system_hashes "$leaf_fork"); middle $(system_hashes "$fork_mid"), its fork $(system_hashes "$mid_fork")"
   check "the leaf's fork answered as a top session: all eight tools where the leaf had four, no role part of the hook's, and the system prompt of the leaf byte for byte" \
     "$(jq -sr --arg fork "$leaf_fork" '[.[] | select(.session == $fork and (.tools | length > 0))] | length > 0 and
-      all((.tools | index("courier_spawn")) and '"$ALL_TOOLS"' and (.rolePart | not) and .roleEntry and .reply.text == "LEAF AGAIN")' "$WORK/model.log" | grep -qx true &&
-      jq -sr --arg leaf "$fork_leaf" '[.[] | select(.session == $leaf and (.tools | length > 0))] | length > 0 and all('"$LEAF_TOOLS"')' "$WORK/model.log" | grep -qx true &&
+      all((.tools | index("courier_spawn")) and '"$ALL_TOOLS"' and (.rolePart | not) and .roleEntry and .reply.text == "LEAF AGAIN")' <(model_log) | grep -qx true &&
+      jq -sr --arg leaf "$fork_leaf" '[.[] | select(.session == $leaf and (.tools | length > 0))] | length > 0 and all('"$LEAF_TOOLS"')' <(model_log) | grep -qx true &&
       [ "$(system_hashes "$leaf_fork")" = "$(system_hashes "$fork_leaf")" ] && [ "$(system_hashes "$leaf_fork" | jq -r 'length')" = 1 ] && echo true || echo false)"
   check "the middle session's fork answered too, with all eight tools and no role part of the hook's" \
-    "$(jq -sr --arg fork "$mid_fork" '[.[] | select(.session == $fork and (.tools | length > 0))] | length > 0 and all((.tools | index("courier_spawn")) and '"$ALL_TOOLS"' and (.rolePart | not) and .reply.text == "LEAF AGAIN")' "$WORK/model.log")"
+    "$(jq -sr --arg fork "$mid_fork" '[.[] | select(.session == $fork and (.tools | length > 0))] | length > 0 and all((.tools | index("courier_spawn")) and '"$ALL_TOOLS"' and (.rolePart | not) and .reply.text == "LEAF AGAIN")' <(model_log))"
   turn_ended "$leaf_fork"
   turn_ended "$mid_fork"
   check "the root, the middle session and the leaf got nothing from the forks, and the forks called no tool, so sent nothing with courier_send" \
     "$([ "$(api "session/$fork_root/message" | jq -c '[.data[].id]')" = "$root_before" ] && [ "$(api "session/$fork_mid/message" | jq -c '[.data[].id]')" = "$mid_before" ] &&
       [ "$(api "session/$fork_leaf/message" | jq -c '[.data[].id]')" = "$leaf_before" ] &&
-      [ "$(jq -sr --arg a "$leaf_fork" --arg b "$mid_fork" '[.[] | select((.session == $a or .session == $b) and .reply.tool != null)] | length' "$WORK/model.log")" = 0 ] && echo true || echo false)"
+      [ "$(jq -sr --arg a "$leaf_fork" --arg b "$mid_fork" '[.[] | select((.session == $a or .session == $b) and .reply.tool != null)] | length' <(model_log))" = 0 ] && echo true || echo false)"
 }
 
 run_entries() {
@@ -1053,12 +1053,12 @@ run_entries() {
   check "once the spawns were done, the parent's standing listed both children working, and nothing after the state" \
     "$([[ $standing == "opencode-courier standing: "*"a report or a notice still reaches you as a message."* && $standing == *"- $first \"Report back to your parent.\": working"* && $standing == *"- $second \"Report back to your parent.\": working"* && $standing != *group* ]] && echo true || echo false)"
   check "the parent's reply after the spawns was asked with the standing in an update, no look needed" \
-    "$(jq -sr --arg parent "$parent" '[.[] | select(.session == $parent and (.tools | length > 0))] | length >= 2 and (.[1] | .standingEntry) and (.[0] | .standingEntry | not)' "$WORK/model.log")"
+    "$(jq -sr --arg parent "$parent" '[.[] | select(.session == $parent and (.tools | length > 0))] | length >= 2 and (.[1] | .standingEntry) and (.[0] | .standingEntry | not)' <(model_log))"
   check "the reports woke the parent" "$([ -n "$(reply_time "$parent" "PARENT WOKE" 60)" ] && echo true || echo false)"
   check "then the standing read both as reported done" \
     "$(for _ in $(seq 1 15); do standing=$(entry_of "$parent" standing); [[ $standing == *"- $first \"Report back to your parent.\": reported done"* && $standing == *"- $second \"Report back to your parent.\": reported done"* && $standing != *group* ]] && { echo true; exit; }; sleep 1; done; echo false)"
   check "every announcement in the parent's transcript named the standing, and the woken request carried it" \
-    "$(instruction_updates "$parent" | jq -r 'length >= 2 and all(contains("api/standing"))' | grep -qx true && jq -sr --arg parent "$parent" '[.[] | select(.session == $parent and (.tools | length > 0))] | last | .standingEntry' "$WORK/model.log")"
+    "$(instruction_updates "$parent" | jq -r 'length >= 2 and all(contains("api/standing"))' | grep -qx true && jq -sr --arg parent "$parent" '[.[] | select(.session == $parent and (.tools | length > 0))] | last | .standingEntry' <(model_log))"
   check "the parent's announcements named its role and its standing, and none named lessons" \
     "$(instruction_updates "$parent" | jq -r '(join(" ") | contains("api/role") and contains("api/standing")) and all(contains("api/lessons") | not)')"
   cleaned=$(prompt_in "$parent" "COURIER-CLEANUP $first" | tool_state courier_cleanup)
@@ -1084,7 +1084,7 @@ run_spawn_model() {
   check "every reply of the child came from that model at that variant" \
     "$(api "session/$child/message" | jq -r '[.data[] | select(.type == "assistant") | .model] | length > 0 and all(.id == "other" and .variant == "high")')"
   check "and every request of the child asked the provider for that model with the variant's reasoning effort" \
-    "$(jq -sr --arg child "$child" '[.[] | select(.session == $child)] | length > 0 and all(.options.model == "other" and .options.reasoning_effort == "high")' "$WORK/model.log")"
+    "$(jq -sr --arg child "$child" '[.[] | select(.session == $child)] | length > 0 and all(.options.model == "other" and .options.reasoning_effort == "high")' <(model_log))"
   check "the roster names the model, which the tree panel's row shows" "$(kv get "roster/$parent/$child" | jq -r '.model == "mock/other#high"')"
   check "courier_tree lists it with the model" "$(prompt "COURIER-TREE-OF $parent" | tool_state courier_tree |
     jq -r --arg child "$child" '.status == "completed" and any(.metadata.metadata.sessions[]; .sessionID == $child and .model == "mock/other#high")')"
@@ -1098,7 +1098,7 @@ run_spawn_model() {
     "$(session_info "$child" | jq -r '.model.providerID == "mock" and .model.id == "chat" and .model.variant == "low"')"
   check "the child reported back" "$([ -n "$(reply_time "$parent" "PARENT WOKE")" ] && echo true || echo false)"
   check "its requests carried the variant's reasoning effort" \
-    "$(jq -sr --arg child "$child" '[.[] | select(.session == $child)] | length > 0 and all(.options.model == "chat" and .options.reasoning_effort == "low")' "$WORK/model.log")"
+    "$(jq -sr --arg child "$child" '[.[] | select(.session == $child)] | length > 0 and all(.options.model == "chat" and .options.reasoning_effort == "low")' <(model_log))"
   check "the roster names the parent's model with the variant" "$(kv get "roster/$parent/$child" | jq -r '.model == "mock/chat#low"')"
   out=$(prompt "COURIER-TEST")
   child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
@@ -1406,7 +1406,7 @@ run_skill() {
     "$(api "skill?directory=$(node -p 'encodeURIComponent(process.argv[1])' "$WORK/project")" | jq -r '[.data[] | select(.id == "courier-orchestrate")] |
       length == 1 and (.[0].name == "courier-orchestrate") and (.[0].description | contains("courier_spawn"))')"
   check "every request of the session listed it among the available skills" \
-    "$(jq -sr --arg session "$session" '[.[] | select(.session == $session and (.tools | length > 0))] | length > 0 and all(.skills | index("courier-orchestrate"))' "$WORK/model.log")"
+    "$(jq -sr --arg session "$session" '[.[] | select(.session == $session and (.tools | length > 0))] | length > 0 and all(.skills | index("courier-orchestrate"))' <(model_log))"
   check "the model loaded it with the skill tool and got the tools' mechanics" \
     "$(tool_state skill <<<"$out" | jq -r '.status == "completed" and (.output | tojson | contains("comes from the person, their skills or your task, not from this skill") and contains("A report is the session'"'"'s own claim: courier does not check it") and contains("never answer for the person") and (contains("split") | not) and (contains("verifier") | not))')"
   check "attached to the person's prompt, its text reached the model" \
@@ -1435,7 +1435,7 @@ run_skill() {
   check "OpenCode lists no subagent under the parent" "$(api "session?parentID=$parent" | jq -r '.data | length == 0')"
   check "it reported back, waking the parent" "$([ -n "$(reply_time "$parent" "PARENT WOKE" 45)" ] && echo true || echo false)"
   check "no request of this run offered courier_recall or courier_note, or carried a lessons block" \
-    "$(jq -sr '[.[] | select(.tools | length > 0)] | length > 0 and all((.tools | index("courier_recall") | not) and (.tools | index("courier_note") | not) and (.lessonsEntry | not))' "$WORK/model.log")"
+    "$(jq -sr '[.[] | select(.tools | length > 0)] | length > 0 and all((.tools | index("courier_recall") | not) and (.tools | index("courier_note") | not) and (.lessonsEntry | not))' <(model_log))"
 }
 
 run_wake() {
@@ -1530,10 +1530,10 @@ run_schedules() {
   check "the root was offered them" \
     "$(jq -sr --arg parent "$parent" --arg child "$child" '
       ([.[] | select(.session == $child) | .opencodeTools] | max) as $below
-      | any(.[]; .session == $parent and (.automations or ($below >= 0 and .opencodeTools > $below)))' "$WORK/model.log")"
+      | any(.[]; .session == $parent and (.automations or ($below >= 0 and .opencodeTools > $below)))' <(model_log))"
   check "no request of the child offered them" \
     "$(jq -sr --arg child "$child" '[.[] | select(.session == $child and (.tools | length > 0))]
-      | length > 0 and all(.automations | not)' "$WORK/model.log")"
+      | length > 0 and all(.automations | not)' <(model_log))"
 
   scenario "with experimental.full_codemode on, a spawned session is not offered OpenCode's session interrupt, and its root is"
   first_parent=$parent
@@ -1550,10 +1550,10 @@ run_schedules() {
   check "the root's requests offered it" \
     "$(jq -sr --arg parent "$parent" --arg first "$first_parent" '
       ([.[] | select(.session == $first) | .opencodeTools] | max) as $before
-      | any(.[]; .session == $parent and (.sessionInterrupt or ($before >= 0 and .opencodeTools > $before)))' "$WORK/model.log")"
+      | any(.[]; .session == $parent and (.sessionInterrupt or ($before >= 0 and .opencodeTools > $before)))' <(model_log))"
   check "no request of the child offered it" \
     "$(jq -sr --arg child "$child" '[.[] | select(.session == $child and (.tools | length > 0))]
-      | length > 0 and all(.sessionInterrupt | not)' "$WORK/model.log")"
+      | length > 0 and all(.sessionInterrupt | not)' <(model_log))"
   stop_server
   jq 'del(.experimental)' "$WORK/project/opencode.json" >"$WORK/project/opencode.json.new"
   mv "$WORK/project/opencode.json.new" "$WORK/project/opencode.json"
@@ -1944,14 +1944,14 @@ run_subagent_role() {
   root=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
   child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
   check "the child reported its subagent's answer to the root" "$(has_text "$root" "CHILD SAW" 60)"
-  sub=$(jq -sr '[.[] | select(.reply.text? == "SUBAGENT NO ROOT DONE") | .session] | unique | .[0] // empty' "$WORK/model.log")
+  sub=$(jq -sr '[.[] | select(.reply.text? == "SUBAGENT NO ROOT DONE") | .session] | unique | .[0] // empty' <(model_log))
   check "the subagent was started by the child, through OpenCode's parentID" "$([ -n "$sub" ] && [ "$(session_info "$sub" | jq -r '.parentID')" = "$child" ] && echo true || echo false)"
   check "every request of the subagent had no role line, no hook part, and courier_send, courier_tree, courier_later and courier_cancel alone of the courier's tools" \
     "$(jq -sr --arg sub "$sub" '[.[] | select(.session == $sub and (.tools | length > 0))]
-      | length > 0 and all(.role == null and (.rolePart | not) and (.roleEntry | not) and '"$LEAF_TOOLS"')' "$WORK/model.log" |
+      | length > 0 and all(.role == null and (.rolePart | not) and (.roleEntry | not) and '"$LEAF_TOOLS"')' <(model_log) |
       grep -qx true && jq -sr --arg sub "$sub" '[.[] | select(.type == "probe.context" and .sessionID == $sub)] | length > 0 and all(.role == null and '"$LEAF_TOOLS"')' <(probe_log) | grep -qx true && echo true || echo false)"
   check "the child kept its role and all eight tools" \
-    "$(jq -sr --arg child "$child" '[.[] | select(.session == $child and (.tools | length > 0))] | length > 0 and all(.role == "depth" and (.tools | index("courier_spawn")) and '"$ALL_TOOLS"')' "$WORK/model.log")"
+    "$(jq -sr --arg child "$child" '[.[] | select(.session == $child and (.tools | length > 0))] | length > 0 and all(.role == "depth" and (.tools | index("courier_spawn")) and '"$ALL_TOOLS"')' <(model_log))"
 }
 
 run_archive() {

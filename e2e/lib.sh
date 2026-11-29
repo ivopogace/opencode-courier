@@ -6,6 +6,8 @@ SERVER="http://127.0.0.1:$SERVER_PORT"
 SERVER_PID=
 
 api() { curl -sf -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/$1"; }
+whole_lines() { jq -Rc 'fromjson? // empty' "$1"; }
+model_log() { whole_lines "$WORK/model.log"; }
 build_plugin() {
   echo "building plugin"
   (cd "$ROOT" && npm run build >"$WORK/build.log" 2>&1) || { cat "$WORK/build.log"; exit 1; }

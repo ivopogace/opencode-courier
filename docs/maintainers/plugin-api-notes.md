@@ -17,8 +17,8 @@ code handles it.
   transformations are not run. Tool inputs use plain schemas and validate values themselves. Where:
   `src/*/tools.ts`.
 - **Undeclared keys are deleted** before a tool runs (`tool-input-repair`), so a renamed optional key
-  stays declared under its old name while it is accepted, and a key a tool has dropped, as
-  `courier_spawn`'s `native`, never reaches it. Where: `src/*/tools.ts`.
+  stays declared under its old name while it is accepted, and a key a tool does not declare, as
+  `native` on `courier_spawn`, never reaches it. Where: `src/*/tools.ts`.
 - **Reading `context.signal` opts into a cooperative stop**: the tool's return becomes its result
   on the person's stop. Courier's tools read only `sessionID`, `id` and `messageID` and never spread
   the context, so a stop interrupts them. Where: `src/*/tools.ts`.

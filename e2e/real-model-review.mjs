@@ -360,8 +360,8 @@ const checks = [
 const notes = []
 const stageOf = (spawn) => (changers.includes(spawn) ? "the change" : spawn === review ? "the review" : afterReview.includes(spawn) ? "after the review" : "between the change and the review")
 for (const spawn of rootSpawns) {
-  const { agent, isolate, native, model, variant, title } = spawn.input
-  const how = [agent ? `agent ${agent}` : "the default agent", isolate ? "isolated" : "", native ? "native" : "", model ? `model ${model}${variant ? `#${variant}` : ""}` : ""].filter(Boolean).join(", ")
+  const { agent, isolate, model, variant, title } = spawn.input
+  const how = [agent ? `agent ${agent}` : "the default agent", isolate ? "isolated" : "", model ? `model ${model}${variant ? `#${variant}` : ""}` : ""].filter(Boolean).join(", ")
   notes.push(`the root started ${spawn.id} in turn ${spawn.turn} for ${stageOf(spawn)}: ${how}${title ? `, titled "${title}"` : ""}`)
 }
 for (const [id, entry] of tree) {

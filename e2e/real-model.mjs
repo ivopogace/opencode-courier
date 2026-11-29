@@ -211,8 +211,8 @@ const checks = [
 const notes = []
 const loads = parentTools.filter((part) => part.name === "skill" && part.state.status === "completed").map((part) => part.state.input?.id)
 notes.push(loads.length ? `the parent loaded the skill(s): ${loads.join(", ")}` : "the parent loaded no skill")
-const native = parentTools.filter((part) => part.name === "subagent")
-if (native.length) notes.push(`the parent also used OpenCode's own subagent tool ${native.length} time(s)`)
+const subagents = parentTools.filter((part) => part.name === "subagent")
+if (subagents.length) notes.push(`the parent also used OpenCode's own subagent tool ${subagents.length} time(s)`)
 const selfWorked = expected.filter((value) => firstText.includes(value))
 if (selfWorked.length) notes.push(`the parent's first turn already states ${selfWorked.join(", ")} (did it work them out itself?)`)
 for (const report of reports)

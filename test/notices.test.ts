@@ -141,12 +141,6 @@ describe("envelope and child brief", () => {
     for (const depth of [0, 1, 2, 3]) expect(tree.rolePart(depth, limits)).toMatchSnapshot()
     for (const depth of [0, 1, 2, 3]) expect(tree.rolePart(depth, limits)).toStartWith(tree.ROLE_PREFIX)
   })
-  test("rolePart of a session OpenCode's own message at a native child's turn end can reach", () => {
-    expect(tree.HOST_REPORTS).toMatchSnapshot()
-    expect(tree.HOST_REPORTS).toStartWith(tree.HOST_REPORTS_LEAD)
-    for (const depth of [0, 1, 2]) expect(tree.rolePart(depth, limits, true)).toMatchSnapshot()
-    expect(tree.rolePart(3, limits, true)).toBe(tree.rolePart(3, limits))
-  })
   test("the courier-orchestrate skill", () => {
     expect(kernel.SKILL_ID).toBe("courier-orchestrate")
     expect(skill.SKILL_DESCRIPTION).toMatchSnapshot()
@@ -185,7 +179,7 @@ describe("envelope and child brief", () => {
     const texts = [
       skill.SKILL_DESCRIPTION,
       skill.SKILL_CONTENT,
-      ...[0, 1, 2, 3].flatMap((depth) => [tree.rolePart(depth, limits), tree.rolePart(depth, limits, true)]),
+      ...[0, 1, 2, 3].map((depth) => tree.rolePart(depth, limits)),
       ...[1, 2, 3].flatMap((depth) => [tree.childBrief("ses_parent", "Fix the bug", depth, limits), tree.childBrief("ses_parent", "Fix the bug", depth, limits, "courier/ses_x")]),
       ...registered.map((tool) => tool.description as string),
     ]
@@ -221,9 +215,6 @@ describe("envelope and child brief", () => {
     expect(tree.variantWithoutModelRefusal("high", "build")).toMatchSnapshot()
   })
 
-  test("refusal of native with isolate", () => {
-    expect(tree.nativeIsolateRefusal()).toMatchSnapshot()
-  })
   test("envelope", () => {
     expect(kernel.envelope("ses_child", "done")).toMatchSnapshot()
     expect(kernel.envelope("ses_child", "failed", { failed: "provider.auth", request: "per_1" })).toMatchSnapshot()
@@ -397,7 +388,6 @@ describe("permission requests", () => {
     const many = Array.from({ length: 22 }, (_, i) => `file-${i}`)
     expect(person.permissionNotice("Fix the bug", { ...request, action: "edit", resources: [...many, "x".repeat(400)], save: ["git push*", "git fetch*"] })).toMatchSnapshot()
     expect(person.permissionNotice("Fix the bug", { ...request, resources: [] })).toMatchSnapshot()
-    expect(person.permissionNotice("Fix the bug", { ...request, save: ["*"] }, undefined, true)).toMatchSnapshot()
   })
   test("permissionSettledNotice", () => {
     expect(person.permissionSettledNotice("Fix the bug", "per_1", "once")).toMatchSnapshot()
@@ -441,10 +431,6 @@ describe("forms", () => {
     ]
     expect(person.formNotice("Fix the bug", { id: "frm_2", sessionID: "ses_child", title: "Settings", fields }, "ses_middle")).toMatchSnapshot()
   })
-  test("formNotice of a native child", () => {
-    expect(person.formNotice("Fix the bug", websearch, undefined, "ses_parent", "ses_parent")).toMatchSnapshot()
-    expect(person.formNotice("Fix the bug", websearch, "ses_middle", "ses_middle", "ses_root")).toMatchSnapshot()
-  })
   test("formSettledNotice", () => {
     expect(person.formSettledNotice("Fix the bug", "frm_1", "answered")).toMatchSnapshot()
     expect(person.formSettledNotice("Fix the bug", "frm_1", "cancelled")).toMatchSnapshot()
@@ -487,11 +473,6 @@ describe("questions", () => {
     expect(person.questionSettledNotice(asked, { by: "dismissed" })).toMatchSnapshot()
     expect(person.questionSettledNotice(asked, { by: "failed", error: "Error: boom" })).toMatchSnapshot()
     expect(person.questionSettledNotice(asked, { by: "child", answers, via: "inbox" })).toMatchSnapshot()
-  })
-  test("question notices of a native child", () => {
-    expect(person.nativeQuestionNotice({ ...asked, native: true })).toMatchSnapshot()
-    expect(person.questionSettledNotice({ ...asked, native: true }, { by: "child", answers })).toMatchSnapshot()
-    expect(person.questionSettledNotice({ ...asked, native: true }, { by: "dismissed" })).toMatchSnapshot()
   })
   test("DISMISSED", () => expect(person.DISMISSED).toMatchSnapshot())
   test("cutOffAnswer", () => {
@@ -557,7 +538,6 @@ describe("what a session that cannot start sessions is told (#633)", () => {
       treeText.childBrief("ses_parent", "Fix the bug", 3, limits),
       treeText.childBrief("ses_parent", "Fix the bug", 3, limits, treeText.childBranch("ses_child")),
       treeText.rolePart(3, limits),
-      treeText.rolePart(3, limits, true),
       treeText.reportReminder("ses_parent"),
     ]
     for (const text of read) expect(named(text).filter((name) => !OFFERED.includes(name))).toEqual([])
@@ -585,7 +565,6 @@ describe("what 0.17.0 removed", () => {
   test("no model-facing text, skill line, tool description or parameter description names it, and no tool takes a removed parameter", () => {
     expect(gathered.length).toBeGreaterThan(200)
     expect(gathered).toContain(skillText.SKILL_CONTENT)
-    expect(gathered).toContain(treeText.HOST_REPORTS)
     for (const tool of registered) expect(gathered).toContain(tool.description)
     const texts = [...new Set(gathered)]
     for (const removed of REMOVED_NAMES) expect(texts.filter((text) => text.includes(removed))).toEqual([])
@@ -618,5 +597,19 @@ describe("what 0.17.0 removed", () => {
       expect([text, names(text)]).toEqual([text, false])
     expect(parameterForms("group").some((form) => form.test("A group name is for parts whose reports are of no use to you one at a time"))).toBe(true)
     expect(parameterForms("queue").some((form) => form.test("queue: true holds the message until the turn ends"))).toBe(true)
+  })
+})
+
+describe("every child is a standalone session", () => {
+  test("no model-facing text, skill line, tool description or parameter description names a native child, and no tool takes a native parameter", () => {
+    expect(gathered.length).toBeGreaterThan(200)
+    expect([...new Set(gathered)].filter((text) => /\bnative\b|<background-result/i.test(text))).toEqual([])
+    for (const tool of registered) {
+      const named: string[] = []
+      walk(inputOf(tool), (node) => {
+        if (typeof node.properties === "object" && node.properties !== null && "native" in node.properties) named.push(tool.name)
+      })
+      expect(named).toEqual([])
+    }
   })
 })

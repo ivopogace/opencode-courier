@@ -29,7 +29,7 @@ type Times = Awaited<ReturnType<Context["session"]["get"]>>["time"]
 
 const REMOVED_OPTIONS: Readonly<Record<string, string>> = {
   memory: "memory was removed in 0.17.0. Remove it from the config.",
-  nativeChildren: "it was removed in 0.17.0. Remove it from the config; a spawn asks for a native child with native: true.",
+  nativeChildren: "it was removed in 0.17.0. Remove it from the config.",
 }
 
 export function readRemovedOptions(options: unknown) {
@@ -108,7 +108,7 @@ export interface RosterEntry {
 }
 
 export function startedAs(entry: RosterEntry) {
-  return { isolated: entry.isolated, ...(entry.native ? { native: true as const } : {}), ...(entry.model ? { model: entry.model } : {}) }
+  return { isolated: entry.isolated, ...(entry.model ? { model: entry.model } : {}) }
 }
 
 export interface ModelRef {
@@ -140,15 +140,6 @@ export function lineageBy(bySession: ReadonlyMap<string, RosterEntry>, sessionID
   const chain: RosterEntry[] = []
   for (let entry = bySession.get(sessionID); entry && !chain.includes(entry); entry = bySession.get(entry.parentID)) chain.push(entry)
   return chain
-}
-
-export function nativeRootOf(chain: ReadonlyArray<RosterEntry>) {
-  let root = chain[0]!.sessionID
-  for (const entry of chain) {
-    if (!entry.native) break
-    root = entry.parentID
-  }
-  return root
 }
 
 export interface Artifacts {

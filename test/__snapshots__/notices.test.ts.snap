@@ -92,17 +92,6 @@ exports[`tools courier_spawn 1`] = `
           },
         ],
       },
-      "native": {
-        "anyOf": [
-          {
-            "description": "true starts the session as your OpenCode subagent: it leaves OpenCode's session lists for your subagent tab, the person answers its permission requests and questions in the view of the nearest session above it that is not a subagent, usually the top one (only OpenCode's TUI or paired app shows them; under opencode run without --auto or a bare API client they are rejected or wait unseen), and deleting your session deletes it. Unset or false starts a standalone session. Refused with isolate: true, as a subagent runs in its parent's directory.",
-            "type": "boolean",
-          },
-          {
-            "type": "null",
-          },
-        ],
-      },
       "task": {
         "description": "What the new session should do. It is told who started it and how to report back.",
         "type": "string",
@@ -641,23 +630,6 @@ exports[`envelope and child brief rolePart 3`] = `"opencode-courier role: depth 
 
 exports[`envelope and child brief rolePart 4`] = `"opencode-courier role: leaf, at depth 3, the deepest the session tree goes. You cannot start sessions; report with courier_send to the session that started you."`;
 
-exports[`envelope and child brief rolePart of a session OpenCode's own message at a native child's turn end can reach 1`] = `"OpenCode's own message at a turn end: when a turn of a session you started with courier_spawn as your OpenCode subagent ends, OpenCode itself sends you <background-result kind="subagent" sessionID="…" state="…"> with that session's last text. It is the host's note that the turn ended, not the session's report. What counts is the report the session sends you with courier_send, or the courier's notice that it ended without one, each in a <courier> message. OpenCode's own message needs no reply and nothing done: when a turn brings you nothing else, end it in one line. This holds only for sessions you started with courier_spawn and have not removed with courier_cleanup: the <background-result> message of a subagent you started with OpenCode's subagent tool is that subagent's result."`;
-
-exports[`envelope and child brief rolePart of a session OpenCode's own message at a native child's turn end can reach 2`] = `
-"opencode-courier role: top of the session tree. You started sessions with courier_spawn, and they may start their own, down to 3 levels below you. At most 5 of the sessions you start run at once, and 20 in the whole tree. Load the courier-orchestrate skill if it is not in your context.
-OpenCode's own message at a turn end: when a turn of a session you started with courier_spawn as your OpenCode subagent ends, OpenCode itself sends you <background-result kind="subagent" sessionID="…" state="…"> with that session's last text. It is the host's note that the turn ended, not the session's report. What counts is the report the session sends you with courier_send, or the courier's notice that it ended without one, each in a <courier> message. OpenCode's own message needs no reply and nothing done: when a turn brings you nothing else, end it in one line. This holds only for sessions you started with courier_spawn and have not removed with courier_cleanup: the <background-result> message of a subagent you started with OpenCode's subagent tool is that subagent's result."
-`;
-
-exports[`envelope and child brief rolePart of a session OpenCode's own message at a native child's turn end can reach 3`] = `
-"opencode-courier role: depth 1 of at most 3. Sessions can be started with courier_spawn 2 levels below you; before you start one, load the courier-orchestrate skill. At most 5 of the sessions you start run at once, and 20 in the whole tree.
-OpenCode's own message at a turn end: when a turn of a session you started with courier_spawn as your OpenCode subagent ends, OpenCode itself sends you <background-result kind="subagent" sessionID="…" state="…"> with that session's last text. It is the host's note that the turn ended, not the session's report. What counts is the report the session sends you with courier_send, or the courier's notice that it ended without one, each in a <courier> message. OpenCode's own message needs no reply and nothing done: when a turn brings you nothing else, end it in one line. This holds only for sessions you started with courier_spawn and have not removed with courier_cleanup: the <background-result> message of a subagent you started with OpenCode's subagent tool is that subagent's result."
-`;
-
-exports[`envelope and child brief rolePart of a session OpenCode's own message at a native child's turn end can reach 4`] = `
-"opencode-courier role: depth 2 of at most 3. Sessions can be started with courier_spawn 1 level below you; before you start one, load the courier-orchestrate skill. At most 5 of the sessions you start run at once, and 20 in the whole tree.
-OpenCode's own message at a turn end: when a turn of a session you started with courier_spawn as your OpenCode subagent ends, OpenCode itself sends you <background-result kind="subagent" sessionID="…" state="…"> with that session's last text. It is the host's note that the turn ended, not the session's report. What counts is the report the session sends you with courier_send, or the courier's notice that it ended without one, each in a <courier> message. OpenCode's own message needs no reply and nothing done: when a turn brings you nothing else, end it in one line. This holds only for sessions you started with courier_spawn and have not removed with courier_cleanup: the <background-result> message of a subagent you started with OpenCode's subagent tool is that subagent's result."
-`;
-
 exports[`envelope and child brief the courier-orchestrate skill 1`] = `"How opencode-courier's session tools work. Load it when you are asked to start sessions with courier_spawn: writing a session's task, waiting without polling, permission requests and questions from below, reports, merging an isolated session's branch."`;
 
 exports[`envelope and child brief the courier-orchestrate skill 2`] = `
@@ -715,8 +687,6 @@ exports[`envelope and child brief refusals of a model or variant 8`] = `"Not sta
 exports[`envelope and child brief refusals of a model or variant 9`] = `"Not started: variant "high" needs a model to apply to, and neither your own model nor OpenCode's default could be read. Name a model as provider/model, or leave variant unset."`;
 
 exports[`envelope and child brief refusals of a model or variant 10`] = `"Not started: variant "high" needs a model to apply to, and the agent build could not be looked up. Name a model as provider/model, or leave variant unset."`;
-
-exports[`envelope and child brief refusal of native with isolate 1`] = `"Not started: native: true and isolate: true cannot go together. OpenCode runs a session in a worktree of its own or as a subagent of its parent, never both. Start it with isolate: true alone for a worktree of its own, or with native: true alone for a subagent in your directory."`;
 
 exports[`envelope and child brief envelope 1`] = `
 "<courier from="ses_child">
@@ -1095,17 +1065,6 @@ Call courier_answer with sessionID "ses_child", requestID "per_1", reply set to 
 Propose once unless the person has told you to refuse it, or the request plainly goes against what they asked of you; with once, the call returns when they have answered the prompt (or your rules allow the action without one). A refusal there with a reason fails the call with it, which the session is given; one without a reason ends your turn, and the session waits on."
 `;
 
-exports[`permission requests permissionNotice 5`] = `
-"This session, "Fix the bug", which you started with courier_spawn, is waiting for permission and does nothing until it is answered.
-It asks for: shell
-On:
-- git push
-
-OpenCode already shows this request to the person you are working with, as its own permission prompt in your session (and in the paired app's request dock), where they answer it; you will be told once it is answered.
-Do not ask them yourself, with your question tool or in your reply, and do not call courier_answer for it, which would only ask them a second time: at most tell them in one line that this session waits on their permission, then end your turn.
-Only if they tell you to answer it for them, call courier_answer with sessionID "ses_child", requestID "per_1" and reply set to once or reject (with reject, message set to the reason); with once, OpenCode asks them again in your session before it is passed on."
-`;
-
 exports[`permission requests permissionSettledNotice 1`] = `
 "The permission request per_1 of this session, "Fix the bug", has been answered (once) without courier_answer, so it no longer waits on you.
 If you asked someone about it, tell them it is settled; there is nothing to pass on."
@@ -1181,36 +1140,6 @@ Neither you nor courier_answer can answer it: only the person you are working wi
 Do not choose for them. Tell them that session shows this form and waits on them, then carry on."
 `;
 
-exports[`forms formNotice of a native child 1`] = `
-"This session, "Fix the bug", which you started with courier_spawn, shows a form, "Search the web?", and waits until it is answered.
-- Provider: Where to search
-  - Exa
-  - Don't search
-
-This is OpenCode asking whether to search the web, and through which provider.
-It waits at most a minute; then the session's search fails with "Web search cancelled" and it carries on without it.
-The choice is kept for every session: once it is made, in any session, no session is asked again.
-Besides answering the form, the person can make it by running a web search in their own session, or under OpenCode's "Third-party search" setting.
-
-Neither you nor courier_answer can answer it: only the person you are working with can, in your own session, where OpenCode shows the forms of the sessions under it.
-Do not choose for them. Tell them your session shows this form and waits on them, then carry on."
-`;
-
-exports[`forms formNotice of a native child 2`] = `
-"This session, "Fix the bug", which ses_middle started with courier_spawn, a session started from yours, shows a form, "Search the web?", and waits until it is answered.
-- Provider: Where to search
-  - Exa
-  - Don't search
-
-This is OpenCode asking whether to search the web, and through which provider.
-It waits at most a minute; then the session's search fails with "Web search cancelled" and it carries on without it.
-The choice is kept for every session: once it is made, in any session, no session is asked again.
-Besides answering the form, the person can make it by running a web search in their own session, or under OpenCode's "Third-party search" setting.
-
-Neither you nor courier_answer can answer it: only the person you are working with can, in session ses_middle, where OpenCode shows the forms of the sessions under it.
-Do not choose for them. Tell them session ses_middle shows this form and waits on them, then carry on."
-`;
-
 exports[`forms formSettledNotice 1`] = `
 "The form frm_1 of this session, "Fix the bug", has been answered, so it no longer waits on it.
 If you told someone about it, tell them it is settled; there is nothing to pass on."
@@ -1284,30 +1213,6 @@ That ends the session's turn, and then it does not report back on its own: if it
 exports[`questions questionSettledNotice 4`] = `
 "The question question_1 of this session, "Fix the bug", was answered by the person (User has answered your questions: "Which greeting?"="Hi", "Which languages?"="English, German". You can now continue with the user's answers in mind.), so it no longer waits on you.
 If you asked someone about it, tell them it is settled; there is nothing to pass on."
-`;
-
-exports[`questions question notices of a native child 1`] = `
-"This session, "Fix the bug", which you started with courier_spawn, asks the question below and waits for the answer.
-1. Greeting: Which greeting? (one of, or an answer of their own:)
-   - Hi: Short
-   - Hello
-2. Languages: Which languages? (any of, or an answer of their own:)
-   - English
-
-OpenCode shows this question to the person you are working with in your own session, and they answer it there; you will be told once it is answered.
-Do not ask them yourself, with your question tool or in your reply, and do not answer it: at most tell them in one line that this session's question waits for them, then end your turn.
-If they give you the answer some other way, call courier_answer with sessionID "ses_child", requestID "question_1" and answers: one entry per question, in order, each the label they chose or the text they gave (a list of labels where a question allows several)."
-`;
-
-exports[`questions question notices of a native child 2`] = `
-"The question question_1 of this session, "Fix the bug", was answered by the person (User has answered your questions: "Which greeting?"="Hi", "Which languages?"="English, German". You can now continue with the user's answers in mind.), so it no longer waits on you.
-If you asked someone about it, tell them it is settled; there is nothing to pass on."
-`;
-
-exports[`questions question notices of a native child 3`] = `
-"The question question_1 of this session, "Fix the bug", was dismissed by the person, without an answer, so it no longer waits on you.
-If you asked someone about it, tell them it is settled; there is nothing to pass on.
-That ends the session's turn, and then it does not report back on its own: if it stays quiet, message it with courier_send to have it carry on."
 `;
 
 exports[`questions DISMISSED 1`] = `"The person dismissed this question without answering it. Carry on without the answers, or report back with courier_send to the session that started you why you cannot."`;

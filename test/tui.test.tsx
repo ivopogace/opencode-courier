@@ -426,13 +426,12 @@ describe("the tree panel's lines", () => {
     expect(parts([...rows, row("ses_sub", { subagent: true, report: undefined })], "ses_parent")).toEqual({ reported: 1, started: 3 })
   })
 
-  test("a status line names what the session does, its report and its isolation, and no group an earlier release's server part sends", () => {
+  test("a status line names what the session does, its report and its isolation, and no group or native mark an earlier release's server part sends", () => {
     expect(statusLine(row("ses_a", { report: { state: "reported", status: "done", progressed: false } }))).toBe("idle · reported done")
     expect(statusLine({ ...row("ses_a"), group: { name: "pair", standing: "held" } } as Row)).toBe("idle · owes a report")
     expect(statusLine(row("ses_a", { state: "waiting", isolated: true }))).toBe("waiting on you · owes a report · isolated")
     expect(statusLine(row("ses_a", { state: "waiting", isolated: true, model: "mock/small#high" }))).toBe("waiting on you · owes a report · isolated · mock/small#high")
-    expect(statusLine(row("ses_a", { state: "running", native: true }))).toBe("running · owes a report · native")
-    expect(statusLine(row("ses_a", { native: true, model: "mock/small" }))).toBe("idle · owes a report · native · mock/small")
+    expect(statusLine({ ...row("ses_a", { state: "running", model: "mock/small" }), native: true } as Row)).toBe("running · owes a report · mock/small")
     expect(statusLine(row("ses_a", { state: "running", subagent: true, report: undefined }))).toBe("running · subagent")
     expect(statusLine(row("ses_a", { outcome: "failed", report: { state: "ended", progressed: false } }))).toBe("failed · ended without a report")
     const pad = (value: number) => String(value).padStart(2, "0")
@@ -600,23 +599,6 @@ describe("the tree panel", () => {
     await app.waitForFrame((frame) => frame.includes("2/2 reported"))
     expect(fake.calls).toHaveLength(asked + 1)
     expect(app.captureCharFrame()).toContain("✓ CHILD-ASKS  idle · reported done")
-  })
-
-  test("a mixed tree marks the subagent's row native and its standalone sibling's not", async () => {
-    const fake = fakeContext(async () => empty)
-    fake.state.tree = async () => ({
-      rows: [
-        row("ses_reader", { title: "Read the diff", native: true }),
-        row("ses_writer", { title: "Write the fix" }),
-      ],
-    })
-    await tui.setup(fake.context)
-    const app = await renderPanel(fake.claim("session.panel"), panelInput().value)
-
-    await app.waitForFrame((frame) => frame.includes("Write the fix"))
-    const frame = app.captureCharFrame()
-    expect(frame).toContain("Read the diff  idle · owes a report · native")
-    expect(frame).toMatch(/Write the fix  idle · owes a report\s*\n/)
   })
 
   test("marks OpenCode's subagent's row subagent, under the session that started it; s and x leave it alone (#438)", async () => {
@@ -1432,45 +1414,29 @@ describe("the footer status entry's width", () => {
   }
 })
 
-describe("a native child's report (#177)", () => {
+describe("a child's report (#177)", () => {
   const reported = (from: string) => ({
     sessionID: "ses_parent",
     inboxID: `msg_${from}`,
     item: { type: "synthetic", payload: { text: "", metadata: { source: "courier", from, status: "done" } }, delivery: "steer" },
   })
-  const setup = async (native: boolean) => {
+
+  test("sounds the courier's subagent_done once, beside OpenCode's own sound for the turn's end", async () => {
     const fake = fakeContext(async () => empty, { location: { directory: "/w" }, sessions: { ses_parent: { title: "Parent" }, ses_one: { title: "One" } } })
-    const session = fake.context.data.session as any
-    const get = session.get
-    session.get = (id: string) => (native && id === "ses_one" ? { ...get(id), parentID: "ses_parent" } : get(id))
     await tui.setup(fake.context)
     await (hostNotifications as any).setup(fake.context)
-    return fake
-  }
-  const subagentDone = (fake: Awaited<ReturnType<typeof setup>>) => fake.state.notified.filter((n: any) => n.sound.name === "subagent_done")
 
-  test("sounds subagent_done once, OpenCode's, for a native child", async () => {
-    const fake = await setup(true)
+    fake.emit("session.inbox.enqueued", reported("ses_one"))
     fake.emit("session.inbox.enqueued", reported("ses_one"))
     fake.emit("session.execution.succeeded", { sessionID: "ses_one" })
-    expect(subagentDone(fake)).toHaveLength(1)
-  })
 
-  test("a child without a parent still sounds the courier's subagent_done once", async () => {
-    const fake = await setup(false)
-    fake.emit("session.inbox.enqueued", reported("ses_one"))
-    fake.emit("session.execution.succeeded", { sessionID: "ses_one" })
-    expect(subagentDone(fake)).toHaveLength(1)
     expect(fake.state.notified.map((n: any) => n.sound.name)).toEqual(["subagent_done", "done"])
   })
 })
 
 describe("an ask sounds once (#176)", () => {
-  const setup = async (native: boolean) => {
+  test("a child's permission request sounds once and is notified once, both OpenCode's: the courier adds neither", async () => {
     const fake = fakeContext(async () => empty, { location: { directory: "/w" }, sessions: { ses_parent: { title: "Parent" }, ses_kid: { title: "Kid" } } })
-    const session = fake.context.data.session as any
-    const get = session.get
-    session.get = (id: string) => (native && id === "ses_kid" ? { ...get(id), parentID: "ses_parent" } : get(id))
     const rpc = (fake.context.client as any).rpc
     ;(fake.context.client as any).rpc = (d: any) => ({
       ...rpc(d),
@@ -1484,23 +1450,11 @@ describe("an ask sounds once (#176)", () => {
     ;(fake.context.client as any).session = { form: { list: async () => [] } }
     await tui.setup(fake.context)
     await (hostNotifications as any).setup(fake.context)
+
     fake.emit("permission.asked", { id: "per_1", sessionID: "ses_kid" })
     await settle()
-    return fake
-  }
 
-  test("a child's permission request sounds once", async () => {
-    const fake = await setup(false)
-    expect(fake.state.notified.filter((n: any) => n.sound?.name === "permission")).toHaveLength(1)
-    expect(fake.state.notified.filter((n: any) => n.notification)).toHaveLength(1)
-  })
-
-  test("a native child's still gets one blurred notification, with the sound once", async () => {
-    const fake = await setup(true)
-    expect(fake.state.notified.filter((n: any) => n.sound?.name === "permission")).toHaveLength(1)
-    expect(fake.state.notified.filter((n: any) => n.notification)).toEqual([
-      { title: "Parent › Kid", message: "Permission: shell echo hi", notification: { when: "blurred" }, sound: false },
-    ])
+    expect(fake.state.notified).toEqual([{ title: "Kid", message: "Permission needs input", notification: { when: "blurred" }, sound: { name: "permission", when: "always" } }])
   })
 })
 

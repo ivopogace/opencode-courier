@@ -35,16 +35,6 @@ export const SpawnInput = Schema.Struct({
         "commits on a branch named courier/<its session ID> and names it in its report; merge that branch yourself.",
     }),
   ),
-  native: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "true starts the session as your OpenCode subagent: it leaves OpenCode's session lists for your subagent tab, the " +
-        "person answers its permission requests and questions in the view of the nearest session above it that is not a " +
-        "subagent, usually the top one (only OpenCode's TUI or paired app shows them; under opencode run without --auto " +
-        "or a bare API client they are rejected or wait unseen), and deleting your session deletes it. Unset or false starts a " +
-        "standalone session. Refused with isolate: true, as a subagent runs in its parent's directory.",
-    }),
-  ),
 })
 
 export const SendInput = Schema.Struct({

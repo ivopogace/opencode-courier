@@ -102,7 +102,6 @@ export interface Role {
   readonly depth: number | null
   readonly entry: boolean
   readonly subagent?: true
-  readonly hostReports?: true
 }
 
 export type Instructions = Partial<Pick<Context["session"], "instructions">>

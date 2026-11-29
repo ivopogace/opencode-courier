@@ -17,12 +17,12 @@ export interface Shaped {
 
 export async function shapeContext(ports: ContextPorts, event: Shaped) {
   try {
-    const { depth, entry, subagent, hostReports } = await roleOf(ports, event.sessionID)
+    const { depth, entry, subagent } = await roleOf(ports, event.sessionID)
     const leaf = subagent || (depth !== null && depth >= ports.limits.maxDepth)
     if (leaf) for (const name of [...HIDDEN_FROM_LEAF, ...ports.hiddenFromLeaf]) delete event.tools[name]
     if (subagent || depth === null) return
     if (entry || event.system.some((part) => ROLE_LINE.test(part.text))) return
-    event.system.push({ type: "text", text: rolePart(depth, ports.limits, hostReports === true) })
+    event.system.push({ type: "text", text: rolePart(depth, ports.limits) })
   } catch (error) {
     ports.log(`courier: cannot tell the role of session ${event.sessionID}: ${String(error)}`)
   }
@@ -45,8 +45,7 @@ async function roleOf(ports: ContextPorts, sessionID: string, below: ReadonlySet
     }
   }
   const entry = depth !== null && (await hasEntry(ports, sessionID))
-  const hostReports = depth !== null && !entry && started.some((child) => child.native)
-  const role: Role = { depth, entry, ...(hostReports ? { hostReports: true } : {}) }
+  const role: Role = { depth, entry }
   setBounded(ports.roles, sessionID, role, ROLES_MAX)
   return role
 }

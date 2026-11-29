@@ -46,8 +46,8 @@ top session's view. Use it when a child's final answer is all you need. Courier 
   branch, commits and checks of its work.
 - **Waking an idle session.** A message or a schedule starts a new turn.
 - **Parallel edits.** `isolate: true` gives a child its own git worktree and branch to merge.
-- **Asks reach you.** A standalone child's permission requests and questions come to you through
-  the top session. Only you approve a request, in OpenCode's own prompt.
+- **Asks reach you.** A child's permission requests and questions come to you through the top
+  session. Only you approve a request, in OpenCode's own prompt.
 - **Trees.** A child may start sessions of its own, within limits you set, with no change to
   OpenCode's config.
 
@@ -116,7 +116,7 @@ form. Its one option, `"animations": false`, keeps the tree panel still.
 
 | Tool | Does |
 |---|---|
-| `courier_spawn` | Starts a child session with a task and returns at once. `isolate`, `agent`, `model`, `variant`, `native`, `title`. |
+| `courier_spawn` | Starts a child session with a task and returns at once. `isolate`, `agent`, `model`, `variant`, `title`. |
 | `courier_send` | Messages a session, waking it if idle. With a `status`, it is a child's report. |
 | `courier_tree` | One look at the whole tree of sessions a session started, directly or through others. |
 | `courier_stop` | Stops a session below you and everything under it. |

@@ -88,9 +88,7 @@ nothing on before the person answers, and passes `once` on after. The parent is 
 HTTP API, since `opencode run` answers its own session's prompts.
 
 `COURIER_PERSON=other-server` has the person answer through a second server, whose `courier_answer`
-holds no request, so the check becomes that it named the other server. With a native child (the
-parent passed `native: true` on its own) the script answers in the child's session, as OpenCode's
-view of the parent would, and checks the `shown="native"` notice instead.
+holds no request, so the check becomes that it named the other server.
 
 What only the live run saw, OpenCode's prompt or form in the parent's session, is kept in
 `summary.json` under `observed` for `--saved`.

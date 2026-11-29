@@ -1,7 +1,7 @@
 import { envelope } from "../kernel/protocol.js"
 import { claim } from "../platform/bounded.js"
 import type { EventModule, EventType, HostEvent } from "../platform/events.js"
-import { allEntries, lineage, nativeRootOf } from "../tree/index.js"
+import { allEntries, lineage } from "../tree/index.js"
 import { reportForm, reportFormSettled, type FormCreated, type FormSettled } from "./form.js"
 import { listEverywhere, type PermissionAsked, type PermissionReplied } from "./permission.js"
 import { topOf, type PersonPorts, type PersonState } from "./ports.js"
@@ -14,16 +14,11 @@ export async function reportAsked(ports: PersonPorts, state: PersonState, event:
   const chain = await lineage(ports.storage, request.sessionID)
   if (!chain.length || state.answered.has(request.id) || !claim(state.waiting, request.id)) return []
   const startedBy = chain.length > 1 ? chain[0]!.parentID : undefined
-  const native = nativeRootOf(chain) === topOf(chain)
   await ports.session.synthetic({
     sessionID: topOf(chain),
-    text: envelope(request.sessionID, permissionNotice(chain[0]!.title, request, startedBy, native), {
-      asks: "permission",
-      request: request.id,
-      ...(native ? { shown: "native" } : {}),
-    }),
+    text: envelope(request.sessionID, permissionNotice(chain[0]!.title, request, startedBy), { asks: "permission", request: request.id }),
     description: `Session ${request.sessionID} asks for permission`,
-    metadata: { source: "courier", from: request.sessionID, asks: "permission", requestID: request.id, ...(native ? { shown: "native" } : {}) },
+    metadata: { source: "courier", from: request.sessionID, asks: "permission", requestID: request.id },
     delivery: "steer",
   })
   return [topOf(chain)]

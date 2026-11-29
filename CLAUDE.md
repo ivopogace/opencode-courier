@@ -72,10 +72,9 @@ OPENCODE_BIN=<scratch>/oc/node_modules/.bin/opencode e2e/tui.sh         # the TU
 - After changing a model-facing string (`src/**/text.ts`, `src/kernel/protocol.ts`, `src/skill.ts` or
   a tool description), re-run `e2e/real-model.sh`; its result is not put in a pull request, an issue or a document.
 - Keep the provider's prompt cache: a spawned session's role part goes to its `role` instruction
-  entry before its first prompt, and is put again only when the session starts its first native
-  child, which arrives as one instruction update and leaves the cached
-  prefix alone; where `context.ts` adds it as a system part instead, it is the same on every
-  request. So `courier_spawn` does not gate on the skill being loaded. When to
+  entry before its first prompt, and a root's at its first spawn, which arrives as one instruction
+  update and leaves the cached prefix alone; where `context.ts` adds it as a system part instead,
+  it is the same on every request. So `courier_spawn` does not gate on the skill being loaded. When to
   start a session is stated once, in `courier_spawn`'s description: only when the person or the
   session's task asks. No model-facing string says when to divide a task, and a root that has
   started no session gets no role part.

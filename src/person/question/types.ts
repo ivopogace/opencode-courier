@@ -20,7 +20,6 @@ export interface Asked {
   readonly startedBy?: string
   readonly questions: ReadonlyArray<Prompt>
   readonly askedAt: number
-  readonly native?: true
 }
 
 export type Elsewhere =

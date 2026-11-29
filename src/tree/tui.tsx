@@ -258,7 +258,6 @@ export function statusParts(row: Row, now = Date.now()) {
     { text: stateWord(row, now), kind: "state" },
     { text: reportWords(row.report, row.stopped), kind: "report" },
     { text: row.isolated ? "isolated" : "", kind: "plain" },
-    { text: row.native ? "native" : "", kind: "plain" },
     { text: row.subagent ? "subagent" : "", kind: "plain" },
     { text: row.model ?? "", kind: "plain" },
   ]
@@ -1017,7 +1016,6 @@ export function addTreeAttention(ctx: Context) {
     const status = typeof metadata.status === "string" ? metadata.status : undefined
     const from = typeof metadata.from === "string" ? metadata.from : ""
     if (!status) return
-    if (ctx.data.session.get(from)?.parentID !== undefined) return
     notified.add(inboxID)
     if (notified.size > NOTIFIED_MAX) notified.delete(notified.values().next().value!)
     void ctx.attention

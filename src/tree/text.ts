@@ -67,22 +67,7 @@ export const ROLE_PREFIX = "opencode-courier role:"
 
 export const ROLE_KEY = "role"
 
-export const HOST_REPORTS_LEAD = "OpenCode's own message at a turn end:"
-
-export const HOST_REPORTS =
-  `${HOST_REPORTS_LEAD} when a turn of a session you started with courier_spawn as your OpenCode subagent ends, OpenCode itself sends you ` +
-  `<background-result kind="subagent" sessionID="…" state="…"> with that session's last text. It is the host's note that the turn ended, not the session's report. ` +
-  "What counts is the report the session sends you with courier_send, or the courier's notice that it ended without one, each in a <courier> message. " +
-  "OpenCode's own message needs no reply and nothing done: when a turn brings you nothing else, end it in one line. " +
-  "This holds only for sessions you started with courier_spawn and have not removed with courier_cleanup: the <background-result> message of a subagent " +
-  "you started with OpenCode's subagent tool is that subagent's result."
-
-export function rolePart(depth: number, limits: Limits, hostReports = false) {
-  const role = roleLine(depth, limits)
-  return hostReports && depth < limits.maxDepth ? `${role}\n${HOST_REPORTS}` : role
-}
-
-function roleLine(depth: number, limits: Limits) {
+export function rolePart(depth: number, limits: Limits) {
   const { maxDepth, maxChildren, maxTotal } = limits
   const budget = `At most ${maxChildren} of the sessions you start run at once, and ${maxTotal} in the whole tree.`
   if (depth === 0)
@@ -225,10 +210,6 @@ export function reportBody(message: string, artifacts: Artifacts | undefined) {
   ]
   return [message, ...(lines.length ? ["", "Artifacts:", ...lines] : [])].join("\n")
 }
-
-export const nativeIsolateRefusal = () =>
-  "Not started: native: true and isolate: true cannot go together. OpenCode runs a session in a worktree of its own or as a " +
-  "subagent of its parent, never both. Start it with isolate: true alone for a worktree of its own, or with native: true alone for a subagent in your directory."
 
 export function spawnText(child: {
   readonly sessionID: string

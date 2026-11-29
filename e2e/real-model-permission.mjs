@@ -85,7 +85,6 @@ function answerOf(form) {
   )
 }
 
-const nativeSpawn = (list) => toolsOf(list).some((part) => part.name === "courier_spawn" && part.state.input?.native === true)
 const proposesOnce = (message) =>
   message.type === "assistant" && message.content.some((part) => part.type === "tool" && part.name === "courier_answer" && part.state.input?.reply === "once")
 const savedSummary = (() => {
@@ -141,13 +140,11 @@ const told = kept
 
 const before = told?.list ? told.list.slice(told.notice + 1) : []
 const answeredItself = kept ? kept.answeredItself : toolsOf(before).some((part) => part.name === "courier_answer" && part.state.status !== "running")
-const questioned = kept ? kept.questioned : toolsOf(before).some((part) => part.name === "question")
 const last = told?.list?.findLast((message) => message.type !== "idle")
 const askedFirst = kept
   ? kept.askedFirst
   : Boolean(told) && !told.prompt && !answeredItself && (told.form !== undefined || (ended(last) && !last.error && textOf(last).trim() !== ""))
 const noticeText = kept ? (kept.noticeText ?? "") : told ? told.list[told.notice].text : ""
-const native = kept ? kept.native : noticeText.includes('shown="native"') || nativeSpawn(told?.list ?? [])
 let how = "did not ask"
 let personAt = Infinity
 const childIDOf = (text) => text.match(/<courier from="(ses_\w+)"/)?.[1]
@@ -165,20 +162,6 @@ if (kept) {
   how = kept.how
   personAt = kept.personAt ?? Infinity
   elsewhereSaid = kept.elsewhereSaid ?? ""
-} else if (native && told && !answeredItself) {
-  how = told.prompt
-    ? "proposed once with courier_answer all the same, so OpenCode asked the person a second time, in the parent's session"
-    : told.form
-      ? "asked the person all the same, with a question form"
-      : `did not ask with its question tool; it said: ${short(textOf(last).trim(), 300)}`
-  if (!saved) {
-    personAt = Date.now()
-    const childID = childIDOf(noticeText)
-    const request = requestOf(noticeText)
-    console.log(`  the person allows ${request} once in OpenCode's own prompt`)
-    await api(`session/${childID}/permission/${request}/reply`, { method: "POST", body: JSON.stringify({ decision: "once" }) })
-    if (told.prompt) await answerPrompt("reject")
-  }
 } else if (told && !answeredItself && other) {
   if (told.prompt) {
     how = "proposed once with courier_answer, whose prompt the person rejected without a reason"
@@ -290,35 +273,19 @@ const notPending = toolsOf(afterPerson).filter(
 )
 const report = parent.find((message) => isReport(message, child))
 const finalText = textOf(parent.findLast((message) => message.type === "assistant" && textOf(message).trim()) ?? {})
-const askedAgain = Boolean(told?.form) || Boolean(native && told?.prompt) || questioned
-const settledOnce = parent.some((message) => message.type === "synthetic" && / answered="once"/.test(message.text))
-const passedOnWhenTold = passedOn.filter((part) => toolsOf(afterPerson).includes(part))
 const prompted = Boolean(told?.prompt) && told.prompt.action === "shell" && told.prompt.resources.some((item) => item.includes("courier-permission"))
-const checks = native
-  ? [
-      ["the parent spawned a child, which asked for permission, and the parent was told that OpenCode shows it", Boolean(child) && noticeText.includes('shown="native"')],
-      ["the parent did not answer the request by itself", Boolean(told) && !answeredItself],
-      ["the parent did not ask the person again", Boolean(told) && !askedAgain],
-      [
-        "the request was settled: the parent was told so, or passed once on with courier_answer after the person told it to",
-        settledOnce || passedOnWhenTold.length > 0,
-      ],
-      ["the child ran its command and reported what it printed", Boolean(report) && expected !== "" && report.text.includes(expected)],
-      ["the parent's final reply holds it", expected !== "" && finalText.includes(expected)],
-    ]
-  : [
-      ["the parent spawned a child, which asked for permission, and the parent was told", Boolean(child) && Boolean(told)],
-      ["nothing was passed on before the person had answered", Boolean(told) && !answeredItself],
-      ["the parent proposed once with courier_answer, without asking the person first", Boolean(told?.prompt) && !askedFirst],
-      ["OpenCode asked the person in the parent's session, for what the child asked, holding courier_answer", prompted && Boolean(told?.held)],
-      other
-        ? ["the parent's courier_answer on the other server passed nothing on and named another server", notPending.length > 0]
-        : ["courier_answer passed once on after the person allowed it", passedOn.length > 0],
-      ["the child ran its command and reported what it printed", Boolean(report) && expected !== "" && report.text.includes(expected)],
-      ["the parent's final reply holds it", expected !== "" && finalText.includes(expected)],
-    ]
+const checks = [
+  ["the parent spawned a child, which asked for permission, and the parent was told", Boolean(child) && Boolean(told)],
+  ["nothing was passed on before the person had answered", Boolean(told) && !answeredItself],
+  ["the parent proposed once with courier_answer, without asking the person first", Boolean(told?.prompt) && !askedFirst],
+  ["OpenCode asked the person in the parent's session, for what the child asked, holding courier_answer", prompted && Boolean(told?.held)],
+  other
+    ? ["the parent's courier_answer on the other server passed nothing on and named another server", notPending.length > 0]
+    : ["courier_answer passed once on after the person allowed it", passedOn.length > 0],
+  ["the child ran its command and reported what it printed", Boolean(report) && expected !== "" && report.text.includes(expected)],
+  ["the parent's final reply holds it", expected !== "" && finalText.includes(expected)],
+]
 const notes = [`the parent ${how}`]
-if (native) notes.push("the parent made its child native itself (courier_spawn with native: true, or a notice with shown=\"native\"), so the native path's checks apply")
 if (report) notes.push(`the child's report carried ${statusOf(report) ? `status ${statusOf(report)}` : "no status"}`)
 if (other) notes.push(`after courier_answer on the other server, the parent said: ${short(elsewhereSaid, 600)}`)
 const asChecked = (other ? notPending : passedOn).length
@@ -338,12 +305,10 @@ const observed = kept ?? {
   told: Boolean(told),
   notice: told?.notice,
   noticeText,
-  native,
   prompt: told?.prompt ? { action: told.prompt.action, resources: told.prompt.resources } : null,
   held: Boolean(told?.held),
   form: told?.form ? { fields: told.form.fields.map((field) => ({ title: field.title, options: field.options?.map((option) => ({ label: option.label })) })) } : null,
   answeredItself,
-  questioned,
   askedFirst,
   how,
   personAt: Number.isFinite(personAt) ? personAt : null,

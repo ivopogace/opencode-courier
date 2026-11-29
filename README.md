@@ -9,11 +9,11 @@ Start multiple OpenCode V2 sessions from one and coordinate them in parallel.
 [![License: MIT](https://img.shields.io/npm/l/opencode-courier)](LICENSE)
 [![Supported OpenCode V2 version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fivopogace%2Fopencode-courier%2Fmain%2Fpackage.json&query=%24.peerDependencies%5B%27%40opencode%2Fplugin%27%5D&label=opencode&color=blue)](#supported-opencode-version)
 
-![An orchestrator fixes two issues in parallel: a worker's finding wakes its lead mid-run, the lead passes it on, and the sibling rewrites its test, followed in the tree panel](https://raw.githubusercontent.com/ivopogace/opencode-courier/main/docs/demo.gif)
+![A top session fixes two issues in parallel with a lead per issue: a worker's finding wakes its lead mid-run, the lead passes it on, and the sibling rewrites its test, followed in the tree panel](https://raw.githubusercontent.com/ivopogace/opencode-courier/main/docs/demo.gif)
 
 The main case in the `/courier tree` panel: two issues, a lead per issue, two workers under each. A
 worker's finding wakes its lead as it comes, the lead passes it on, and the sibling rewrites its
-test. Each lead's report wakes the orchestrator as it comes.
+test. Each lead's report wakes the top session as it comes.
 
 ## Quickstart
 

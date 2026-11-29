@@ -44,8 +44,8 @@ record_pane() {
 }
 start_demo
 
-scene "The orchestrator splits the work"
-caption "Ask the top session to fix two issues in parallel"
+scene "A lead per issue"
+caption "Ask the top session to fix two issues in parallel, with a lead per issue"
 submit "Fix issues #12 and #15 in parallel, one lead per issue"
 look "courier_spawn [title=Issue #12" 5 110
 caption "It starts a lead per issue with courier_spawn"
@@ -58,7 +58,7 @@ scene "The tree"
 caption "Open the session tree"
 command_line "/courier tree"
 look "courier tree  [" 2 60 "" 45
-caption "The orchestrator, a lead per issue, and the four workers the leads started"
+caption "The top session, a lead per issue, and the four workers the leads started"
 hold 1
 look "courier tree  [" 16 80
 hold 4.5
@@ -73,7 +73,7 @@ press "enter" Enter
 wait_for "Two workers started" 20
 hold 1
 look "courier_spawn [title=Cause of #12" 5 72
-caption "The lead splits its issue again: one worker finds the cause, one writes a failing test"
+caption "The lead starts the two sessions its task asks for: one finds the cause, one writes a failing test"
 hold 3.5
 look "Two workers started" 2 74
 caption "Each worker's message wakes the lead as it comes"
@@ -95,7 +95,7 @@ caption "In the tree the cause worker still runs and owes its report: a finding 
 hold 4
 
 scene "The test worker"
-caption "Down to the test worker, the orchestrator's grandchild, and enter"
+caption "Down to the test worker, two levels below the top session, and enter"
 hold 1
 select_row "Test for #12"
 hold 1
@@ -128,11 +128,11 @@ look "One part reported" 1 74 "" 20
 caption "Each report woke the lead as it came"
 hold 3
 look "courier_send [" 3 72 last 30
-caption "With both in, it fixed the issue and reported up to the orchestrator"
+caption "With both in, it fixed the issue and reported up to the top session"
 hold 3.5
 
 scene "The top"
-caption "Up to the orchestrator, and enter"
+caption "Up to the top session, and enter"
 hold 1
 select_row "Fix #12 and #15"
 hold 1

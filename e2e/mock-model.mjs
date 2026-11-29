@@ -460,7 +460,7 @@ const DEMO_FINDING = "Finding: the login times out only with remember me on; wit
 const DEMO_LEADS = [
   {
     title: "Issue #12",
-    task: "Fix issue #12, the login that times out after 30 s: find the cause and a failing test in parallel, then fix it.",
+    task: "Fix issue #12, the login that times out after 30 s: start one session to find the cause and one to write a failing test, then fix it.",
     report: "#12 fixed: the remember-me token is refreshed before the timeout, and the new test passes.",
     workers: [
       { title: "Cause of #12", task: "Find why the login times out after 30 s (issue #12), then report back.", finds: 4, after: 2, report: "Cause: with remember me on, the token is refreshed only after the 30 s timeout." },
@@ -476,7 +476,7 @@ const DEMO_LEADS = [
   },
   {
     title: "Issue #15",
-    task: "Fix issue #15, the CSV export that drops rows: find the cause and a failing test in parallel, then fix it.",
+    task: "Fix issue #15, the CSV export that drops rows: start one session to find the cause and one to write a failing test, then fix it.",
     report: "#15 fixed: the export pages through every row, and the new test passes.",
     workers: [
       { title: "Cause of #15", task: "Find why the CSV export drops rows (issue #15), then report back.", after: 3, report: "Cause: the export reads only the first page of 500 rows." },
@@ -505,7 +505,7 @@ function demoLead(lead, messages, lastAssistant, parent) {
   const call = last?.role === "tool" ? messages[lastAssistant]?.tool_calls?.find((item) => item.id === last.tool_call_id) : undefined
   if (call?.function?.name === "courier_spawn") return { text: "Two workers started, on the cause and on a failing test: each report wakes me as it comes. I end my turn." }
   if (call?.function?.name === "courier_send")
-    return { text: (call.function.arguments ?? "").includes(parent) ? "Reported to the orchestrator." : "Passed the finding on to the test worker, whose test needs it. I end my turn." }
+    return { text: (call.function.arguments ?? "").includes(parent) ? "Reported to the top session." : "Passed the finding on to the test worker, whose test needs it. I end my turn." }
   const recent = messages.slice(lastAssistant + 1).map((message) => textOf(message.content)).join("\n")
   const everything = messages.map((message) => textOf(message.content)).join("\n")
   const found = recent.match(/<courier from="(ses_\w+)">\n(Finding:[^\n]*)/)
@@ -514,7 +514,7 @@ function demoLead(lead, messages, lastAssistant, parent) {
     const sibling = started.map((match) => match[1]).find((id) => id !== found[1])
     return { tool: "courier_send", args: { sessionID: sibling, message: `From the cause worker: ${found[2].replace("Finding: ", "")} Write the test with remember me on.` }, quick: true }
   }
-  if (messages.some((message) => (message.tool_calls ?? []).some((item) => item.function?.name === "courier_send" && (item.function.arguments ?? "").includes(parent)))) return { text: "Reported to the orchestrator." }
+  if (messages.some((message) => (message.tool_calls ?? []).some((item) => item.function?.name === "courier_send" && (item.function.arguments ?? "").includes(parent)))) return { text: "Reported to the top session." }
   const reported = new Set([...everything.matchAll(/<courier from="(ses_\w+)" status="done"/g)].map((match) => match[1]))
   if (reported.size >= lead.workers.length) return { tool: "courier_send", args: { sessionID: parent, message: lead.report, status: "done" }, quick: true }
   if (lastAssistant === -1) return { calls: lead.workers.map(({ title, task }) => ({ tool: "courier_spawn", args: { title, task } })) }

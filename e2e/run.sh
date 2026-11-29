@@ -234,7 +234,7 @@ spawned_by() {
   done
 }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:108 deleted:10 reminder:22 pass-on:28 person-message:7 permission:36 depth:4 role-entry:6 fork:10 entries:7 spawn-model:4 answer:35 search:11 questions:63 questions-more:73 restart-question:12 probe:20 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:16 failed-live:11 subagent:2 subagent-role:6 archive:127 nest:6 stall:84 inbox:36 busy:77 spawn-native:14 native:28 total-refusal:23 early-report:34 own-checkin:41 idle-stop:23 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:108 deleted:10 reminder:22 pass-on:28 person-message:7 permission:36 depth:4 role-entry:6 fork:10 entries:7 spawn-model:4 answer:35 search:11 questions:63 questions-more:73 restart-question:12 probe:20 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:16 failed-live:11 subagent:2 subagent-role:6 archive:127 nest:6 stall:84 inbox:36 busy:77 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:23 rolling-slot:33 person-up:35 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {
@@ -711,12 +711,12 @@ run_pass_on() {
 }
 
 run_person_up() {
-  scenario "text typed into a spawned session reaches every session above it from the plugin, and not once the tree has finished, though OpenCode reports each turn of the native grandchild to its parent"
+  scenario "text typed into a spawned session reaches every session above it from the plugin, and not once the tree has finished"
   out=$(prompt "COURIER-RELAY-PERSON")
   root=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
   mid=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
   leaf=$(spawned_by "$mid")
-  check "the child started a grandchild, a native one" "$([ -n "$leaf" ] && [ "$(session_info "$leaf" | jq -r '.parentID')" = "$mid" ] && echo true || echo false)"
+  check "the child started a grandchild" "$([ -n "$leaf" ] && [ "$(indexed_under "$leaf")" = "$mid" ] && echo true || echo false)"
   check "the grandchild ended a turn without a report, so the tree is at work" "$([ -n "$(reply_time "$leaf" "LEAF WAITS" 30)" ] && echo true || echo false)"
   check "the grandchild's brief says courier passes it up, and does not ask it to" \
     "$([ "$(has_text "$leaf" "Do not send it up yourself" 10)" = true ] && ! texts "$leaf" | grep -qF "the person's word" && echo true || echo false)"
@@ -1420,16 +1420,16 @@ run_skill() {
   check "the server log has the line for the memory option, and no line reading the option as a setting" \
     "$(grep -qF -- "courier: the memory option is not read: memory was removed in 0.17.0. Remove it from the config." "$WORK/server.log" && ! grep -qF "memory must be true or false" "$WORK/server.log" && echo true || echo false)"
 
-  scenario "a config that still sets nativeChildren loads and logs one line for it, and its children are standalone unless a spawn passes native: true"
+  scenario "a config that still sets nativeChildren loads and logs one line for it, and its children are standalone"
   check "the server log has the line for the nativeChildren option once per load, and no line reading it as a setting" \
-    "$(line="courier: the nativeChildren option is not read: it was removed in 0.17.0. Remove it from the config; a spawn asks for a native child with native: true."
+    "$(line="courier: the nativeChildren option is not read: it was removed in 0.17.0. Remove it from the config."
       loads=$(grep -cF -- "courier: the memory option is not read:" "$WORK/server.log"); lines=$(grep -cF -- "$line" "$WORK/server.log")
       [ "$lines" -ge 1 ] && [ "$lines" = "$loads" ] && ! grep -qF "nativeChildren must be true or false" "$WORK/server.log" && echo true || echo false)"
   child_delay 1000
   out=$(prompt "COURIER-TEST")
   parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
   child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
-  check "a child spawned without native has no OpenCode parentID and is not recorded as native" \
+  check "a child has no OpenCode parentID, and its roster entry no native field" \
     "$([ -n "$child" ] && [ "$(session_info "$child" | jq -r '.parentID == null')" = true ] && [ "$(kv get "roster/$parent/$child" | jq -r 'has("native") | not')" = true ] && echo true || echo false)"
   check "OpenCode lists no subagent under the parent" "$(api "session?parentID=$parent" | jq -r '.data | length == 0')"
   check "it reported back, waking the parent" "$([ -n "$(reply_time "$parent" "PARENT WOKE" 45)" ] && echo true || echo false)"
@@ -2362,7 +2362,8 @@ run_busy() {
 }
 
 run_spawn_native() {
-  scenario "native: true per spawn makes one child a subagent beside a standalone sibling"
+  scenario "a spawn that still passes native starts a standalone child, native: true and native: false alike"
+  child_delay 1000
   parent=$(api_post session "{\"location\":{\"directory\":\"$WORK/project\"}}" | jq -r '.data.id')
   api_prompt "$parent" "COURIER-MIXED"
   members=$(for _ in $(seq 1 45); do
@@ -2371,142 +2372,122 @@ run_spawn_native() {
     sleep 1
   done)
   check "two children were started" "$([ "$(wc -w <<<"$members")" -eq 2 ] && echo true || echo false)"
-  mixed_native=$(for id in $members; do [ "$(session_info "$id" | jq -r '.parentID')" = "$parent" ] && echo "$id"; done | head -1)
-  mixed_plain=$(grep -vxF "${mixed_native:-none}" <<<"$members" | head -1)
-  check "one has the parent as its OpenCode parentID, with the courier's ruleset, not the parent's, and the other has none" \
-    "$([ -n "$mixed_native" ] && [ -n "$mixed_plain" ] && [ "$(session_info "$mixed_native" | jq -r '.permissions == [{ "action": "automation_*", "resource": "*", "effect": "deny" }, { "action": "opencode_session_interrupt", "resource": "*", "effect": "deny" }]')" = true ] &&
-      [ "$(session_info "$mixed_plain" | jq -r '.parentID == null')" = true ] && echo true || echo false)"
-  check "OpenCode lists only the subagent under the parent" \
-    "$(api "session?parentID=$parent" | jq -r --arg native "$mixed_native" --arg plain "$mixed_plain" '[.data[].id] | index($native) != null and index($plain) == null')"
-  check "the parent's role entry says what OpenCode's own message at the subagent's turn end is, and neither child's does" \
-    "$([[ $(role_entry_of "$parent") == "opencode-courier role: top of the session tree"*$'\n'"OpenCode's own message at a turn end:"* ]] &&
-      [[ $(role_entry_of "$mixed_native")$(role_entry_of "$mixed_plain") != *"OpenCode's own message at a turn end:"* ]] && echo true || echo false)"
-  check "the roster records the subagent as native and the other not, neither with a group" \
-    "$([ "$(kv get "roster/$parent/$mixed_native" | jq -r '.native == true and .isolated == false and (has("group") | not)')" = true ] &&
-      [ "$(kv get "roster/$parent/$mixed_plain" | jq -r '(has("native") | not) and .isolated == false and (has("group") | not)')" = true ] && echo true || echo false)"
-  check "courier_spawn's result says which is the subagent" \
-    "$(api "session/$parent/message" | jq -r --arg native "$mixed_native" --arg plain "$mixed_plain" '[.data[] | select(.type == "assistant") | .content[]? | select(.type == "tool" and .name == "courier_spawn") | .state.metadata] |
-      (map(select(.sessionID == $native)) | .[0].native == true) and (map(select(.sessionID == $plain)) | .[0] | has("native") | not)')"
-  check "the parent was told of both requests: the subagent's as shown by OpenCode, the standalone child's to answer" \
+  check "neither has an OpenCode parentID, and each has the courier's ruleset" \
+    "$(for id in $members; do
+        [ "$(session_info "$id" | jq -r '.parentID == null and .permissions == [{ "action": "automation_*", "resource": "*", "effect": "deny" }, { "action": "opencode_session_interrupt", "resource": "*", "effect": "deny" }]')" = true ] || { echo false; exit; }
+      done; [ -n "$members" ] && echo true || echo false)"
+  check "OpenCode lists no session under the parent" "$(api "session?parentID=$parent" | jq -r '.data | length == 0')"
+  check "the roster records neither with a native field" \
+    "$(for id in $members; do [ "$(kv get "roster/$parent/$id" | jq -r '(has("native") | not) and .isolated == false')" = true ] || { echo false; exit; }; done; [ -n "$members" ] && echo true || echo false)"
+  check "courier_spawn's results name no native" \
+    "$(api "session/$parent/message" | jq -r '[.data[] | select(.type == "assistant") | .content[]? | select(.type == "tool" and .name == "courier_spawn") | .state] |
+      length == 2 and all(.status == "completed" and (.metadata | has("native") | not))')"
+  check "the parent's role entry is its role alone" \
+    "$(role=$(role_entry_of "$parent"); [[ $role == "opencode-courier role: top of the session tree"* ]] && [[ $role != *$'\n'* ]] && [[ $role != *"background-result"* ]] && echo true || echo false)"
+  check "the parent was told of both requests, each to answer with courier_answer" \
     "$(for _ in $(seq 1 45); do [ "$(notices_with "$parent" asks | jq length)" = 2 ] && break; sleep 1; done
-      notices_with "$parent" asks | jq -r --arg native "$mixed_native" --arg plain "$mixed_plain" 'length == 2 and
-        (map(select(startswith("<courier from=\"" + $native + "\""))) | length == 1 and (.[0] | contains("shown=\"native\"") and contains("Do not ask them yourself"))) and
-        (map(select(startswith("<courier from=\"" + $plain + "\""))) | length == 1 and (.[0] | (contains("shown=") | not) and contains("- once:") and contains("- reject:")))')"
+      notices_with "$parent" asks | jq -r 'length == 2 and all((contains("shown=") | not) and contains("- once:") and contains("- reject:"))')"
   check "and asked the person nothing itself" "$([ "$(forms_of "$parent")" = 0 ] && echo true || echo false)"
   turn_ended "$parent" 30
-  check "courier_tree shows the subagent as native, and its sibling not" \
+  check "courier_tree lists both as courier children, neither marked native or subagent" \
     "$(api_prompt "$parent" "COURIER-TREE-OF $parent"; for _ in $(seq 1 30); do listing=$(api "session/$parent/message" | jq -c '[.data[] | select(.type == "assistant") | .content[]? | select(.type == "tool" and .name == "courier_tree") | .state] | last // empty'); [ -n "$listing" ] && [ "$(jq -r '.status' <<<"$listing")" = completed ] && break; sleep 1; done
-      jq -r --arg native "$mixed_native" --arg plain "$mixed_plain" '.status == "completed" and (.metadata.sessions | (map(select(.sessionID == $native)) | .[0].native == true) and (map(select(.sessionID == $plain)) | .[0] | has("native") | not))' <<<"$listing")"
-  request=$(api "session/$mixed_native/permission" | jq -r '.data[0].id // empty')
-  check "the person answers the subagent's request in OpenCode's own prompt, as the TUI's view of the parent does" \
-    "$([ -n "$request" ] && [ "$(person "session/$mixed_native/permission/$request/reply" '{"decision":"once"}')" = 204 ] && echo true || echo false)"
-  plain_request=$(api "session/$mixed_plain/permission" | jq -r '.data[0].id // empty')
-  api_prompt "$parent" "COURIER-ANSWER once"
-  own=$(own_request "$parent" "$plain_request" 30)
-  check "the parent proposed once for the standalone child's request with courier_answer, which OpenCode asks the person about in the parent's session, as before" \
-    "$([ -n "$plain_request" ] && [ -n "$own" ] && [ "$(person "session/$parent/permission/$own/reply" '{"decision":"once"}')" = 204 ] && echo true || echo false)"
-  check "courier_answer passed it on to the standalone child" \
-    "$(for _ in $(seq 1 30); do s=$(answer_state "$parent"); [ "$(jq -r '.status == "completed"' <<<"$s")" = true ] && { jq -r --arg plain "$mixed_plain" '.metadata.answered == true and .input.sessionID == $plain' <<<"$s"; exit; }; sleep 1; done; echo false)"
-  check "each child's report reached the parent in a message of its own, the subagent's and its sibling's" \
-    "$(for id in "$mixed_native" "$mixed_plain"; do [ "$(has_text "$parent" "<courier from=\"$id\" status=\"done\">" 60)" = true ] || { echo false; exit; }; done
-      api "session/$parent/message" | jq -r '[.data[] | select(.type == "synthetic") | .text | select(contains(" status=\"done\">\nCHILD DONE shell"))] | length == 2 and all(contains(" group=") | not)')"
-  check "the parent was told once that the subagent's request is settled, and asked nothing" \
-    "$([ "$(notices_with "$parent" answered | jq -r --arg native "$mixed_native" 'length == 1 and (.[0] | startswith("<courier from=\"" + $native + "\"") and contains("answered=\"once\""))')" = true ] &&
-      [ "$(forms_of "$parent")" = 0 ] && echo true || echo false)"
+      jq -r '.status == "completed" and (.metadata.sessions | length == 2 and all((has("native") | not) and (has("subagent") | not) and has("report")))' <<<"$listing")"
+  check "the person answers each request in its child's session" \
+    "$(for id in $members; do
+        request=$(api "session/$id/permission" | jq -r '.data[0].id // empty')
+        [ -n "$request" ] && [ "$(person "session/$id/permission/$request/reply" '{"decision":"once"}')" = 204 ] || { echo false; exit; }
+      done; [ -n "$members" ] && echo true || echo false)"
+  check "each child's report reached the parent in a message of its own" \
+    "$(for id in $members; do [ "$(has_text "$parent" "<courier from=\"$id\" status=\"done\">" 60)" = true ] || { echo false; exit; }; done
+      api "session/$parent/message" | jq -r '[.data[] | select(.type == "synthetic") | .text | select(contains(" status=\"done\">\nCHILD DONE shell"))] | length == 2')"
+  check "OpenCode told the parent of neither child's turn end: the reports are the courier's alone" \
+    "$(api "session/$parent/message" | jq -r '[.data[] | select(.type == "synthetic" and .metadata.source == "subagent")] | length == 0')"
+  turn_ended "$parent" 30
 
-  scenario "native: true with isolate: true is refused, and nothing is started"
+  scenario "native: true with isolate: true starts an isolated child"
+  child_delay 1000
   worktrees=$(git -C "$WORK/project" worktree list | wc -l)
   out=$(prompt "COURIER-NATIVE-ISOLATE")
-  check "courier_spawn refused it, naming both and what to do" \
-    "$(tool_state courier_spawn <<<"$out" | jq -r '.status == "error" and (.error | contains("native: true and isolate: true cannot go together") and contains("never both"))')"
-  check "no worktree was made" "$([ "$(git -C "$WORK/project" worktree list | wc -l)" = "$worktrees" ] && echo true || echo false)"
-
-  scenario "deleting the parent deletes its subagent, not the standalone sibling"
-  check "the parent is deleted" \
-    "$([[ $(curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" -X DELETE "$SERVER/api/session/$parent") == 20* ]] && echo true || echo false)"
-  check "and with it the subagent" "$([ "$(status_of "$mixed_native")" = 404 ] && echo true || echo false)"
-  check "whose report state is gone" \
-    "$(for _ in $(seq 1 20); do [ -z "$(kv get "report/$mixed_native/prompt")$(kv get "report/$mixed_native/settled")" ] && { echo true; exit; }; sleep 1; done; echo false)"
-  check "the standalone sibling is still there" "$([ "$(status_of "$mixed_plain")" = 200 ] && echo true || echo false)"
+  parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
+  child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
+  check "courier_spawn started it, naming no native" \
+    "$(tool_state courier_spawn <<<"$out" | jq -r '.status == "completed" and (.metadata.metadata | (has("native") | not) and (.sessionID | startswith("ses_")))')"
+  check "it runs in a worktree of its own, with no OpenCode parentID" \
+    "$([ "$(git -C "$WORK/project" worktree list | wc -l)" = $((worktrees + 1)) ] && [ "$(session_info "$child" | jq -r '.parentID == null')" = true ] && echo true || echo false)"
+  check "the roster records it as isolated, with no native field" "$(kv get "roster/$parent/$child" | jq -r '.isolated == true and (has("native") | not)')"
+  check "it reported back, waking the parent" "$([ -n "$(reply_time "$parent" "PARENT WOKE" 45)" ] && echo true || echo false)"
+  turn_ended "$child"
+  turn_ended "$parent"
+  check "courier_cleanup removes its worktree" \
+    "$(prompt_in "$parent" "COURIER-CLEANUP $child" | tool_state courier_cleanup | jq -r '.status == "completed" and .metadata.metadata.outcome == "removed"')"
 }
 
-run_native() {
-  scenario "native: true starts a child with OpenCode's own parentID"
+run_stored_native() {
+  scenario "a roster entry 1.1.0 wrote with native: true, its session OpenCode's subagent of its parent, lists once, as the courier child it is"
   child_delay 1000
-  native_parent=$(api_post session "{\"location\":{\"directory\":\"$WORK/project\"}}" | jq -r '.data.id')
-  api_prompt "$native_parent" "COURIER-TEST native"
-  native_child=$(spawned_by "$native_parent" 45)
-  check "the parent started a child" "$([ -n "$native_child" ] && echo true || echo false)"
-  info=$(session_info "$native_child")
-  check "the child's OpenCode parentID is its parent, and courier's metadata is kept" \
-    "$(jq -r --arg parent "$native_parent" '.parentID == $parent and .metadata.courier.parentID == $parent' <<<"$info")"
-  check "it has the courier's ruleset of its own" "$(jq -r '.permissions == [{ "action": "automation_*", "resource": "*", "effect": "deny" }, { "action": "opencode_session_interrupt", "resource": "*", "effect": "deny" }]' <<<"$info")"
-  check "OpenCode lists it under its parent" \
-    "$(api "session?parentID=$native_parent" | jq -r --arg child "$native_child" '[.data[].id] | index($child) != null')"
-  check "the roster records it as native" "$(kv get "roster/$native_parent/$native_child" | jq -r '.native == true and .isolated == false')"
-  check "it reported back, waking the parent" "$([ -n "$(reply_time "$native_parent" "PARENT WOKE" 45)" ] && echo true || echo false)"
-  check "OpenCode told the parent of the child's turn end too, in a message of its own" \
-    "$(for _ in $(seq 1 30); do api "session/$native_parent/message" | jq -e --arg child "$native_child" '[.data[] | select(.type == "synthetic" and .metadata.source == "subagent" and .metadata.childID == $child)] | length >= 1' >/dev/null && { echo true; exit; }; sleep 1; done; echo false)"
+  out=$(prompt "COURIER-TEST")
+  top=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
+  mid=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
+  check "a child of the top reported back" "$([ -n "$mid" ] && [ -n "$(reply_time "$top" "PARENT WOKE" 45)" ] && echo true || echo false)"
+  turn_ended "$mid"
+  turn_ended "$top"
+  rules='[{"action":"automation_*","resource":"*","effect":"deny"},{"action":"opencode_session_interrupt","resource":"*","effect":"deny"}]'
+  leaf=$(api_post session "{\"parentID\":\"$mid\",\"title\":\"Stored native\",\"permissions\":$rules,\"metadata\":{\"courier\":{\"parentID\":\"$mid\"}}}" | jq -r '.data.id')
+  kv set "roster/$mid/$leaf" "$(jq -nc --arg leaf "$leaf" --arg mid "$mid" --arg directory "$WORK/project" --argjson at "$(now_ms)" \
+    '{ sessionID: $leaf, parentID: $mid, title: "Stored native", directory: $directory, isolated: false, createdAt: $at, reports: "status", native: true }')" "roster/$top/$mid"
+  kv set "roster-by-child/$leaf" "{\"ancestors\":[\"$mid\",\"$top\"]}" "roster/$top/$mid"
+  kv set "report/$leaf/prompt" "{\"at\":$(now_ms)}" "roster/$top/$mid"
+  check "a session OpenCode lists under the child, as 1.1.0 started one with native: true, is on the child's roster with the field" \
+    "$([ -n "$leaf" ] && [ "$(api "session?parentID=$mid" | jq -r --arg leaf "$leaf" '[.data[].id] | index($leaf) != null')" = true ] &&
+      [ "$(kv get "roster/$mid/$leaf" | jq -r '.native == true and .isolated == false')" = true ] && echo true || echo false)"
+  listing=$(prompt_in "$top" "COURIER-TREE-OF $top" | tool_state courier_tree)
+  echo "  $(jq -c '[.metadata.metadata.sessions[] | {sessionID, depth, parentID, subagent, native, report}]' <<<"$listing")"
+  check "courier_tree lists it once, under its parent, owing a report, with no subagent or native mark" \
+    "$(jq -r --arg mid "$mid" --arg leaf "$leaf" '.status == "completed" and (.metadata.metadata.sessions | length == 2 and
+      (map(select(.sessionID == $leaf)) | length == 1 and (.[0] | .parentID == $mid and .depth == 2 and .report.owes == true and (has("subagent") | not) and (has("native") | not))))' <<<"$listing")"
+  directory=$(node -p 'encodeURIComponent(process.argv[1])' "$WORK/project")
+  panel=$(api_post "rpc/courier/tree?directory=$directory" "{\"input\":{\"sessionID\":\"$top\"}}" | jq -c '.output.rows')
+  check "the panel has one row for it, with no subagent or native mark" \
+    "$(jq -r --arg mid "$mid" --arg leaf "$leaf" 'length == 2 and (map(select(.sessionID == $leaf)) | length == 1 and (.[0] | .parentID == $mid and .depth == 2 and .report.state == "owed" and (has("subagent") | not) and (has("native") | not)))' <<<"$panel")"
+  check "the status entry counts it with its parent" \
+    "$(api_post "rpc/courier/summary?directory=$directory" "{\"input\":{\"sessionID\":\"$top\"}}" | jq -r '.output | .running + .waiting + .idle + (.stalled // 0) == 2')"
 
-  check "from its first spawn every request of the parent carries, once, what OpenCode's own message is, the same bytes on the request that message starts" \
-    "$(for _ in $(seq 1 30); do jq -sre --arg parent "$native_parent" '[.[] | select(.session == $parent and (.tools | length > 0))] | (map(.hostReports | length > 0) | index(true)) as $i
-      | $i != null and $i > 0 and (.[:$i] | all(.hostReports == [])) and (.[$i].hostReports as $first | ($first | length == 1) and (.[$i:] | all(.hostReports == $first) and any(.hostMessage)))' "$WORK/model.log" >/dev/null && { echo true; exit; }; sleep 1; done; echo false)"
-  check "the parent's role entry holds it, and the child's, which started no native child of its own, does not" \
-    "$([[ $(role_entry_of "$native_parent") == "opencode-courier role: top of the session tree"*$'\n'"OpenCode's own message at a turn end:"* ]] &&
-      jq -sr --arg child "$native_child" '[.[] | select(.session == $child and (.tools | length > 0))] | length > 0 and all(.roleEntry) and all(.hostReports == [])' "$WORK/model.log" | grep -qx true && echo true || echo false)"
-
-  scenario "a native child does not run on its parent's session rules; its request is answered in OpenCode's own prompt"
-  rules='[{"action":"shell","resource":"echo courier-asks*","effect":"allow"}]'
-  parent=$(api_post session "{\"location\":{\"directory\":\"$WORK/project\"},\"permissions\":$rules}" | jq -r '.data.id')
-  inherited=$(api_post session "{\"parentID\":\"$parent\"}" | jq -r '.data.id')
-  check "a session created under it without a ruleset would run on the parent's" \
-    "$(session_info "$inherited" | jq -r --argjson rules "$rules" '.permissions == $rules')"
-  api_prompt "$parent" "COURIER-ASK native"
-  child=$(spawned_by "$parent" 45)
-  check "the child, created with the courier's ruleset, does not" \
-    "$(session_info "$child" | jq -r --arg parent "$parent" '.parentID == $parent and .permissions == [{ "action": "automation_*", "resource": "*", "effect": "deny" }, { "action": "opencode_session_interrupt", "resource": "*", "effect": "deny" }]')"
-  check "so it asks, and the parent is told once, that OpenCode shows the request to the person" \
-    "$(has_text "$parent" "PARENT TOLD NATIVE PERMISSION" 45 >/dev/null; notices_with "$parent" asks | jq -r 'length == 1 and (.[0] | contains("shown=\"native\"") and contains("Do not ask them yourself"))')"
-  check "and asks the person nothing itself" "$([ "$(forms_of "$parent")" = 0 ] && echo true || echo false)"
-  request=$(api "session/$child/permission" | jq -r '.data[0].id // empty')
-  check "the person answers in OpenCode's own prompt, as the TUI's view of the parent does" \
-    "$([ -n "$request" ] && [ "$(person "session/$child/permission/$request/reply" '{"decision":"once"}')" = 204 ] && echo true || echo false)"
-  check "the command ran, and the child reported back" "$(has_text "$parent" "CHILD DONE shell" 45)"
-  check "the parent was told once that it is settled, and asked nothing" \
-    "$(has_text "$parent" "CHILD DONE shell" 45 >/dev/null; [ "$(notices_with "$parent" answered | jq -r 'length == 1 and (.[0] | contains("answered=\"once\""))')" = true ] &&
-      [ "$(notices_with "$parent" asks | jq length)" = 1 ] && [ "$(forms_of "$parent")" = 0 ] && echo true || echo false)"
-
-  scenario "a native grandchild's question is answered in OpenCode's own form, and the top session is only told"
-  parent=$(api_post session "{\"location\":{\"directory\":\"$WORK/project\"}}" | jq -r '.data.id')
-  api_prompt "$parent" "COURIER-QUESTION nested-native"
-  middle=$(spawned_by "$parent" 45)
-  leaf=$(spawned_by "$middle" 45)
-  leaf_form=$(form_of "$leaf" "" 60)
-  check "the grandchild is a native child of the child, which is one of the top, and shows its question" \
-    "$([ -n "$leaf_form" ] && [ "$(session_info "$leaf" | jq -r '.parentID')" = "$middle" ] && [ "$(session_info "$middle" | jq -r '.parentID')" = "$parent" ] && echo true || echo false)"
-  check "the top session was told once, as a question OpenCode shows the person" \
-    "$(has_text "$parent" "PARENT TOLD NATIVE QUESTION" 45 >/dev/null; notices_with "$parent" asks | jq -r 'length == 1 and (.[0] | contains("shown=\"native\"") and contains("Do not ask them yourself"))')"
-  check "and asks the person nothing itself" "$([ "$(forms_of "$parent")" = 0 ] && echo true || echo false)"
-  check "the person answers the grandchild's form, as the TUI's view of the top session does" "$(answer_form "$leaf" "$leaf_form" '"Hey"')"
-  check "the grandchild got it and reported to the child" "$(has_text "$middle" 'CHILD GOT [["Hey"]]' 45)"
+  scenario "it reports to its parent like any child, and OpenCode's own message at its turn end makes its parent owe nothing"
+  child_delay 1000
+  api_prompt "$leaf" "You were started by session $mid through opencode-courier. Report back to your parent."
+  check "its report reached its parent, in a courier message" "$(has_text "$mid" "<courier from=\"$leaf\" status=\"done\">" 45)"
+  check "and settled what it owed" "$(for _ in $(seq 1 20); do [ "$(reported "$leaf")" = true ] && { echo true; exit; }; sleep 1; done; echo false)"
+  check "OpenCode told its parent of its turn end too, in a message of its own" \
+    "$(for _ in $(seq 1 30); do api "session/$mid/message" | jq -e --arg leaf "$leaf" '[.data[] | select(.type == "synthetic" and .metadata.source == "subagent" and .metadata.childID == $leaf)] | length >= 1' >/dev/null && { echo true; exit; }; sleep 1; done; echo false)"
+  check "its parent read that message" "$(has_text "$mid" "SAW SUBAGENT END" 30)"
   turn_ended "$leaf"
-  turn_ended "$middle"
-  check "OpenCode's report of the grandchild's turn reached the child, and the child owes no report for it" \
-    "$(api "session/$middle/message" | jq -r --arg leaf "$leaf" '[.data[] | select(.type == "synthetic" and .metadata.source == "subagent" and .metadata.childID == $leaf)] | length >= 1')"
-  check "so the turn it started told the top session nothing: it heard once that the child ended without a report, for the grandchild's report" \
-    "$(has_text "$middle" "NOTED CHILD TURN END" 30 >/dev/null; turn_ended "$middle"; sleep 2; notices_with "$parent" ended | jq -r 'map(select(contains("ended=\"without-report\""))) | length == 1')"
-  check "the top session was told once that it is settled, and asked nothing" \
-    "$(has_text "$parent" "PARENT SETTLED" 45 >/dev/null; [ "$(notices_with "$parent" answered | jq -r 'length == 1 and (.[0] | contains("answered=\"elsewhere\""))')" = true ] &&
-      [ "$(notices_with "$parent" asks | jq length)" = 1 ] && [ "$(forms_of "$parent")" = 0 ] && echo true || echo false)"
+  turn_ended "$mid"
+  check "neither message made its parent owe a report: it was not reminded, and the top was told nothing" \
+    "$(sleep 2; [ "$(reported "$mid")" = true ] && [ "$(notices_with "$mid" reminder | jq length)" = 0 ] && [ "$(notices_with "$top" ended | jq length)" = 0 ] && echo true || echo false)"
+  check "courier_tree shows it reported done" \
+    "$(prompt_in "$top" "COURIER-TREE-OF $top" | tool_state courier_tree | jq -r --arg leaf "$leaf" '.status == "completed" and
+      (.metadata.metadata.sessions | map(select(.sessionID == $leaf)) | length == 1 and (.[0].report | .owes == false and .status == "done"))')"
 
-  scenario "deleting a parent deletes its native children, and their report state goes"
-  check "the child's roster entry and report state are there" \
-    "$([ -n "$(kv get "roster/$native_parent/$native_child")" ] && [ -n "$(kv get "report/$native_child/settled")" ] && echo true || echo false)"
-  check "the parent is deleted" \
-    "$([[ $(curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" -X DELETE "$SERVER/api/session/$native_parent") == 20* ]] && echo true || echo false)"
-  check "and with it the child" "$([ "$(status_of "$native_child")" = 404 ] && echo true || echo false)"
-  check "whose report state is gone, as for any deleted child" \
-    "$(for _ in $(seq 1 20); do [ -z "$(kv get "report/$native_child/prompt")$(kv get "report/$native_child/settled")" ] && { echo true; exit; }; sleep 1; done; echo false)"
+  scenario "it is stopped with its parent and cleaned up by it, and is OpenCode's subagent alone from then on"
+  stopped=$(prompt_in "$top" "COURIER-SUBTREE-STOP $mid" | tool_state courier_stop)
+  echo "  $(jq -c '.metadata.metadata.stopped' <<<"$stopped")"
+  check "courier_stop reached it before its parent, as a courier child" \
+    "$(jq -r --arg mid "$mid" --arg leaf "$leaf" '.status == "completed" and (.metadata.metadata.stopped | map([.sessionID, .outcome, has("subagent")]) == [[$leaf, "idle", false], [$mid, "idle", false]])' <<<"$stopped")"
+  check "and noted it stopped" "$([ -n "$(kv get "report/$leaf/stopped")" ] && echo true || echo false)"
+  api_prompt "$mid" "COURIER-CLEANUP $leaf"
+  cleaned=""
+  for _ in $(seq 1 30); do
+    cleaned=$(api "session/$mid/message" | jq -c '[.data[] | select(.type == "assistant") | .content[]? | select(.type == "tool" and .name == "courier_cleanup") | .state] | last // empty')
+    [ -n "$cleaned" ] && [ "$(jq -r '.status' <<<"$cleaned")" != running ] && break
+    sleep 1
+  done
+  check "its parent's courier_cleanup forgot it" "$(jq -r --arg leaf "$leaf" '.status == "completed" and .metadata.outcome == "forgotten" and .metadata.sessionID == $leaf' <<<"${cleaned:-null}")"
+  check "its roster entry and report state are gone" \
+    "$([ -z "$(kv get "roster/$mid/$leaf")$(kv get "roster-by-child/$leaf")$(kv get "report/$leaf/prompt")$(kv get "report/$leaf/settled")$(kv get "report/$leaf/stopped")" ] && echo true || echo false)"
+  turn_ended "$mid"
+  check "the session is still there, and courier_tree lists it as OpenCode's subagent of its parent, owing no report" \
+    "$([ "$(status_of "$leaf")" = 200 ] && prompt_in "$top" "COURIER-TREE-OF $top" | tool_state courier_tree | jq -r --arg mid "$mid" --arg leaf "$leaf" '.status == "completed" and
+      (.metadata.metadata.sessions | map(select(.sessionID == $leaf)) | length == 1 and (.[0] | .subagent == true and .parentID == $mid and (has("report") | not) and (has("native") | not)))')"
 }
 
 run_plugin_add() {

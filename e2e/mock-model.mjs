@@ -36,31 +36,8 @@ const SUMMARY = "## Objective\n- Courier test"
 const TYPED_ENVELOPE = /<courier from="courier" route="prompt" in="ses_\w+">/
 const WITHDRAWN_ENVELOPE = /<courier from="courier" route="prompt" in="ses_\w+" withdrawn="true">/
 
-const HOST_REPORT = /<background-result kind="subagent" sessionID="(ses_\w+)" state="[^"]*"[^>]*>[\s\S]*?<\/background-result>/g
-
-const withoutReportsOf = (started) => (message) => {
-  if (message.role !== "user") return message
-  const strip = (text) => text.replace(HOST_REPORT, (block, id) => (started.has(id) ? "" : block))
-  const content = typeof message.content === "string" ? strip(message.content) : Array.isArray(message.content) ? message.content.map((part) => (typeof part?.text === "string" ? { ...part, text: strip(part.text) } : part)) : message.content
-  return { ...message, content }
-}
-
-function courierChildReportsDropped(messages) {
-  const started = new Set(
-    messages.filter((message) => message.role === "tool").flatMap((message) => [...textOf(message.content).matchAll(/Started session (ses_\w+) in /g)].map((match) => match[1])),
-  )
-  if (!started.size) return messages
-  const strip = withoutReportsOf(started)
-  return messages.flatMap((message) => {
-    const stripped = strip(message)
-    return message.role === "user" && textOf(message.content).includes("<background-result kind=\"subagent\" ") && !textOf(stripped.content).trim() ? [] : [stripped]
-  })
-}
-
 function decide(body) {
-  const shown = (body.messages ?? []).filter((message) => !isInstructionUpdate(message))
-  const messages = courierChildReportsDropped(shown)
-  if (messages.length < shown.length && messages.at(-1)?.role === "assistant") return { text: "NOTED CHILD TURN END" }
+  const messages = (body.messages ?? []).filter((message) => !isInstructionUpdate(message))
   if (!body.tools?.length) return { text: messages.some((message) => textOf(message.content).includes(DEMO_PROMPT)) ? "Fix #12 and #15" : SUMMARY }
   const asked = textOf(messages.findLast((message) => message.role === "user")?.content)
   if (asked.includes("Summarize only what the user and the assistant said") || asked.includes("did not fill in the required summary template")) return { text: SUMMARY }
@@ -234,7 +211,6 @@ function decide(body) {
   if (parent && recent.includes("CHILD-SUBTREE-LEAF")) return { text: "LEAF HOLDING", hold: true }
   if (parent && recent.includes("CHILD-BG-SHELL")) return { tool: "shell", args: { command: "sleep 12 && echo COURIER-BG-DONE", background: true }, quick: true }
   if (parent && recent.includes("CHILD-MID-BREAKS")) return { tool: "courier_spawn", args: { task: "CHILD-SUBTREE-LEAF" } }
-  if (parent && recent.includes("CHILD-NESTS-NATIVE")) return { tool: "courier_spawn", args: { task: "CHILD-QUESTION", native: true } }
   if (parent && recent.includes("CHILD-NESTS")) return { tool: "courier_spawn", args: { task: "CHILD-QUESTION" } }
   const answered = recent.match(/<courier from="ses_\w+" answers="question_[\w-]+"( dismissed="true")?>/)
   const startedBy = textOf(messages.find((message) => message.role === "user")?.content).match(/You were started by session (ses_\w+)/)
@@ -253,8 +229,6 @@ function decide(body) {
     }
   if (parent && recent.includes("CHILD-STALL-MID")) return { tool: "courier_spawn", args: { task: "CHILD-STALL-LEAF" } }
   if (parent) return { tool: "courier_send", args: { sessionID: parent[1], message: "CHILD DONE", status: "done", artifacts: ARTIFACTS } }
-  const shownNative = recent.match(/<courier from="ses_\w+" asks="question" request="(question_[\w-]+)" shown="native">/)
-  if (shownNative) return { text: `PARENT TOLD NATIVE QUESTION ${shownNative[1]}` }
   const notice = recent.match(QUESTION_NOTICE)
   if (notice) {
     const args = JSON.parse(recent.split("\n").find((line) => line.startsWith('{"questions"')))
@@ -271,8 +245,6 @@ function decide(body) {
     const line = messages.flatMap((message) => textOf(message.content).split("\n")).findLast((item) => item.startsWith('{"questions"'))
     if (line) return { tool: "question", args: JSON.parse(line) }
   }
-  const nativeAsks = recent.match(/<courier from="ses_\w+" asks="permission" request="([^"]+)" shown="native">/)
-  if (nativeAsks) return { text: `PARENT TOLD NATIVE PERMISSION ${nativeAsks[1]}` }
   const asks = recent.match(/<courier from="ses_\w+" asks="permission" request="([^"]+)">/)
   if (asks) return { text: `PARENT ASKS ${asks[1]}` }
   const form = recent.match(/<courier from="ses_\w+" asks="form" form="([^"]+)"/)
@@ -348,28 +320,27 @@ function decide(body) {
   if (recent.includes("COURIER-QUEUED")) return { tool: "courier_spawn", args: { task: "CHILD-SENDS-QUEUED" } }
   if (recent.includes("COURIER-PROGRESS")) return { tool: "courier_spawn", args: { task: "CHILD-PROGRESSES" } }
   if (recent.includes("COURIER-WAITING")) return { tool: "courier_spawn", args: { task: "CHILD-WAITS" } }
-  const questions = recent.match(/COURIER-QUESTION(-MULTI|-RELABEL|-REWORD|-BOTH|-WAIT)?(?: (isolate|nested-native|nested))?/)
+  const questions = recent.match(/COURIER-QUESTION(-MULTI|-RELABEL|-REWORD|-BOTH|-WAIT)?(?: (isolate|nested))?/)
   if (questions)
     return {
       tool: "courier_spawn",
       args: {
-        task: questions[2] === "nested-native" ? "CHILD-NESTS-NATIVE" : questions[2] === "nested" ? "CHILD-NESTS" : `CHILD-QUESTION${questions[1] === "-BOTH" || questions[1] === "-WAIT" ? "" : (questions[1] ?? "")}`,
+        task: questions[2] === "nested" ? "CHILD-NESTS" : `CHILD-QUESTION${questions[1] === "-BOTH" || questions[1] === "-WAIT" ? "" : (questions[1] ?? "")}`,
         isolate: questions[2] === "isolate",
-        ...(questions[2] === "nested-native" ? { native: true } : {}),
       },
     }
   if (recent.includes("COURIER-PROBE")) return { tool: "courier_spawn", args: { task: "CHILD-PROBES", isolate: true } }
   if (recent.includes("COURIER-SEARCH")) return { tool: "courier_spawn", args: { task: "CHILD-SEARCHES" } }
-  const ask = recent.match(/COURIER-ASK(?: (isolate|native))?/)
-  if (ask) return { tool: "courier_spawn", args: { task: "CHILD-ASKS", isolate: ask[1] === "isolate", ...(ask[1] === "native" ? { native: true } : {}) } }
+  const ask = recent.match(/COURIER-ASK(?: (isolate))?/)
+  if (ask) return { tool: "courier_spawn", args: { task: "CHILD-ASKS", isolate: ask[1] === "isolate" } }
   const chosen = recent.match(/COURIER-MODEL ([\w./-]+) ([\w-]+)/)
   if (chosen)
     return {
       tool: "courier_spawn",
       args: { task: "Report back to your parent.", ...(chosen[1] === "-" ? {} : { model: chosen[1] }), ...(chosen[2] === "-" ? {} : { variant: chosen[2] }) },
     }
-  const spawn = recent.match(/COURIER-TEST(?: (isolate|native))?/)
-  if (spawn) return spawn[1] === "native" ? { tool: "courier_spawn", args: { task: "Report back to your parent.", native: true } } : spawnChild(spawn[1] === "isolate")
+  const spawn = recent.match(/COURIER-TEST(?: (isolate))?/)
+  if (spawn) return spawnChild(spawn[1] === "isolate")
   return { text: "ok" }
 }
 
@@ -424,7 +395,7 @@ function relayPersonWords(messages, lastAssistant) {
     return { text: sent.length ? "WORDS REPORTED" : "LEAF WAITS" }
   }
   if (briefedBy && first.includes("CHILD-RELAYS-PERSON")) {
-    if (lastAssistant === -1) return { tool: "courier_spawn", args: { task: "CHILD-PERSON-WORDS", native: true } }
+    if (lastAssistant === -1) return { tool: "courier_spawn", args: { task: "CHILD-PERSON-WORDS" } }
     if (call?.function?.name === "courier_spawn") return { text: "RELAYER SPAWNED" }
     const later = messages.map((message) => textOf(message.content)).join("\n")
     const reported = sent.some((item) => (item.function.arguments ?? "").includes("RELAYER DONE"))
@@ -668,8 +639,6 @@ createServer((request, response) => {
     const roleEntry = /(<|&lt;)context key="role"(>|&gt;)\n\s*opencode-courier role:/.test(everything)
     const rolePart = (system.match(/^opencode-courier role:/gm) ?? []).length > (system.match(/<context key="role">\n\s*opencode-courier role:/g) ?? []).length
     const updateRole = (body.messages ?? []).find(isInstructionUpdate)?.role ?? null
-    const hostReports = [...everything.matchAll(/^OpenCode's own message at a turn end:.*$/gm)].map((match) => match[0])
-    const hostMessage = (body.messages ?? []).some((message) => message.role === "user" && /<background-result kind="subagent" sessionID="ses_\w+" state=/.test(textOf(message.content)))
     const systemHash = createHash("sha256").update(system).digest("hex").slice(0, 16)
     const lessonsEntry = /(<|&lt;)context key="lessons"(>|&gt;)\n\s*opencode-courier lessons:/.test(everything)
     const standingEntry = /(<|&lt;)context key="standing"(>|&gt;)\n\s*opencode-courier standing:/.test(everything)
@@ -678,7 +647,7 @@ createServer((request, response) => {
     const sessionInterrupt = /\bopencode[._]session[._]interrupt\b/.test(JSON.stringify(body.tools ?? []) + everything)
     const opencodeTools = Math.max(-1, ...[...everything.matchAll(/^- opencode \((\d+) tools?/gm)].map((match) => Number(match[1])))
     const options = Object.fromEntries(Object.entries(body).filter(([key]) => !["messages", "tools", "stream", "stream_options", "tool_choice"].includes(key)))
-    if (log) appendFileSync(log, `${JSON.stringify({ url: request.url, stream: !!body.stream, session, role, roleEntry, rolePart, updateRole, systemHash, hostReports, hostMessage, lessonsEntry, standingEntry, skills, automations, sessionInterrupt, opencodeTools, tools: (body.tools ?? []).map((tool) => tool.function?.name), options, reply })}\n`)
+    if (log) appendFileSync(log, `${JSON.stringify({ url: request.url, stream: !!body.stream, session, role, roleEntry, rolePart, updateRole, systemHash, lessonsEntry, standingEntry, skills, automations, sessionInterrupt, opencodeTools, tools: (body.tools ?? []).map((tool) => tool.function?.name), options, reply })}\n`)
     if (reply.status) {
       response.writeHead(reply.status, { "content-type": "application/json", ...reply.headers })
       response.end(JSON.stringify({ error: { message: reply.error, type: "forbidden" } }))

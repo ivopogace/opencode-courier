@@ -1,6 +1,5 @@
 import type { Plugin } from "@opencode/plugin"
 import { describeFailure } from "../kernel/protocol.js"
-import { isDeclined } from "../kernel/tool.js"
 import { REJECTED, refusedText } from "./text.js"
 import { answeringTop, type Pending, type RosterStorage } from "../tree/index.js"
 
@@ -92,7 +91,7 @@ async function locate(ports: AnswerPorts, sessionID: string, requestID: string) 
 
 const tagOf = (value: unknown) => (value as { _tag?: unknown } | undefined)?._tag
 
-export { isDeclined }
+export { isDeclined } from "../kernel/tool.js"
 
 function refusalOf(error: unknown) {
   if (tagOf(error) !== "Tool.Error") return undefined

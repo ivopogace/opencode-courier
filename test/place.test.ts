@@ -257,7 +257,7 @@ describe("courier_spawn with a directory", () => {
     for (const given of ["packages/app", "./packages", "~/work"]) {
       const before = calls.length
       await expect(place(ports, "ses_parent", given)).rejects.toThrow(relativeDirectoryRefusal(given))
-      expect(calls.length).toBe(before)
+      expect(calls).toHaveLength(before)
     }
   })
 

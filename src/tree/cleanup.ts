@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
-import { isAbsolute } from "node:path"
+import { realpath } from "node:fs/promises"
+import { isAbsolute, resolve } from "node:path"
 import { forgetChild } from "./forget.js"
-import type { CleanupPorts, CleanupResult, WorktreeState } from "./ports.js"
+import type { Checkout, CleanupPorts, CleanupResult, WorktreeState } from "./ports.js"
 import { syncStanding } from "./standing.js"
 import { childStore } from "./store.js"
 import { keepReason } from "./text.js"
@@ -82,7 +83,7 @@ export function findGit(
 
 function git(directory: string, args: string[]) {
   return new Promise<string>((resolve, reject) =>
-    execFile(findGit(), ["-C", directory, ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
+    execFile(findGit(), ["-C", directory, ...args], { maxBuffer: 16 * 1024 * 1024, env: { ...process.env, LC_ALL: "C" } }, (error, stdout, stderr) =>
       error ? reject(new Error(`git ${args[0]} in ${directory}: ${stderr.trim() || error.message}`)) : resolve(stdout),
     ),
   )
@@ -93,6 +94,17 @@ export function headOf(directory: string) {
     (out) => out.trim() || undefined,
     () => undefined,
   )
+}
+
+export async function checkoutOf(directory: string): Promise<Checkout | undefined> {
+  const out = await git(directory, ["rev-parse", "--git-common-dir", "--show-toplevel"]).catch((error: unknown) => {
+    if (/not a git repository/i.test(String(error))) return undefined
+    throw error
+  })
+  if (out === undefined) return undefined
+  const [common, root] = out.split(/\r?\n/)
+  if (!common || !root) throw new Error(`git rev-parse in ${directory}: it named no repository and working tree`)
+  return { repository: await realpath(resolve(directory, common)), root: resolve(directory, root) }
 }
 
 export function dirtyOf(directory: string) {

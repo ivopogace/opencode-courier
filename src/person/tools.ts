@@ -1,6 +1,6 @@
 import { Schema } from "effect"
-import { rethrow, type ToolEditor } from "../kernel/tool.js"
-import { answer, isDeclined, PROPOSALS, type AnswerCall, type AnswerPorts, type Waiting } from "./permission.js"
+import { rethrowUnlessDeclined, type ToolEditor } from "../kernel/tool.js"
+import { answer, PROPOSALS, type AnswerCall, type AnswerPorts, type Waiting } from "./permission.js"
 import { answerQuestion, isQuestion, type QuestionPorts } from "./question/index.js"
 import { answerText } from "./text.js"
 
@@ -72,10 +72,7 @@ export function addPersonTools(tools: ToolEditor, ports: PersonToolPorts) {
     input: AnswerInput,
     execute: async (input, context) => {
       const call: AnswerCall = { messageID: context.messageID, callID: context.id }
-      const result = await answerRequest(ports, context.sessionID, input, call).catch((error: unknown) => {
-        if (isDeclined(error)) throw error
-        return rethrow(ANSWER_TOOL)(error)
-      })
+      const result = await answerRequest(ports, context.sessionID, input, call).catch(rethrowUnlessDeclined(ANSWER_TOOL))
       return { content: answerText(result), metadata: result }
     },
   })

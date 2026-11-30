@@ -109,7 +109,7 @@ for a git elsewhere.
 
 | Tool | Parameters | Does |
 |---|---|---|
-| `courier_spawn` | `task`, `title?`, `agent?`, `model?`, `variant?`, `isolate?` | Creates a session, sends it the task and a brief, and returns at once. `model` and `variant` choose [what it runs on](#the-model-a-child-runs-on). `isolate: true` gives it its own [worktree](#worktrees). Refused past the [limits](#session-trees-and-their-limits). |
+| `courier_spawn` | `task`, `title?`, `agent?`, `model?`, `variant?`, `isolate?`, `directory?` | Creates a session, sends it the task and a brief, and returns at once. `model` and `variant` choose [what it runs on](#the-model-a-child-runs-on). `isolate: true` gives it its own [worktree](#worktrees), `directory` [a folder you name](#a-folder-of-your-choosing). Refused past the [limits](#session-trees-and-their-limits). |
 | `courier_send` | `sessionID`, `message`, `status?`, `artifacts?` | Delivers a message, waking the session if idle. A running turn reads it at its next step, after the tool call in progress returns, and nothing is cut short. From a child to its parent, a `status` makes it the child's [report](#a-childs-report). |
 | `courier_tree` | `sessionID?` | One look at the [whole tree](#seeing-and-stopping-a-subtree) under this session (or `sessionID`): every session started from it, directly or through others. |
 | `courier_stop` | `sessionID`, `cleanup?` | [Stops](#seeing-and-stopping-a-subtree) a session below this one and everything under it. |
@@ -393,6 +393,23 @@ remote, and the child is not dropped: `courier_tree` still lists it and it count
 Commit what you want to keep to a branch and call again, or call with `force: true` to discard it. A
 child without `isolate` has no worktree: `courier_cleanup` only forgets it. `courier_cleanup` never
 deletes a session. Call it after the child has reported.
+
+## A folder of your choosing
+
+`courier_spawn`'s `directory` starts a child in a folder that already exists, such as a worktree set
+up beforehand. It is an absolute path, in the repository the parent's folder is in; where that is in
+no git repository, inside the parent's folder. A relative path, a file, a missing path, the
+filesystem root, a folder of another repository and `directory` with `isolate` are refused, and
+nothing is started.
+
+A folder inside the parent's own is taken as it is. For one outside, OpenCode checks the parent's
+`external_directory` permission for `<folder>/*`: a deny rule refuses the spawn, and an ask rule
+prompts you unless a rule of yours allows the folders you prepare. A path is judged as written, as
+OpenCode judges its own tools' paths: links are not followed.
+
+Such a child is a child without `isolate`: [`courier_cleanup`](#worktrees) only forgets it and never
+touches its folder. Sessions it starts run in its folder, and one it starts with `isolate: true`
+begins from the commit that folder is on.
 
 ## Scheduled messages
 

@@ -174,8 +174,32 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
   is gone, as a worktree is after `courier_cleanup`, tests that tag alone. Where:
   `isSessionNotFound` in `src/platform/json.ts`, `pruneExpired` in `src/tree/roster.ts`.
 - **Directories are canonical**: ones that differ by a trailing slash or `..` are one location, and
-  `session.create` stores the canonical one. Courier compares no directories today; a comparison
-  must resolve both first.
+  `session.create` stores the normalized one (`LocationServiceMap.canonical`,
+  `packages/core/src/location-service-map.ts`), links not followed. `courier_spawn`'s `directory` is
+  resolved the same way before it is compared, by path component, and passed on. Where: `place` in
+  `src/tree/place.ts`.
+- **`session.create` checks nothing about a `location`**: a missing folder fails only when the
+  location boots. Without a `location` the plugin's
+  `session.create` uses its own instance's (`packages/core/src/plugin/host.ts`), which is how a
+  child's own sessions land in its folder. Courier checks a `directory` before it creates anything.
+  Where: `src/tree/place.ts`.
+- **The host's own boundary is lexical** (`packages/core/src/file-access.ts`): a path is internal
+  when it is inside the working directory or the project directory as written, and `cd`
+  (`packages/core/src/tool/plugin/cd.ts`) asserts `external_directory` on `<directory>/*` for any
+  other, before it reads the disk, exempting the project's recorded worktrees. Courier does the
+  same for a `directory` outside the calling session's own folder, read from `session.get`, without
+  the exemption and without `save`, so the person can allow it once. A pin bump re-checks the
+  action and the resource's shape. Where: `allowOutside` in `src/tree/place.ts`.
+- **A project is not a repository**: the host's project id is the git remote's URL, else the id
+  cached in the common directory's `opencode` file, else the root commit
+  (`packages/core/src/project.ts`), so two clones share one, and each folder outside a repository is
+  a project of its own. Nothing tells a plugin a folder's project before a session is created
+  there. Courier takes git's common directory as the repository; one common directory is one
+  project. A folder of another repository is refused in one place, `sameRepository`. Where:
+  `checkoutOf` in `src/tree/cleanup.ts`, `src/tree/place.ts`.
+- **A session's `location` carries no workspace**: `session.get` returns the public ref, a
+  directory alone. `ctx.location.workspaceID` says whether the instance runs in a workspace, whose
+  paths are not this machine's, so `directory` is refused there. Where: `src/index.ts`.
 
 ## Installing and loading a plugin
 
@@ -277,6 +301,11 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
 - **`worktree.create`'s `from` is a source directory and `branch` a starting ref**: it runs
   `git worktree add --detach`, so a commit works and uncommitted changes stay behind. A nested
   isolated child gets its parent's worktree and HEAD. Where: `src/tree/spawn.ts`.
+- **`from` must be a directory the host has recorded for the project**
+  (`Worktree.SourceDirectoryNotFoundError`, `packages/core/src/worktree.ts`): the main checkout, a
+  worktree the host made, or the root of a checkout a location was resolved in, never a folder
+  inside one. So the isolated session of a child started in a `directory` gets the root of the
+  checkout that folder is in, with the folder's HEAD. Where: `ownCommit` in `src/tree/spawn.ts`.
 
 ## Keyed session instructions
 

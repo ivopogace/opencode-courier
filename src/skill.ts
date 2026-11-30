@@ -15,7 +15,7 @@ export const SKILL_CONTENT = [
   "",
   "- When the sessions asked for do not all fit the tree's limits at once, start the next as each report " +
     "frees a slot; a blocked session keeps its slot.",
-  "- Sessions work in your directory, on the same files, unless started with isolate: true.",
+  "- Sessions work in your directory, on the same files, unless started with isolate: true or in a directory you name.",
   "- A session sees none of your conversation: its task has to say what to produce and where, the context it " +
     "needs, how to check it, and what to report. Name the skills it should load, from those listed to you (an " +
     "isolated session sees only committed project skills).",

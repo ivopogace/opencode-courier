@@ -123,7 +123,7 @@ async function parentWork(ports: CourierPorts, parentID: string) {
 
 async function ownCommit(ports: CourierPorts, directory: string, isolated: boolean) {
   const head = await ports.head(directory)
-  const root = isolated ? directory : (await ports.checkout(directory).catch(() => undefined))?.root
+  const root = isolated ? directory : await ports.checkout(directory).catch(() => undefined)
   if (!head || !root) throw new Error(headRefusal(directory, isolated))
   return { directory: root, head }
 }

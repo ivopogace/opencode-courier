@@ -175,6 +175,8 @@ function decide(body) {
   if (recent.includes("COURIER-NEST")) return { tool: "courier_spawn", args: { task: "CHILD-NEST-MID", isolate: true } }
   if (parent && recent.includes("CHILD-DIRECTORY-MID")) return { tool: "shell", args: { command: "cat prepared-setup.txt" } }
   if (parent && recent.includes("CHILD-DIRECTORY-LEAF")) return { tool: "shell", args: { command: "cat prepared-commit.txt" } }
+  const asksIn = recent.match(/COURIER-DIRECTORY-ASKS (\S+)/)
+  if (asksIn) return { tool: "courier_spawn", args: { task: "CHILD-ASKS", directory: asksIn[1] } }
   const placedIn = recent.match(/COURIER-DIRECTORY (\S+)/)
   if (placedIn) return { tool: "courier_spawn", args: { task: "CHILD-DIRECTORY-MID", directory: placedIn[1] } }
   if (parent && recent.includes("CHILD-FAILS")) return { status: 403, error: "This model is not available in your country" }

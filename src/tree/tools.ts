@@ -38,8 +38,8 @@ export const SpawnInput = Schema.Struct({
   directory: Schema.optional(
     Schema.String.annotate({
       description:
-        "The folder to run the session in: an absolute path to an existing folder of the repository you run in, such as one " +
-        "of its worktrees set up beforehand. Leave it unset to run the session in your own folder. Not with isolate. A folder " +
+        "The folder to run the session in: an absolute path to an existing folder, such as a worktree set up beforehand, of " +
+        "your repository or another. Leave it unset to run the session in your own folder. Not with isolate. A folder " +
         "outside your own folder asks your external_directory permission. courier_cleanup only drops such a session from your " +
         "children and leaves the folder as it is.",
     }),

@@ -73,7 +73,7 @@ exports[`tools courier_spawn 1`] = `
       "directory": {
         "anyOf": [
           {
-            "description": "The folder to run the session in: an absolute path to an existing folder of the repository you run in, such as one of its worktrees set up beforehand. Leave it unset to run the session in your own folder. Not with isolate. A folder outside your own folder asks your external_directory permission. courier_cleanup only drops such a session from your children and leaves the folder as it is.",
+            "description": "The folder to run the session in: an absolute path to an existing folder, such as a worktree set up beforehand, of your repository or another. Leave it unset to run the session in your own folder. Not with isolate. A folder outside your own folder asks your external_directory permission. courier_cleanup only drops such a session from your children and leaves the folder as it is.",
             "type": "string",
           },
           {
@@ -709,19 +709,15 @@ exports[`envelope and child brief refusals of a directory 4`] = `"Not started: /
 
 exports[`envelope and child brief refusals of a directory 5`] = `"Not started: /repo/README.md is not a folder."`;
 
-exports[`envelope and child brief refusals of a directory 6`] = `"Not started: /work/prepared could not be checked, so no session is started there: git rev-parse in /work/prepared: detected dubious ownership"`;
+exports[`envelope and child brief refusals of a directory 6`] = `"Not started: /work/prepared could not be checked, so no session is started there: EACCES: permission denied, stat '/work/prepared'"`;
 
 exports[`envelope and child brief refusals of a directory 7`] = `"Not started: your own folder could not be read, so directory cannot be checked against it: Session not found: ses_parent"`;
 
 exports[`envelope and child brief refusals of a directory 8`] = `"Not started: /work/prepared is outside your own folder, /repo, and your external_directory permission does not allow it: Permission denied: external_directory"`;
 
-exports[`envelope and child brief refusals of a directory 9`] = `"Not started: /work/other is not in the repository your own folder, /repo, is in. directory takes a folder of that repository, one of its worktrees included; a folder of another repository is refused."`;
+exports[`envelope and child brief refusals of a directory 9`] = `"the HEAD of your worktree /data/worktree/parent could not be read, so an isolated session cannot start from it; nothing was started. Start it without isolate, or fix the worktree."`;
 
-exports[`envelope and child brief refusals of a directory 10`] = `"Not started: your own folder, /plain, is in no git repository, so directory takes only a folder inside it that is in none either, and /work/other is not."`;
-
-exports[`envelope and child brief refusals of a directory 11`] = `"the HEAD of your worktree /data/worktree/parent could not be read, so an isolated session cannot start from it; nothing was started. Start it without isolate, or fix the worktree."`;
-
-exports[`envelope and child brief refusals of a directory 12`] = `"the HEAD of your folder /work/prepared could not be read, so an isolated session cannot start from it; nothing was started. Start it without isolate, or fix the folder."`;
+exports[`envelope and child brief refusals of a directory 10`] = `"the HEAD of your folder /work/prepared could not be read, so an isolated session cannot start from it; nothing was started. Start it without isolate, or fix the folder."`;
 
 exports[`envelope and child brief envelope 1`] = `
 "<courier from="ses_child">

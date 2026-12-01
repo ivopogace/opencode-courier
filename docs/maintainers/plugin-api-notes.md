@@ -194,9 +194,20 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
   cached in the common directory's `opencode` file, else the root commit
   (`packages/core/src/project.ts`), so two clones share one, and each folder outside a repository is
   a project of its own. Nothing tells a plugin a folder's project before a session is created
-  there. Courier takes git's common directory as the repository; one common directory is one
-  project. A folder of another repository is refused in one place, `sameRepository`. Where:
-  `checkoutOf` in `src/tree/cleanup.ts`, `src/tree/place.ts`.
+  there, and courier does not ask: a `directory` may be in any project.
+- **A session in another project is reached by its id**: `session.prompt`, `synthetic`, `get`,
+  `interrupt` and the instruction entries take no location, plugin storage is one KV for every
+  project, and a session's events reach every instance, so a child in another project is
+  briefed, woken, listed, stopped and told of like any other. `worktree.create` and `remove` take a
+  `projectID` and load that project's main checkout, so an isolated session's entry records its own
+  (`project`). A pin bump re-checks these with the `directory` group of `e2e/run.sh`.
+- **Plugins load per location**, from the global config and that location's project
+  (`packages/core/src/plugin/`). Courier's tools, its `context` and
+  `experimental.idle` hooks, and the answer to a permission request run in the instance of the
+  session's own location. In a folder that does not load courier a child gets its brief and its
+  role entry but none of the tools, so it cannot report; its turn's end still reaches the parent's
+  instance, which tells the parent it ended without a report. `plugin.list` takes no location, so a
+  spawn cannot ask the host what a folder loads.
 - **A session's `location` carries no workspace**: `session.get` returns the public ref, a
   directory alone. `ctx.location.workspaceID` says whether the instance runs in a workspace, whose
   paths are not this machine's, so `directory` is refused there. Where: `src/index.ts`.

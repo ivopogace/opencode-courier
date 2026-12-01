@@ -235,7 +235,7 @@ spawned_by() {
   done
 }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:108 deleted:10 reminder:22 pass-on:28 person-message:7 permission:36 depth:4 role-entry:6 fork:10 entries:7 spawn-model:4 answer:35 search:11 questions:63 questions-more:73 restart-question:12 probe:20 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:16 failed-live:11 subagent:2 subagent-role:6 archive:127 nest:6 directory:10 stall:84 inbox:36 busy:77 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:23 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:108 deleted:10 reminder:22 pass-on:28 person-message:7 permission:36 depth:4 role-entry:6 fork:10 entries:7 spawn-model:4 answer:35 search:11 questions:63 questions-more:73 restart-question:12 probe:20 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:16 failed-live:11 subagent:2 subagent-role:6 archive:127 nest:6 directory:16 stall:84 inbox:36 busy:77 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:23 rolling-slot:33 person-up:35 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {
@@ -2175,39 +2175,81 @@ run_nest() {
   check "the child merged it into its own worktree" "$([ -f "$mid_dir/leaf.txt" ] && echo true || echo false)"
 }
 
+spawn_in_folder() {
+  local folder=$1 head=$2 out spawned
+  out=$(prompt "COURIER-DIRECTORY $folder")
+  parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
+  spawned=$(tool_state courier_spawn <<<"$out")
+  mid=$(jq -r '.metadata.metadata.sessionID' <<<"$spawned")
+  check "courier_spawn started the child in the folder" \
+    "$(jq -r --arg dir "$folder" '.status == "completed" and .metadata.metadata.directory == $dir' <<<"$spawned")"
+  check "OpenCode has the child's session in that folder" "$([ "$(session_info "$mid" | jq -r '.location.directory')" = "$folder" ] && echo true || echo false)"
+  check "its roster entry names the folder and no worktree of its own" \
+    "$(kv get "roster/$parent/$mid" | jq -r --arg dir "$folder" '.directory == $dir and .isolated == false and .placed == true')"
+  check "the child's report, sent after its own session's, woke the parent" "$(has_text "$parent" "MID REPORTS CHILD DONE shell" 90)"
+  check "the child ran its command in the folder" "$(has_text "$mid" "set up beforehand" 5)"
+  leaf=$(spawned_by "$mid" 5)
+  leaf_entry=$(kv get "roster/$mid/$leaf")
+  leaf_dir=$(jq -r '.directory' <<<"$leaf_entry")
+  check "the session it started with isolate has a worktree of its own" \
+    "$(jq -r --arg dir "$folder" '.isolated == true and .directory != $dir and (.directory | contains("/worktree/"))' <<<"$leaf_entry")"
+  check "which starts from the commit the folder is on" "$([ "$(jq -r '.base' <<<"$leaf_entry")" = "$head" ] && echo true || echo false)"
+  check "and holds the file committed only there" "$([ -f "$leaf_dir/prepared-commit.txt" ] && echo true || echo false)"
+}
+
 run_directory() {
   scenario "a child starts in a prepared worktree of the project and reports back; its isolated session starts from that worktree's commit (#701)"
   child_delay 1000
-  local prepared=$WORK/prepared prepared_head out parent spawned mid leaf leaf_entry cleaned
+  local prepared=$WORK/prepared prepared_head second=$WORK/second second_head cleaned
   git -C "$WORK/project" worktree add -q --detach "$prepared"
   echo "committed there" >"$prepared/prepared-commit.txt"
   git -C "$prepared" add prepared-commit.txt
   git -C "$prepared" -c user.email=e2e@example.com -c user.name=e2e commit -q -m "prepared work"
   prepared_head=$(git -C "$prepared" rev-parse HEAD)
   echo "set up beforehand" >"$prepared/prepared-setup.txt"
-  out=$(prompt "COURIER-DIRECTORY $prepared")
-  parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
-  spawned=$(tool_state courier_spawn <<<"$out")
-  mid=$(jq -r '.metadata.metadata.sessionID' <<<"$spawned")
-  check "courier_spawn started the child in the prepared worktree" \
-    "$(jq -r --arg dir "$prepared" '.status == "completed" and .metadata.metadata.directory == $dir' <<<"$spawned")"
-  check "OpenCode has the child's session in that folder" "$([ "$(session_info "$mid" | jq -r '.location.directory')" = "$prepared" ] && echo true || echo false)"
-  check "its roster entry names the folder and no worktree of its own" \
-    "$(kv get "roster/$parent/$mid" | jq -r --arg dir "$prepared" '.directory == $dir and .isolated == false and .placed == true')"
-  check "the child's report, sent after its own session's, woke the parent" "$(has_text "$parent" "MID REPORTS CHILD DONE shell" 90)"
-  check "the child ran its command in the prepared worktree" "$(has_text "$mid" "set up beforehand" 5)"
-  leaf=$(spawned_by "$mid" 5)
-  leaf_entry=$(kv get "roster/$mid/$leaf")
-  check "the session it started with isolate has a worktree of its own" \
-    "$(jq -r --arg dir "$prepared" '.isolated == true and .directory != $dir and (.directory | contains("/worktree/"))' <<<"$leaf_entry")"
-  check "which starts from the commit the prepared worktree is on" "$([ "$(jq -r '.base' <<<"$leaf_entry")" = "$prepared_head" ] && echo true || echo false)"
-  check "and holds the file committed only there" "$([ -f "$(jq -r '.directory' <<<"$leaf_entry")/prepared-commit.txt" ] && echo true || echo false)"
+  spawn_in_folder "$prepared" "$prepared_head"
   cleaned=$(prompt_in "$parent" "COURIER-CLEANUP $mid" | tool_state courier_cleanup)
   check "courier_cleanup only forgets the child" "$(jq -r '.status == "completed" and .metadata.metadata.outcome == "forgotten"' <<<"$cleaned")"
   check "and leaves the prepared worktree as it was" \
     "$([ -f "$prepared/prepared-setup.txt" ] && [ "$(git -C "$prepared" rev-parse HEAD)" = "$prepared_head" ] && echo true || echo false)"
   check "a folder that does not exist is refused, and no session is started" \
     "$(prompt "COURIER-DIRECTORY $WORK/no-such-folder" | tool_state courier_spawn | jq -r '.status == "error" and (.error | tostring | contains("does not exist"))')"
+
+  scenario "a child starts in a folder of another repository and reports back; its isolated session gets a worktree of that repository (#701)"
+  child_delay 1000
+  git init -q "$second"
+  cp "$WORK/project/opencode.json" "$second/opencode.json"
+  echo "committed in the second repository" >"$second/prepared-commit.txt"
+  git -C "$second" add opencode.json prepared-commit.txt
+  git -C "$second" -c user.email=e2e@example.com -c user.name=e2e commit -q -m "second repository"
+  second_head=$(git -C "$second" rev-parse HEAD)
+  echo "set up beforehand" >"$second/prepared-setup.txt"
+  spawn_in_folder "$second" "$second_head"
+  check "the child's session is in another project than its parent's" \
+    "$([ "$(session_info "$mid" | jq -r '.projectID')" != "$(session_info "$parent" | jq -r '.projectID')" ] && echo true || echo false)"
+  check "the isolated session's worktree is one of the second repository" \
+    "$([ "$(cd "$leaf_dir" && realpath "$(git rev-parse --git-common-dir)")" = "$(realpath "$second/.git")" ] && echo true || echo false)"
+  check "and is recorded with that repository's project" \
+    "$([ "$(jq -r '.project' <<<"$leaf_entry")" = "$(session_info "$mid" | jq -r '.projectID')" ] && echo true || echo false)"
+  cleaned=$(prompt_in "$mid" "COURIER-CLEANUP $leaf" | tool_state courier_cleanup)
+  check "the child's courier_cleanup removes that worktree" \
+    "$(jq -r '.status == "completed" and .metadata.metadata.outcome == "removed"' <<<"$cleaned")"
+  check "the worktree directory is gone" "$([ ! -e "$leaf_dir" ] && echo true || echo false)"
+  cleaned=$(prompt_in "$parent" "COURIER-CLEANUP $mid" | tool_state courier_cleanup)
+  check "the parent's courier_cleanup only forgets the child, and the second repository is left as it was" \
+    "$(jq -r '.status == "completed" and .metadata.metadata.outcome == "forgotten"' <<<"$cleaned" | grep -qx true && [ -f "$second/prepared-setup.txt" ] && [ "$(git -C "$second" rev-parse HEAD)" = "$second_head" ] && echo true || echo false)"
+
+  scenario "a permission request of a child in another repository reaches the top session, and the answer goes back (#701)"
+  child_delay 1000
+  out=$(prompt "COURIER-DIRECTORY-ASKS $second")
+  parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
+  mid=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
+  check "the parent was told of the request" "$(has_text "$parent" "PARENT ASKS" 45)"
+  check "naming the child and what it asks for" \
+    "$(notices_with "$parent" asks | jq -r --arg child "$mid" 'length == 1 and (.[0] | contains("<courier from=\"" + $child + "\" asks=\"permission\"") and contains("echo courier-asks"))')"
+  cleaned=$(prompt_in "$parent" "COURIER-ANSWER once" | tool_state courier_answer)
+  check "courier_answer passed on once" "$(jq -r '.status == "completed" and .metadata.metadata.answered == true' <<<"$cleaned")"
+  check "the child's command ran, and its report woke the parent" "$(has_text "$parent" "CHILD DONE shell" 45)"
 }
 
 run_stall() {

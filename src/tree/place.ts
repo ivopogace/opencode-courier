@@ -6,7 +6,6 @@ import type { CourierPorts } from "./ports.js"
 import {
   fileDirectoryRefusal,
   missingDirectoryRefusal,
-  otherRepositoryRefusal,
   outsideDirectoryRefusal,
   ownFolderRefusal,
   relativeDirectoryRefusal,
@@ -19,7 +18,7 @@ export interface SpawnCall {
   readonly callID: string
 }
 
-export type PlacePorts = Pick<CourierPorts, "session" | "assert" | "checkout" | "workspace">
+export type PlacePorts = Pick<CourierPorts, "session" | "assert" | "workspace">
 
 const isRoot = (directory: string) => parse(directory).root === directory
 
@@ -38,7 +37,6 @@ export async function place(ports: PlacePorts, parentID: string, written: string
   const own = await ownFolder(ports, parentID)
   if (!contains(own, directory)) await allowOutside(ports, parentID, { directory, own }, call)
   await existing(directory)
-  await sameRepository(ports, own, directory)
   return directory
 }
 
@@ -79,12 +77,4 @@ async function existing(directory: string) {
     throw unchecked(error)
   })
   if (isRoot(real)) throw new Error(rootDirectoryRefusal(directory))
-}
-
-async function sameRepository(ports: PlacePorts, own: string, directory: string) {
-  const [mine, theirs] = await Promise.all([ports.checkout(own), ports.checkout(directory)]).catch((error: unknown) => {
-    throw new Error(uncheckedDirectoryRefusal(directory, reasonOf(error)))
-  })
-  const same = mine ? theirs?.repository === mine.repository : theirs === undefined && contains(own, directory)
-  if (!same) throw new Error(otherRepositoryRefusal(directory, own, mine !== undefined))
 }

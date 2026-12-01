@@ -396,20 +396,21 @@ deletes a session. Call it after the child has reported.
 
 ## A folder of your choosing
 
-`courier_spawn`'s `directory` starts a child in a folder that already exists, such as a worktree set
-up beforehand. It is an absolute path, in the repository the parent's folder is in; where that is in
-no git repository, inside the parent's folder. A relative path, a file, a missing path, the
-filesystem root, a folder of another repository and `directory` with `isolate` are refused, and
-nothing is started.
+`directory` starts a child in an existing folder, such as a worktree set up beforehand, of the
+parent's repository or another. A relative path, a file, a missing path, the filesystem root and
+`directory` with `isolate` are refused, and nothing is started.
 
 A folder inside the parent's own is taken as it is. For one outside, OpenCode checks the parent's
 `external_directory` permission for `<folder>/*`: a deny rule refuses the spawn, and an ask rule
-prompts you unless a rule of yours allows the folders you prepare. A path is judged as written, as
-OpenCode judges its own tools' paths: links are not followed.
+prompts you. Paths are judged as written: links are not followed.
+
+The child's folder must load courier, from the global config or its own project's. Otherwise the
+child has no courier tools and cannot report, and its parent is told it
+[ended without a report](#a-child-that-ends-without-a-report).
 
 Such a child is a child without `isolate`: [`courier_cleanup`](#worktrees) only forgets it and never
 touches its folder. Sessions it starts run in its folder, and one it starts with `isolate: true`
-begins from the commit that folder is on.
+gets a worktree of that folder's repository, from the commit the folder is on.
 
 ## Scheduled messages
 

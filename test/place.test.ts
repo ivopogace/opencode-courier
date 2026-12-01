@@ -6,7 +6,7 @@ import { join, parse } from "node:path"
 import { checkoutOf, cleanup } from "../src/tree/cleanup.js"
 import { DEFAULT_LIMITS } from "../src/tree/domain.js"
 import { contains, place } from "../src/tree/place.js"
-import type { Checkout, CleanupPorts, CourierPorts } from "../src/tree/ports.js"
+import type { CleanupPorts, CourierPorts } from "../src/tree/ports.js"
 import { spawn } from "../src/tree/spawn.js"
 import { childStore, rosterKey } from "../src/tree/store.js"
 import {
@@ -14,13 +14,11 @@ import {
   fileDirectoryRefusal,
   headRefusal,
   missingDirectoryRefusal,
-  otherRepositoryRefusal,
   outsideDirectoryRefusal,
   ownFolderRefusal,
   relativeDirectoryRefusal,
   rootDirectoryRefusal,
   spawnText,
-  uncheckedDirectoryRefusal,
 } from "../src/tree/text.js"
 
 type Call = { method: string; input: any }
@@ -42,12 +40,10 @@ function folders() {
   return { base, own, inside, prepared, other }
 }
 
-const REPO: Checkout = { repository: "/git/repo/.git", root: "/git/repo" }
-
 function fakePorts(
   own: string,
   overrides: {
-    checkouts?: (directory: string) => Checkout | undefined
+    checkouts?: (directory: string) => string | undefined
     assert?: (input: any) => void
     info?: () => unknown
     head?: (directory: string) => string | undefined
@@ -89,7 +85,7 @@ function fakePorts(
       remove: record("worktree.remove", () => undefined),
     },
     assert: record("permission.assert", (input) => overrides.assert?.(input)),
-    checkout: record("checkout", (directory) => (overrides.checkouts ? overrides.checkouts(directory) : REPO)),
+    checkout: record("checkout", (directory) => (overrides.checkouts ? overrides.checkouts(directory) : own)),
     head: async (directory: string) => (overrides.head ? overrides.head(directory) : "abc123"),
     dirty: async () => false,
     pending: async () => [],
@@ -149,7 +145,6 @@ describe("courier_spawn with a directory", () => {
     await spawn(ports, "ses_parent", { task: "t", directory: `${own}/packages/../packages/app/` })
 
     expect(calls.find((call) => call.method === "session.create")!.input.location).toEqual({ directory: inside })
-    expect(calls.filter((call) => call.method === "checkout").map((call) => call.input)).toEqual([own, inside])
     expect(asserted()).toEqual([])
   })
 
@@ -290,58 +285,18 @@ describe("courier_spawn with a directory", () => {
     expect(ports.gate.reserved.size).toBe(0)
   })
 
-  test("a folder of another repository is refused with a message that says so, inside the caller's folder or outside it", async () => {
+  test("a folder is taken whatever repository it is in: no repository is read to place a session", async () => {
     const { own, inside, prepared } = folders()
-    const elsewhere: Checkout = { repository: "/git/other/.git", root: "/git/other" }
-    const { ports, store, made } = fakePorts(own, { checkouts: (directory) => (directory === own ? REPO : elsewhere) })
-
-    await expect(spawn(ports, "ses_parent", { task: "t", directory: prepared })).rejects.toThrow(otherRepositoryRefusal(prepared, own, true))
-    await expect(spawn(ports, "ses_parent", { task: "t", directory: inside })).rejects.toThrow(otherRepositoryRefusal(inside, own, true))
-    expect(otherRepositoryRefusal(prepared, own, true)).toContain("a folder of another repository is refused")
-    expect(made()).toEqual([])
-    expect(store.size).toBe(0)
-  })
-
-  test("a folder in no repository is refused when the caller is in one", async () => {
-    const { own, prepared } = folders()
-    const { ports, made } = fakePorts(own, { checkouts: (directory) => (directory === own ? REPO : undefined) })
-
-    await expect(spawn(ports, "ses_parent", { task: "t", directory: prepared })).rejects.toThrow(otherRepositoryRefusal(prepared, own, true))
-    expect(made()).toEqual([])
-  })
-
-  test("a worktree of the caller's repository is the same repository, whatever its own root", async () => {
-    const { own, prepared } = folders()
-    const { ports } = fakePorts(own, { checkouts: (directory) => (directory === own ? REPO : { repository: REPO.repository, root: prepared }) })
-
-    expect(await spawn(ports, "ses_parent", { task: "t", directory: prepared })).toMatchObject({ directory: prepared })
-  })
-
-  test("a caller in no repository may name only a folder inside its own that is in none either", async () => {
-    const { own, inside, prepared } = folders()
-    const none = fakePorts(own, { checkouts: () => undefined })
-    expect(await spawn(none.ports, "ses_parent", { task: "t", directory: inside })).toMatchObject({ directory: inside })
-    await expect(spawn(none.ports, "ses_parent", { task: "t", directory: prepared })).rejects.toThrow(otherRepositoryRefusal(prepared, own, false))
-
-    const nested = fakePorts(own, { checkouts: (directory) => (directory === own ? undefined : REPO) })
-    await expect(spawn(nested.ports, "ses_parent", { task: "t", directory: inside })).rejects.toThrow(otherRepositoryRefusal(inside, own, false))
-    expect(nested.made()).toEqual([])
-  })
-
-  test("a repository that cannot be read refuses the spawn", async () => {
-    const { own, inside } = folders()
-    const { ports, store, made } = fakePorts(own, {
-      checkouts: (directory) => {
-        if (directory === inside) throw new Error("git rev-parse in x: detected dubious ownership")
-        return REPO
+    const { ports, calls, asserted } = fakePorts(own, {
+      checkouts: () => {
+        throw new Error("git is gone")
       },
     })
 
-    await expect(spawn(ports, "ses_parent", { task: "t", directory: inside })).rejects.toThrow(
-      uncheckedDirectoryRefusal(inside, "git rev-parse in x: detected dubious ownership"),
-    )
-    expect(made()).toEqual([])
-    expect(store.size).toBe(0)
+    expect(await spawn(ports, "ses_parent", { task: "t", directory: inside })).toMatchObject({ directory: inside })
+    expect(await spawn(ports, "ses_parent", { task: "t", directory: prepared })).toMatchObject({ directory: prepared })
+    expect(calls.map((call) => call.method)).not.toContain("checkout")
+    expect(asserted().map((input) => input.resources)).toEqual([[`${prepared}/*`]])
   })
 
   test("a caller whose own folder cannot be read is refused, as is one in a workspace", async () => {
@@ -441,7 +396,7 @@ describe("a child started in a directory", () => {
     mkdirSync(sub)
     const heads: string[] = []
     const { ports, calls, store } = fakePorts(sub, {
-      checkouts: () => ({ repository: REPO.repository, root: prepared }),
+      checkouts: () => prepared,
       head: (directory) => {
         heads.push(directory)
         return directory === sub ? "wt777" : "new000"
@@ -492,63 +447,73 @@ describe("a child started in a directory", () => {
   })
 })
 
-describe("checkoutOf", () => {
+describe("a folder of another repository", () => {
   const run = (cwd: string, ...args: string[]) =>
     execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { cwd, encoding: "utf8" })
 
-  function repositories() {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), "courier-checkout-")))
+  function projects() {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "courier-projects-")))
     dirs.push(base)
-    const repo = join(base, "repo")
-    const worktree = join(base, "worktree")
-    const clone = join(base, "clone")
-    const plain = join(base, "plain")
-    execFileSync("git", ["init", "-q", repo])
-    mkdirSync(join(repo, "packages"))
-    writeFileSync(join(repo, "packages", "a.txt"), "a\n")
-    run(repo, "add", ".")
-    run(repo, "commit", "-q", "-m", "first")
-    run(repo, "worktree", "add", "-q", "--detach", worktree)
-    execFileSync("git", ["clone", "-q", repo, clone])
-    mkdirSync(plain)
-    return { repo, worktree, clone, plain }
+    const plain = join(base, "Projects")
+    const shop = join(plain, "shop")
+    const feature = join(plain, "shop-workspaces", "feature-a")
+    const elsewhere = join(base, "elsewhere")
+    mkdirSync(join(plain, "shop-workspaces"), { recursive: true })
+    for (const repo of [shop, elsewhere]) {
+      execFileSync("git", ["init", "-q", repo])
+      mkdirSync(join(repo, "packages"))
+      writeFileSync(join(repo, "packages", "a.txt"), "a\n")
+      run(repo, "add", ".")
+      run(repo, "commit", "-q", "-m", "first")
+    }
+    run(shop, "worktree", "add", "-q", "--detach", feature)
+    return { plain, shop, feature, elsewhere }
   }
 
-  test("a repository's worktrees and their subfolders share its repository, each with its own root", async () => {
-    const { repo, worktree } = repositories()
+  test("checkoutOf names the checkout a folder is in, and nothing for a folder in none or one that is gone", async () => {
+    const { plain, shop, feature } = projects()
 
-    const main = await checkoutOf(repo)
-    expect(main).toEqual({ repository: join(repo, ".git"), root: repo })
-    expect(await checkoutOf(join(repo, "packages"))).toEqual(main)
-    expect(await checkoutOf(worktree)).toEqual({ repository: join(repo, ".git"), root: worktree })
-    expect(await checkoutOf(join(worktree, "packages"))).toEqual({ repository: join(repo, ".git"), root: worktree })
-  })
-
-  test("a clone is another repository, and a folder in none has no checkout", async () => {
-    const { repo, clone, plain } = repositories()
-
-    expect((await checkoutOf(clone))!.repository).toBe(join(clone, ".git"))
-    expect((await checkoutOf(clone))!.repository).not.toBe((await checkoutOf(repo))!.repository)
+    expect(await checkoutOf(shop)).toBe(shop)
+    expect(await checkoutOf(join(shop, "packages"))).toBe(shop)
+    expect(await checkoutOf(feature)).toBe(feature)
+    expect(await checkoutOf(join(feature, "packages"))).toBe(feature)
     expect(await checkoutOf(plain)).toBeUndefined()
+    expect(await checkoutOf(join(shop, "gone"))).toBeUndefined()
   })
 
-  test("a folder git cannot be run in is an error, not a folder in no repository", async () => {
-    const { repo } = repositories()
+  test("a caller in no repository starts a session in a worktree of a clone inside its folder, with no permission asked", async () => {
+    const { plain, shop, feature } = projects()
+    const { ports, calls, store, asserted } = fakePorts(plain, { checkouts: () => undefined })
 
-    await expect(checkoutOf(join(repo, "gone"))).rejects.toThrow("git rev-parse")
+    for (const directory of [feature, shop, join(feature, "packages")]) {
+      const child = await spawn(ports, "ses_parent", { task: "t", directory })
+      expect(child).toMatchObject({ directory })
+      expect(calls.findLast((call) => call.method === "session.create")!.input.location).toEqual({ directory })
+    }
+    expect(asserted()).toEqual([])
+    expect(store.get(rosterKey("ses_parent", "ses_child"))).toMatchObject({ isolated: false, placed: true })
   })
 
-  test("place takes a prepared worktree of the caller's repository and refuses its clone", async () => {
-    const { repo, worktree, clone } = repositories()
-    const ports = {
-      workspace: false,
-      session: { get: async () => ({ location: { directory: repo } }) },
-      assert: async () => undefined,
-      checkout: checkoutOf,
-    } as unknown as CourierPorts
+  test("a caller in one repository starts a session in another, through its external_directory permission when the folder is outside its own", async () => {
+    const { shop, feature, elsewhere } = projects()
+    const { ports, calls, asserted } = fakePorts(shop)
 
-    expect(await place(ports, "ses_parent", worktree)).toBe(worktree)
-    expect(await place(ports, "ses_parent", join(repo, "packages"))).toBe(join(repo, "packages"))
-    await expect(place(ports, "ses_parent", clone)).rejects.toThrow(otherRepositoryRefusal(clone, repo, true))
+    expect(await spawn(ports, "ses_parent", { task: "t", directory: elsewhere })).toMatchObject({ directory: elsewhere })
+    expect(await spawn(ports, "ses_parent", { task: "t", directory: feature })).toMatchObject({ directory: feature })
+    expect(asserted().map((input) => input.resources)).toEqual([[`${elsewhere}/*`], [`${feature}/*`]])
+    expect(calls.filter((call) => call.method === "session.create").map((call) => call.input.location.directory)).toEqual([elsewhere, feature])
+  })
+
+  test("a session started with isolate below such a child gets that repository's checkout and commit", async () => {
+    const { feature } = projects()
+    const sub = join(feature, "packages")
+    const head = run(feature, "rev-parse", "HEAD").trim()
+    const { ports, calls } = fakePorts(sub, { checkouts: undefined, head: (directory) => (directory === sub ? head : "new000") })
+    ;(ports as { checkout: CourierPorts["checkout"] }).checkout = checkoutOf
+    await childStore(ports.storage).record({ sessionID: "ses_placed", parentID: "ses_root", title: "P", directory: sub, isolated: false, createdAt: 1, placed: true })
+
+    await spawn(ports, "ses_placed", { task: "t", isolate: true })
+
+    expect(calls.find((call) => call.method === "worktree.create")!.input).toEqual({ projectID: "proj_1", from: feature, branch: head })
   })
 })

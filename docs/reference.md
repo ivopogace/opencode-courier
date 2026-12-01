@@ -397,8 +397,8 @@ deletes a session. Call it after the child has reported.
 ## A folder of your choosing
 
 `directory` starts a child in an existing folder, such as a worktree set up beforehand, of the
-parent's repository or another. A relative path, a file, a missing path, the filesystem root and
-`directory` with `isolate` are refused, and nothing is started.
+parent's repository or another. A relative path, a file, a missing path and `directory` with
+`isolate` are refused, and nothing is started.
 
 A folder inside the parent's own is taken as it is. For one outside, OpenCode checks the parent's
 `external_directory` permission for `<folder>/*`: a deny rule refuses the spawn, and an ask rule

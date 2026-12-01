@@ -198,9 +198,6 @@ export const DIRECTORY_WITH_ISOLATE =
 export const relativeDirectoryRefusal = (given: string) =>
   `Not started: directory must be an absolute path to an existing folder, not ${JSON.stringify(given)}.`
 
-export const rootDirectoryRefusal = (directory: string) =>
-  `Not started: ${directory} is the root of the filesystem, where no session is started. Name a folder inside it.`
-
 export const missingDirectoryRefusal = (directory: string) =>
   `Not started: ${directory} does not exist. directory takes a folder that is already there; courier_spawn makes none.`
 

@@ -1,5 +1,5 @@
-import { realpath, stat } from "node:fs/promises"
-import { isAbsolute, join, parse, relative, resolve, sep } from "node:path"
+import { stat } from "node:fs/promises"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { isDeclined } from "../kernel/tool.js"
 import { obj, str } from "../platform/json.js"
 import type { CourierPorts } from "./ports.js"
@@ -9,7 +9,6 @@ import {
   outsideDirectoryRefusal,
   ownFolderRefusal,
   relativeDirectoryRefusal,
-  rootDirectoryRefusal,
   uncheckedDirectoryRefusal,
 } from "./text.js"
 
@@ -19,8 +18,6 @@ export interface SpawnCall {
 }
 
 export type PlacePorts = Pick<CourierPorts, "session" | "assert" | "workspace">
-
-const isRoot = (directory: string) => parse(directory).root === directory
 
 export function contains(parent: string, child: string) {
   const between = relative(parent, child)
@@ -32,7 +29,6 @@ const reasonOf = (error: unknown) => str(obj(error).message) || String(error)
 export async function place(ports: PlacePorts, parentID: string, written: string, call?: SpawnCall) {
   if (!isAbsolute(written)) throw new Error(relativeDirectoryRefusal(written))
   const directory = resolve(written)
-  if (isRoot(directory)) throw new Error(rootDirectoryRefusal(directory))
   if (ports.workspace) throw new Error(ownFolderRefusal("this session runs in a workspace, not in a folder on this machine"))
   const own = await ownFolder(ports, parentID)
   if (!contains(own, directory)) await allowOutside(ports, parentID, { directory, own }, call)
@@ -67,14 +63,9 @@ async function allowOutside(ports: PlacePorts, parentID: string, folders: { dire
 }
 
 async function existing(directory: string) {
-  const unchecked = (error: unknown) => new Error(uncheckedDirectoryRefusal(directory, reasonOf(error)))
   const found = await stat(directory).catch((error: unknown) => {
     const code = str(obj(error).code)
-    throw code === "ENOENT" || code === "ENOTDIR" ? new Error(missingDirectoryRefusal(directory)) : unchecked(error)
+    throw new Error(code === "ENOENT" || code === "ENOTDIR" ? missingDirectoryRefusal(directory) : uncheckedDirectoryRefusal(directory, reasonOf(error)))
   })
   if (!found.isDirectory()) throw new Error(fileDirectoryRefusal(directory))
-  const real = await realpath(directory).catch((error: unknown) => {
-    throw unchecked(error)
-  })
-  if (isRoot(real)) throw new Error(rootDirectoryRefusal(directory))
 }

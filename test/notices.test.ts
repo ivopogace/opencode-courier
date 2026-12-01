@@ -218,7 +218,6 @@ describe("envelope and child brief", () => {
   test("refusals of a directory", () => {
     expect(tree.DIRECTORY_WITH_ISOLATE).toMatchSnapshot()
     expect(tree.relativeDirectoryRefusal("packages/app")).toMatchSnapshot()
-    expect(tree.rootDirectoryRefusal("/")).toMatchSnapshot()
     expect(tree.missingDirectoryRefusal("/repo/nowhere")).toMatchSnapshot()
     expect(tree.fileDirectoryRefusal("/repo/README.md")).toMatchSnapshot()
     expect(tree.uncheckedDirectoryRefusal("/work/prepared", "EACCES: permission denied, stat '/work/prepared'")).toMatchSnapshot()

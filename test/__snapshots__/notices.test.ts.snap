@@ -703,21 +703,19 @@ exports[`envelope and child brief refusals of a directory 1`] = `"Not started: d
 
 exports[`envelope and child brief refusals of a directory 2`] = `"Not started: directory must be an absolute path to an existing folder, not "packages/app"."`;
 
-exports[`envelope and child brief refusals of a directory 3`] = `"Not started: / is the root of the filesystem, where no session is started. Name a folder inside it."`;
+exports[`envelope and child brief refusals of a directory 3`] = `"Not started: /repo/nowhere does not exist. directory takes a folder that is already there; courier_spawn makes none."`;
 
-exports[`envelope and child brief refusals of a directory 4`] = `"Not started: /repo/nowhere does not exist. directory takes a folder that is already there; courier_spawn makes none."`;
+exports[`envelope and child brief refusals of a directory 4`] = `"Not started: /repo/README.md is not a folder."`;
 
-exports[`envelope and child brief refusals of a directory 5`] = `"Not started: /repo/README.md is not a folder."`;
+exports[`envelope and child brief refusals of a directory 5`] = `"Not started: /work/prepared could not be checked, so no session is started there: EACCES: permission denied, stat '/work/prepared'"`;
 
-exports[`envelope and child brief refusals of a directory 6`] = `"Not started: /work/prepared could not be checked, so no session is started there: EACCES: permission denied, stat '/work/prepared'"`;
+exports[`envelope and child brief refusals of a directory 6`] = `"Not started: your own folder could not be read, so directory cannot be checked against it: Session not found: ses_parent"`;
 
-exports[`envelope and child brief refusals of a directory 7`] = `"Not started: your own folder could not be read, so directory cannot be checked against it: Session not found: ses_parent"`;
+exports[`envelope and child brief refusals of a directory 7`] = `"Not started: /work/prepared is outside your own folder, /repo, and your external_directory permission does not allow it: Permission denied: external_directory"`;
 
-exports[`envelope and child brief refusals of a directory 8`] = `"Not started: /work/prepared is outside your own folder, /repo, and your external_directory permission does not allow it: Permission denied: external_directory"`;
+exports[`envelope and child brief refusals of a directory 8`] = `"the HEAD of your worktree /data/worktree/parent could not be read, so an isolated session cannot start from it; nothing was started. Start it without isolate, or fix the worktree."`;
 
-exports[`envelope and child brief refusals of a directory 9`] = `"the HEAD of your worktree /data/worktree/parent could not be read, so an isolated session cannot start from it; nothing was started. Start it without isolate, or fix the worktree."`;
-
-exports[`envelope and child brief refusals of a directory 10`] = `"the HEAD of your folder /work/prepared could not be read, so an isolated session cannot start from it; nothing was started. Start it without isolate, or fix the folder."`;
+exports[`envelope and child brief refusals of a directory 9`] = `"the HEAD of your folder /work/prepared could not be read, so an isolated session cannot start from it; nothing was started. Start it without isolate, or fix the folder."`;
 
 exports[`envelope and child brief envelope 1`] = `
 "<courier from="ses_child">

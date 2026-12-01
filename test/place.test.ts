@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, parse } from "node:path"
 import { checkoutOf, cleanup } from "../src/tree/cleanup.js"
@@ -17,7 +17,6 @@ import {
   outsideDirectoryRefusal,
   ownFolderRefusal,
   relativeDirectoryRefusal,
-  rootDirectoryRefusal,
   spawnText,
 } from "../src/tree/text.js"
 
@@ -256,19 +255,37 @@ describe("courier_spawn with a directory", () => {
     }
   })
 
-  test("the filesystem root is refused, also through a link to it", async () => {
-    const { own } = folders()
-    const { ports, store, made } = fakePorts(own)
-    const root = parse(own).root
-    symlinkSync(root, join(own, "everything"))
+  test("the filesystem root is inside a caller whose own folder it is: no permission is asked, and the session starts there", async () => {
+    const root = parse(tmpdir()).root
+    const { ports, calls, store, asserted } = fakePorts(root)
 
-    await expect(spawn(ports, "ses_parent", { task: "t", directory: root })).rejects.toThrow(rootDirectoryRefusal(root))
-    await expect(spawn(ports, "ses_parent", { task: "t", directory: join(own, "packages", "..", "..", "..", "..", "..", "..", "..", "..") })).rejects.toThrow(
-      rootDirectoryRefusal(root),
+    const child = await spawn(ports, "ses_parent", { task: "t", directory: root })
+
+    expect(asserted()).toEqual([])
+    expect(calls.find((call) => call.method === "session.create")!.input.location).toEqual({ directory: root })
+    expect(child).toMatchObject({ directory: root })
+    expect(store.get(rosterKey("ses_parent", "ses_child"))).toMatchObject({ directory: root, isolated: false, placed: true })
+  })
+
+  test("the filesystem root is outside any other caller's folder: its external_directory permission is asked for /*, and a deny refuses it", async () => {
+    const { own } = folders()
+    const root = parse(own).root
+    const allowed = fakePorts(own)
+
+    expect(await spawn(allowed.ports, "ses_parent", { task: "t", directory: root })).toMatchObject({ directory: root })
+    expect(await spawn(allowed.ports, "ses_parent", { task: "t", directory: join(own, "..", "..", "..", "..", "..", "..", "..", "..", "..") })).toMatchObject({ directory: root })
+    expect(allowed.asserted().map((input) => input.resources)).toEqual([["/*"], ["/*"]])
+
+    const refused = fakePorts(own, {
+      assert: () => {
+        throw denied("Permission denied: external_directory")
+      },
+    })
+    await expect(spawn(refused.ports, "ses_parent", { task: "t", directory: root })).rejects.toThrow(
+      outsideDirectoryRefusal(root, own, "Permission denied: external_directory"),
     )
-    await expect(spawn(ports, "ses_parent", { task: "t", directory: join(own, "everything") })).rejects.toThrow(rootDirectoryRefusal(join(own, "everything")))
-    expect(made()).toEqual([])
-    expect(store.size).toBe(0)
+    expect(refused.made()).toEqual([])
+    expect(refused.store.size).toBe(0)
   })
 
   test("a missing path and a file are refused, and nothing is created or rostered", async () => {

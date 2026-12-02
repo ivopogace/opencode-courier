@@ -20,6 +20,25 @@ export const INBOX_COMMAND = "courier.asks"
 
 export const SETTLE_MS = 250
 
+export const WATCH_MS = 15_000
+
+export const LOOK_MS = 1_000
+
+const AT_REST = "base"
+
+const ARRIVALS = new Set<string>(["permission.asked", "form.created"])
+
+function announcesAsk(details: { readonly type: string; readonly data?: unknown }) {
+  if (ARRIVALS.has(details.type)) return true
+  if (details.type !== "session.inbox.enqueued") return false
+  const item = (details.data as { item?: { type?: unknown; payload?: { metadata?: Record<string, unknown> | null } } } | undefined)?.item
+  const metadata = item?.type === "synthetic" ? item.payload?.metadata : undefined
+  return metadata?.source === "courier" && typeof metadata.asks === "string"
+}
+
+export const opensByItself = (ask: Ask, openSessionID: string) =>
+  ask.kind !== "form" && ask.session.depth > 0 && ask.session.sessionID !== openSessionID
+
 export const topSession = (asks: Asks): TreeSession => ({ sessionID: asks.top, title: "", parentID: "", depth: 0 })
 
 export function asksOf(asks: Asks, forms: ReadonlyMap<string, ReadonlyArray<FormInfo>>): Ask[] {
@@ -51,6 +70,27 @@ export function pathOf(asks: Asks, sessionID: string, topTitle: string, currentT
 }
 
 const clip = (text: string, max = 80) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
+
+const NAME_MAX = 40
+
+export function askerName(ask: Ask, currentTitle?: string) {
+  const name = (currentTitle || ask.session.title).replace(/\s+/g, " ").trim()
+  return name ? clip(name, NAME_MAX) : ask.session.sessionID
+}
+
+export function dialogTitle(ask: Ask, name: string) {
+  if (ask.session.depth === 0) return askTitle(ask)
+  switch (ask.kind) {
+    case "permission": {
+      const { action, resources } = ask.request
+      return clip(`${name} asks permission: ${resources.length ? `${action} ${resources.join(", ")}` : action}`, 120)
+    }
+    case "question":
+      return `${name} asks`
+    case "form":
+      return clip(`${name} shows a form: ${ask.form.title}`, 120)
+  }
+}
 
 export function askTitle(ask: Ask) {
   switch (ask.kind) {
@@ -180,7 +220,21 @@ const DONE = Symbol("done")
 const SKIP = Symbol("skip")
 const NOTE = Symbol("note")
 
-export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>) {
+export interface Watching {
+  readonly every: (run: () => void, ms: number) => () => void
+  readonly now: () => number
+}
+
+const realWatching: Watching = {
+  every: (run, ms) => {
+    const timer = setInterval(run, ms)
+    ;(timer as { unref?: () => void }).unref?.()
+    return () => clearInterval(timer)
+  },
+  now: Date.now,
+}
+
+export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>, watching: Watching = realWatching) {
   const person = ctx.client.rpc(personRpc)
   const currentTitle = (sessionID: string) => ctx.data.session.get(sessionID)?.title
   const location = (sessionID: string) => ctx.data.session.get(sessionID)?.location ?? ctx.location ?? ctx.data.location.default()
@@ -238,10 +292,12 @@ export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>) {
     }
   }
 
+  const nameOf = (ask: Ask) => askerName(ask, currentTitle(ask.session.sessionID))
+
   async function answerPermission(ask: Extract<Ask, { kind: "permission" }>) {
     const { request } = ask
     const decision = await ctx.ui.dialog.select<"once" | "always" | "reject" | "reason">({
-      title: askTitle(ask),
+      title: dialogTitle(ask, nameOf(ask)),
       options: [
         { title: "Allow once", value: "once" },
         ...(request.save?.length ? [{ title: "Always allow", value: "always" as const, description: request.save.join(", ") }] : []),
@@ -268,7 +324,7 @@ export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>) {
     for (const [index, prompt] of question.questions.entries()) {
       const count = question.questions.length > 1 ? ` (${index + 1}/${question.questions.length})` : ""
       const choices = prompt.options.map((option) => ({ ...option, value: option.label }))
-      const picked = await choose(`${prompt.header}: ${prompt.question}${count}`, choices, { multiple: !!prompt.multiple, own: true })
+      const picked = await choose(`${prompt.header}: ${prompt.question}${count}`, choices, { multiple: !!prompt.multiple, own: true, asks: dialogTitle(ask, nameOf(ask)) })
       if (picked === undefined) return false
       answers.push(picked)
     }
@@ -427,6 +483,7 @@ export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>) {
       return false
     })
     if (done) answered.add(chosen.key)
+    return done
   }
 
   let opened = false
@@ -463,7 +520,64 @@ export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>) {
     }
   }
 
+  const offered = new Set<string>()
+  const atRest = () => (ctx.keymap.mode?.current() ?? AT_REST) === AT_REST
+  let showing: string | undefined
+  let looks = 0
+  let lookedAt = 0
+  let lookedIn: string | undefined
+  let lookAgain = false
+  let held = false
+
+  async function show(ask: Ask) {
+    opened = true
+    showing = ask.key
+    offered.add(ask.key)
+    try {
+      if (!(await answerChosen(ask)) && showing === ask.key)
+        ctx.ui.toast.show({ title: "courier", message: "It still waits on you: /asks brings it back.", variant: "info" })
+    } finally {
+      showing = undefined
+      opened = false
+    }
+    lookAgain = true
+  }
+
+  async function look(sessionID: string) {
+    const ticket = ++looks
+    lookedAt = watching.now()
+    lookedIn = sessionID
+    lookAgain = false
+    held = false
+    const found = await read(sessionID).catch(() => undefined)
+    if (!found || ticket !== looks || openSession() !== sessionID) return
+    if (showing) {
+      if (found.listed.some((ask) => ask.key === showing)) return
+      showing = undefined
+      ctx.ui.dialog.clear()
+      return
+    }
+    if (opened) return
+    const next = found.listed.find((ask) => opensByItself(ask, sessionID) && !offered.has(ask.key))
+    if (!next) return
+    if (atRest()) return show(next)
+    lookAgain = true
+    held = true
+  }
+
+  const glance = () => {
+    const sessionID = openSession()
+    if (!sessionID) {
+      lookedIn = undefined
+      return
+    }
+    const due = sessionID !== lookedIn || watching.now() - lookedAt >= WATCH_MS
+    if (due || (lookAgain && (!held || atRest()))) void look(sessionID).catch(() => undefined)
+  }
+  const stopLooking = watching.every(glance, LOOK_MS)
+
   const unlisten = ctx.data.listen(({ details }) => {
+    if (announcesAsk(details)) lookAgain = true
     if (listing && follows.has(details.type) && !following)
       following = setTimeout(() => {
         following = undefined
@@ -491,6 +605,7 @@ export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>) {
     open,
     cleanup: () => {
       clearTimeout(following)
+      stopLooking()
       unlisten()
     },
   }

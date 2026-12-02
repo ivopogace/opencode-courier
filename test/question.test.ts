@@ -320,7 +320,7 @@ describe("the question tool of a spawned session", () => {
     expect(store.has("question/question_1")).toBe(false)
   })
 
-  test("dismissed in the child's own session: the child's turn ends as OpenCode's does, and the parent is told", async () => {
+  test("dismissed in the child's own session: the child's turn ends as OpenCode's does, and the parent is told and woken", async () => {
     const { told, tool, ask } = await setUp()
     const child = ask("ses_child")
     await settle()
@@ -331,10 +331,12 @@ describe("the question tool of a spawned session", () => {
 
     expect(Exit.isFailure(exit)).toBe(true)
     expect(notices(told, "answered")[0].text).toContain('answered="dismissed" request="question_1"')
-    expect(notices(told, "answered")[0]).toMatchObject({ resume: false, metadata: { answered: "dismissed", resume: false } })
+    expect(notices(told, "answered")[0]).toMatchObject({ delivery: "steer", metadata: { answered: "dismissed" } })
+    expect(notices(told, "answered")[0]).not.toHaveProperty("resume")
+    expect(notices(told, "answered")[0]!.metadata).not.toHaveProperty("resume")
   })
 
-  test("a child's question call that fails: the parent is told, without a wake", async () => {
+  test("a child's question call that fails: the parent is told, and woken, since the child's turn ended", async () => {
     const { told, tool, ask, store, presence } = await setUp()
     const child = ask("ses_child")
     await settle()
@@ -347,7 +349,8 @@ describe("the question tool of a spawned session", () => {
     expect(settled).toHaveLength(1)
     expect(settled[0].text).toContain('answered="failed" request="question_1"')
     expect(settled[0].text).toContain("was ended without an answer: its question call failed (Error: form lost)")
-    expect(settled[0]).toMatchObject({ delivery: "steer", resume: false, metadata: { answered: "failed", resume: false } })
+    expect(settled[0]).toMatchObject({ delivery: "steer", metadata: { answered: "failed" } })
+    expect(settled[0]).not.toHaveProperty("resume")
     expect(store.has("question/question_1")).toBe(false)
     expect(presence.watches.size).toBe(0)
   })
@@ -1439,7 +1442,7 @@ describe("the line a question shows in the top session", () => {
 
   test("says when the question is settled", async () => {
     const { ports, told } = await setUp()
-    await tell(ports, { requestID: "question_1", sessionID: "ses_child", top: "ses_parent", title: "Fix the bug", questions: greeting, askedAt: 1 }, "text", { answered: "elsewhere" }, true)
+    await tell(ports, { requestID: "question_1", sessionID: "ses_child", top: "ses_parent", title: "Fix the bug", questions: greeting, askedAt: 1 }, "text", { answered: "elsewhere" }, { settled: true })
     expect(told[0].description).toBe("Fix the bug no longer asks a question")
     expect(told[0]).toMatchObject({ delivery: "steer", resume: false, metadata: { resume: false } })
   })

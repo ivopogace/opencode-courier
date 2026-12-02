@@ -60,7 +60,8 @@ async function settledElsewhere(ports: QuestionPorts, question: Question, how: E
   await forget(ports, question)
   shared.questions.delete(question.requestID)
   if (!told) return
-  await tell(ports, question, questionSettledNotice(question, how), { answered: how.by === "child" ? "elsewhere" : how.by, request: question.requestID }, true)
+  const answered = how.by === "child" ? "elsewhere" : how.by
+  await tell(ports, question, questionSettledNotice(question, how), { answered, request: question.requestID }, { settled: true, wakes: how.by !== "child" })
 }
 
 function startSettling(ports: QuestionPorts, question: Question, exit: CallExit, loaded: () => boolean) {

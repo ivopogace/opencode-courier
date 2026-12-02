@@ -120,6 +120,10 @@ and one timer per waiting permission request or question call, held by the copy 
   the `permission.replied` that follows sends the top its note, which names the refusal because the
   request id is in `refused`. A question is closed through its waiting call, as an answer is passed.
   A question whose call was cut off has no timer: closing it would wake a stopped session.
+- A question dismissed in the child's own session, or whose call failed, ends the child's turn
+  while the relay still holds the question for the dismissal grace, so the silent-end rule reads
+  the child as waiting and tells nobody. Its settled note is therefore the one question note that
+  wakes the top.
 - Requests relayed again on a (re)subscribe get a timer if they have none, counted from then.
 - The state is memory, not storage: a server answers only its own requests, so a terminal attached
   to another server on the same data directory could not answer them either.

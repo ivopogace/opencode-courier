@@ -86,7 +86,9 @@ code handles it.
   cannot list the inbox. `session.synthetic` with the id of a waiting or delivered item returns it
   and wakes the session again, so a re-sent wake adds no message. Where: `src/tree/wake.ts`.
 - **`resume: false` is the only way to send without starting a turn**, and `enqueued` does not carry
-  it, so courier marks such messages in their metadata and `watchWake` skips them. Where:
+  it, so courier marks such messages in their metadata and `watchWake` skips them. Such a message
+  is delivered at the first step of the session's next turn, whatever starts it; one that arrives
+  while a turn runs is taken at that turn's next step, which costs the turn a model call. Where:
   `src/tree/wake.ts`.
 
 ## Is a session running

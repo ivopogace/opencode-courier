@@ -19,14 +19,20 @@ export type QuestionAnswered =
       readonly answers: Answers
     }
 
-export async function tell(ports: QuestionPorts, asked: Asked, text: string, attributes: Record<string, string>, settled = false) {
+export interface Telling {
+  readonly settled?: boolean
+  readonly wakes?: boolean
+}
+
+export async function tell(ports: QuestionPorts, asked: Asked, text: string, attributes: Record<string, string>, { settled = false, wakes = false }: Telling = {}) {
+  const metadata = { source: "courier", from: asked.sessionID, requestID: asked.requestID, ...attributes }
   await ports.session.synthetic({
     sessionID: asked.top,
     text: envelope(asked.sessionID, text, attributes),
     description: `${nameOfAsker(asked.title, asked.sessionID)} ${settled ? "no longer asks" : "asks"} a question`,
-    metadata: { source: "courier", from: asked.sessionID, requestID: asked.requestID, ...attributes, resume: false },
+    metadata: wakes ? metadata : { ...metadata, resume: false },
     delivery: "steer",
-    resume: false,
+    ...(wakes ? {} : { resume: false }),
   })
 }
 
@@ -158,7 +164,7 @@ async function tellSettled(ports: QuestionPorts, asked: Asked, how: Elsewhere, r
   const told = !relaying || (await run(within(relaying, ports.timing.relayWaitMs))) === true
   if (!told) return
   const answered = how.by === "child" ? "elsewhere" : how.by
-  await tell(ports, asked, questionSettledNotice(asked, how), { answered, request: asked.requestID }, true).catch((error: unknown) =>
+  await tell(ports, asked, questionSettledNotice(asked, how), { answered, request: asked.requestID }, { settled: true }).catch((error: unknown) =>
     ports.log(`courier question: could not tell ${asked.top} that ${asked.requestID} is settled: ${String(error)}`),
   )
 }

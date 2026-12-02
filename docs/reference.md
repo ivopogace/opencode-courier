@@ -299,7 +299,7 @@ The top session's model passes an answer on only when you typed it into the chat
 or a list of labels.
 
 The question stays in the child's session too, and the first answer counts. Dismissing it there
-ends the child's turn.
+ends the child's turn, and the top session's note of that wakes it.
 
 A question whose call is cut off (the child's turn stopped, a restart) stays answerable and is not
 closed after a minute; your answer reaches the child as a message, which wakes it. Unanswered

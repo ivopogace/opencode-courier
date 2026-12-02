@@ -297,7 +297,7 @@ export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>, watchin
 
   async function answerPermission(ask: Extract<Ask, { kind: "permission" }>) {
     const { request } = ask
-    const decision = await ctx.ui.dialog.select<"once" | "always" | "reject" | "reason">({
+    const deciding = ctx.ui.dialog.select<"once" | "always" | "reject" | "reason">({
       title: dialogTitle(ask, nameOf(ask)),
       options: [
         { title: "Allow once", value: "once" },
@@ -306,6 +306,8 @@ export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>, watchin
         { title: "Reject with a reason…", value: "reason" },
       ],
     })
+    ctx.ui.dialog.set({ size: "large" })
+    const decision = await deciding
     if (decision === undefined) return false
     const message = decision === "reason" ? await ctx.ui.dialog.prompt({ title: "Why not?", placeholder: "Passed on to the session" }) : undefined
     if (decision === "reason" && message === undefined) return false

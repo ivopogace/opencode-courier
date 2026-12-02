@@ -1,6 +1,7 @@
 import { isNotFound } from "../platform/json.js"
 import { describeFailure, envelope } from "../kernel/protocol.js"
 import { cleanup } from "./cleanup.js"
+import { nameOfSession } from "./domain.js"
 import type { CleanupResult, StopPorts } from "./ports.js"
 import { lastStatus, reportOf } from "./report.js"
 import { syncStanding } from "./standing.js"
@@ -205,7 +206,7 @@ async function tellRoot(ports: StopPorts, rootID: string, target: Below["entry"]
     await session.synthetic({
       sessionID: rootID,
       text: envelope(target.sessionID, notice, { ended: "stopped", by: "person" }),
-      description: `You stopped "${target.title}"`,
+      description: `You stopped ${nameOfSession(target.title, target.sessionID)}`,
       metadata: { source: "courier", from: target.sessionID, ended: "stopped", by: "person", resume: false },
       delivery: "steer",
       resume: false,

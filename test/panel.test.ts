@@ -522,7 +522,7 @@ describe("the tree's RPC", () => {
     expect(calls.filter((call) => call.method === "synthetic").map((call) => call.input.sessionID)).toEqual(["ses_root"])
     const [note] = told(calls, "ses_root")
     expect(note).toMatchObject({
-      description: 'You stopped "entry ses_mid"',
+      description: "You stopped entry ses_mid",
       metadata: { source: "courier", from: "ses_mid", ended: "stopped", by: "person", resume: false },
       delivery: "steer",
       resume: false,
@@ -547,7 +547,7 @@ describe("the tree's RPC", () => {
     expect(parent.text).toContain("was stopped by ses_root, a session above you")
     expect(parent).not.toHaveProperty("resume")
     const [note] = told(calls, "ses_root")
-    expect(note).toMatchObject({ description: 'You stopped "entry ses_leaf"', resume: false, metadata: { by: "person", resume: false } })
+    expect(note).toMatchObject({ description: "You stopped entry ses_leaf", resume: false, metadata: { by: "person", resume: false } })
     expect(note.text).toContain('The person stopped "entry ses_leaf" from the /courier tree panel. 1 running turn was interrupted.')
     expect(note.text).toContain("ses_mid, which started it, was told.")
     expect(note.text).not.toContain("You started it")
@@ -575,6 +575,16 @@ describe("the tree's RPC", () => {
     expect(done.text).not.toContain("cancelled")
     expect(owes.text).toContain("still owed you a report, so it still counts toward maxChildren and maxTotal until you drop it with courier_cleanup")
     expect([done.resume, owes.resume]).toEqual([false, false])
+  })
+
+  test("stop names the stopped session in the root's transcript line by its title on one line, clipped (#705)", async () => {
+    const { ports, calls, handlers } = await registered({ ses_long: { updated: 5 } })
+    await childStore(ports.storage).record(entry("ses_long", "ses_root", { title: `Fix the login\n  bug ${"x".repeat(80)}` }))
+
+    await handlers.stop({ sessionID: "ses_long", by: "ses_root" }, rejected)
+
+    const [note] = told(calls, "ses_root")
+    expect(note.description).toBe(`You stopped Fix the login bug ${"x".repeat(41)}…`)
   })
 
   test("stop refuses, as its declared error, what courier_stop would refuse", async () => {

@@ -6,6 +6,7 @@ import { allEntries, answeringTop, lineageIn, RETENTION_MS, type RosterStorage }
 import { scanAll } from "../../platform/storage.js"
 import { within, run } from "./runtime.js"
 import { normalize, type QuestionAnswerInput } from "./pure.js"
+import { nameOfAsker } from "../name.js"
 import { claim, isPassing, keyOf, MAX_STORED, PREFIX, shared, storedOf, type Stored } from "./shared.js"
 
 export type QuestionAnswered =
@@ -22,7 +23,7 @@ export async function tell(ports: QuestionPorts, asked: Asked, text: string, att
   await ports.session.synthetic({
     sessionID: asked.top,
     text: envelope(asked.sessionID, text, attributes),
-    description: `Session ${asked.sessionID} asks a question`,
+    description: `${nameOfAsker(asked.title, asked.sessionID)} asks a question`,
     metadata: { source: "courier", from: asked.sessionID, requestID: asked.requestID, ...attributes },
     delivery: "steer",
   })

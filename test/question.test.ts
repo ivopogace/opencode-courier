@@ -23,6 +23,7 @@ import { resetHub } from "./fixtures/reset.js"
 import { anyLoaded, shared as relayState } from "../src/person/question/shared.js"
 import { background, run, stopRelay, useClock } from "../src/person/question/runtime.js"
 import { answeredText, questionNotice, questionSettledNotice as settledNotice } from "../src/person/text.js"
+import { tell } from "../src/person/question/answer.js"
 import { RETENTION_MS } from "../src/tree/roster.js"
 import { childStore } from "../src/tree/store.js"
 
@@ -204,6 +205,7 @@ describe("the question tool of a spawned session", () => {
     expect(told).toHaveLength(1)
     expect(told[0].sessionID).toBe("ses_parent")
     expect(told[0].delivery).toBe("steer")
+    expect(told[0].description).toBe("Fix the bug asks a question")
     expect(told[0].text).toContain('<courier from="ses_child" asks="question" request="question_1">')
     expect(store.get("question/question_1")).toMatchObject({ sessionID: "ses_child", top: "ses_parent", questions: greeting })
     expect(await pendingQuestions(ports.storage, "ses_child")).toEqual([{ type: "question", requestID: "question_1", questions: greeting }])
@@ -1574,5 +1576,19 @@ describe("a question answered by the person in the TUI's asks inbox", () => {
     expect((await answerForPerson(ports, { ...input, sessionID: "ses_other" })).answered).toBe(false)
     await expect(answerForPerson(ports, { ...input, answers: [["Hi", "Hey"]] })).rejects.toThrow('question 1 ("Greeting") takes one answer, not 2.')
     expect(told).toHaveLength(1)
+  })
+})
+
+describe("the line a question shows in the top session", () => {
+  const line = async (title: string) => {
+    const { ports, told } = await setUp()
+    await tell(ports, { requestID: "question_1", sessionID: "ses_child", top: "ses_parent", title, questions: greeting, askedAt: 1 }, "text", { asks: "question" })
+    return told[0].description
+  }
+
+  test("names the session by its title, and by its id where there is none", async () => {
+    expect(await line("Fix the bug")).toBe("Fix the bug asks a question")
+    expect(await line("  Fix\n the   bug ")).toBe("Fix the bug asks a question")
+    expect(await line("")).toBe("ses_child asks a question")
   })
 })

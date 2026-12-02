@@ -1463,7 +1463,7 @@ run_skill() {
   check "every request of the session listed it among the available skills" \
     "$(jq -sr --arg session "$session" '[.[] | select(.session == $session and (.tools | length > 0))] | length > 0 and all(.skills | index("courier-orchestrate"))' <(model_log))"
   check "the model loaded it with the skill tool and got the tools' mechanics" \
-    "$(tool_state skill <<<"$out" | jq -r '.status == "completed" and (.output | tojson | contains("comes from the person, their skills or your task, not from this skill") and contains("A report is the session'"'"'s own claim: courier does not check it") and contains("never answer for the person") and (contains("split") | not) and (contains("verifier") | not))')"
+    "$(tool_state skill <<<"$out" | jq -r '.status == "completed" and (.output | tojson | contains("comes from the person, their skills or your task, not from this skill") and contains("A report is the session'"'"'s own claim: courier does not check it") and contains("Never answer for the person") and (contains("split") | not) and (contains("verifier") | not))')"
   check "attached to the person's prompt, its text reached the model" \
     "$([[ $(person "session/$session/prompt" '{"text":"COURIER-SKILL-ATTACHED","skills":[{"id":"courier-orchestrate"}]}') == 20* ]] && has_text "$session" "SKILL SEEN" 30)"
   out=$(prompt "COURIER-SKILL-READ")

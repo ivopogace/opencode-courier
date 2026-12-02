@@ -255,6 +255,7 @@ function decide(body) {
     const [, sessionID, requestID] = notices.at(-1) ?? []
     return { tool: "courier_answer", args: { sessionID, requestID, reply: answer[1], ...(answer[2] ? { message: answer[2] } : {}) } }
   }
+  if (/<courier from="ses_\w+" ended="stopped" by="person">/.test(recent)) return { text: "ROOT SAW PERSON STOP" }
   if (/<courier from="ses_\w+" (answered|settled)=/.test(recent) && !/<courier from="ses_\w+" status="/.test(recent)) return { text: "PARENT SETTLED" }
   if (!startedBy && recent.includes("ROLLING FIRST DONE")) return { tool: "courier_spawn", args: { task: "CHILD-ROLLING-NEXT" } }
   if (/<courier from="ses_\w+" ended="without-report">/.test(recent)) return { text: "PARENT TOLD SILENT" }

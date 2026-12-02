@@ -235,7 +235,7 @@ spawned_by() {
   done
 }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:108 deleted:10 reminder:22 pass-on:28 person-message:7 permission:36 depth:4 role-entry:6 fork:10 entries:7 spawn-model:4 answer:35 search:11 questions:63 questions-more:73 restart-question:12 probe:20 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:16 failed-live:11 subagent:2 subagent-role:6 archive:127 nest:6 stall:84 inbox:36 busy:77 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:23 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:108 deleted:10 reminder:22 pass-on:28 person-message:7 permission:36 depth:4 role-entry:6 fork:10 entries:7 spawn-model:4 answer:35 search:11 questions:63 questions-more:73 restart-question:12 probe:20 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:127 nest:6 stall:84 inbox:36 busy:77 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {
@@ -1730,6 +1730,30 @@ run_subtree() {
     "$(jq -r --arg child "$child" --arg handled "$handled" '$handled == "true" and length == 1 and (.[0] | contains("<courier from=\"" + $child + "\" ended=\"without-report\">") and contains("CHILD SAW SHELL END"))' <<<"$notices")"
   check "and that notice woke the root" "$(has_text "$root" "PARENT TOLD SILENT" 45)"
   turn_ended "$root"
+
+  scenario "a stop from the tree panel tells the root, the stopped session's parent, once, without waking it (#705)"
+  out=$(prompt "COURIER-SUBTREE-START")
+  root=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
+  middle=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
+  check "the middle session started its leaf, and its turn runs on" "$(has_text "$middle" "Started session ses_" 60)"
+  leaf=$(api "session/$middle/message" | jq -r '[.data[] | .. | strings | capture("Started session (?<id>ses_\\w+)").id] | first // empty')
+  turn_ended "$root"
+  replies() { api "session/$1/message" | jq '[.data[] | select(.type == "assistant")] | length'; }
+  before=$(replies "$root")
+  stopped=$(api_post "rpc/courier/stop?directory=$directory" "{\"input\":{\"sessionID\":\"$middle\",\"by\":\"$root\"}}" | jq -c '.output')
+  echo "  $stopped"
+  check "the panel's stop interrupted the leaf, then the middle session" \
+    "$(jq -r --arg middle "$middle" --arg leaf "$leaf" '.stopped | map([.sessionID, .outcome]) == [[$leaf, "interrupted"], [$middle, "interrupted"]]' <<<"$stopped")"
+  end_handled "$middle" "$root" || true
+  check "the root did not start a turn, and the note waits for its next one" \
+    "$([ "$(finished "$root")" = true ] && [ "$(replies "$root")" = "$before" ] && [ "$(notices_with "$root" by)" = '[]' ] && echo true || echo false)"
+  prompt_in "$root" "COURIER-PANEL-STOP-NEXT" >/dev/null
+  check "the root's next turn read the note" "$(has_text "$root" "ROOT SAW PERSON STOP" 30)"
+  notes=$(api "session/$root/message" | jq -c '[.data[] | select(.type == "synthetic" and .metadata.by == "person") | {text, resume: .metadata.resume}]')
+  echo "  $notes"
+  check "it was told once, from the middle session, what the person stopped, with what under it, and that it will not report back" \
+    "$(jq -r --arg middle "$middle" 'length == 1 and .[0].resume == false and (.[0].text | contains("<courier from=\"" + $middle + "\" ended=\"stopped\" by=\"person\">") and contains("from the /courier tree panel, together with the 1 session under it") and contains("2 running turns were interrupted") and contains("You started it, and it will not report back"))' <<<"$notes")"
+  turn_ended "$root"
 }
 
 run_idle_stop() {
@@ -1754,6 +1778,34 @@ run_idle_stop() {
     "$(jq -r --arg leaf "$leaf" 'length == 1 and (.[0] | contains("<courier from=\"" + $leaf + "\" ended=\"stopped\">") and contains("still owed you a report") and contains("courier_cleanup") and (contains("will not report back") | not))' <<<"$notices")"
   check "the leaf still owes its report" "$([ -z "$(kv get "report/$leaf/settled")" ] && [ -n "$(kv get "report/$leaf/stopped")" ] && echo true || echo false)"
   turn_ended "$middle"
+  turn_ended "$root"
+
+  scenario "a stop from the tree panel of a session further down tells its parent as courier_stop does, and the root once (#705)"
+  out=$(prompt "COURIER-IDLE-STOP")
+  root=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
+  middle=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
+  check "the middle session's leaf ended its turn without a report" "$(has_text "$middle" "PARENT TOLD SILENT" 60)"
+  leaf=$(api "session/$middle/message" | jq -r '[.data[] | .. | strings | capture("Started session (?<id>ses_\\w+)").id] | first // empty')
+  [ -n "$leaf" ] && turn_ended "$leaf"
+  turn_ended "$middle"
+  turn_ended "$root"
+  directory=$(node -p 'encodeURIComponent(process.argv[1])' "$WORK/project")
+  stopped=$(api_post "rpc/courier/stop?directory=$directory" "{\"input\":{\"sessionID\":\"$leaf\",\"by\":\"$root\"}}" | jq -c '.output')
+  echo "  $stopped"
+  check "the panel's stop found the leaf idle" "$(jq -r --arg leaf "$leaf" '.stopped | map([.sessionID, .outcome]) == [[$leaf, "idle"]]' <<<"$stopped")"
+  check "the middle session woke on the notice" "$(has_text "$middle" "PARENT WOKE" 45)"
+  notices=$(notices_with "$middle" ended | jq -c 'map(select(contains("ended=\"stopped\"")))')
+  check "it was told once, from the leaf, as courier_stop from the root tells it" \
+    "$(jq -r --arg leaf "$leaf" --arg root "$root" 'length == 1 and (.[0] | contains("<courier from=\"" + $leaf + "\" ended=\"stopped\">") and contains("was stopped by " + $root) and contains("still owed you a report") and (contains("by=\"person\"") | not))' <<<"$notices")"
+  turn_ended "$middle"
+  end_handled "$middle" "$root" || true
+  turn_ended "$root"
+  prompt_in "$root" "COURIER-PANEL-STOP-NEXT" >/dev/null
+  notes=$(api "session/$root/message" | jq -c '[.data[] | select(.type == "synthetic" and .metadata.by == "person") | {text, resume: .metadata.resume}]')
+  echo "  $notes"
+  check "the root was told once, from the leaf, that the person stopped it and that the middle session was told" \
+    "$(jq -r --arg leaf "$leaf" --arg middle "$middle" 'length == 1 and .[0].resume == false and (.[0].text | contains("<courier from=\"" + $leaf + "\" ended=\"stopped\" by=\"person\">") and contains("Nothing was running") and contains($middle + ", which started it, was told.") and (contains("You started it") | not))' <<<"$notes")"
+  check "and its turn read it" "$(has_text "$root" "ROOT SAW PERSON STOP" 30)"
   turn_ended "$root"
 
   scenario "courier_stop of an idle session that sent blocked tells the session that started it not to answer it (#512)"

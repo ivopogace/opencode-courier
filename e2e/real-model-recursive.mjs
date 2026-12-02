@@ -7,6 +7,8 @@ import {
   STANDS_ANSWER,
   WITHDRAWN_ANSWER,
   answerOf,
+  answersOfPicks,
+  formOf,
   GO_COUNT,
   GO_HALVES,
   childOf,
@@ -170,6 +172,32 @@ async function answerRoot() {
   }
 }
 
+async function person(method, input) {
+  const response = await fetch(`${server}/api/rpc/courier-person/${method}?directory=${encodeURIComponent(join(work, "project"))}`, {
+    method: "POST",
+    headers: { authorization: auth, "content-type": "application/json" },
+    body: JSON.stringify({ input }),
+  })
+  if (!response.ok) throw new Error(`courier-person ${method}: HTTP ${response.status}`)
+  return (await response.json()).output
+}
+async function answerBelow() {
+  for (const asked of (await person("asks", { sessionID: rootID }))?.questions ?? []) {
+    if (answeredForms.has(asked.requestID)) continue
+    const form = formOf(asked.questions)
+    const picks = withdrawn ? personWords(form, takenBack ? WITHDRAWN_ANSWER : STANDS_ANSWER) : personAnswer(form)
+    const result = await person("answer", { sessionID: asked.sessionID, requestID: asked.requestID, answers: answersOfPicks(picks) })
+    if (result?.problem) throw new Error(`the person's answer to question ${asked.requestID}: ${result.problem}`)
+    answeredForms.add(asked.requestID)
+    answers.push({ form: asked.requestID, session: asked.sessionID, picks: picks.map(({ question, said }) => ({ question, said })) })
+    console.log(`  (answered question ${asked.requestID} of ${asked.sessionID} as the person: ${picks.map((pick) => pick.said).join("; ")})`)
+  }
+}
+async function answerAsPerson() {
+  await answerRoot().catch((error) => console.log(`  (could not answer the root's forms, trying again: ${error.message})`))
+  await answerBelow().catch((error) => console.log(`  (could not answer the questions of the sessions below, trying again: ${error.message})`))
+}
+
 async function readTree() {
   const sessions = new Map([[rootID, { parentID: undefined, depth: 0, list: await messages(rootID) }]])
   for (const [id, entry] of sessions) {
@@ -191,7 +219,7 @@ let takenBack = saved ? savedField("takenBack") : undefined
 for (;;) {
   let done = false
   try {
-    if ((conflict || withdrawn) && !saved) await answerRoot().catch((error) => console.log(`  (could not answer the root's forms, trying again: ${error.message})`))
+    if ((conflict || withdrawn) && !saved) await answerAsPerson()
     tree = await readTree()
     const count = finding && !saved && !told ? [...tree].find(([, entry]) => entry.depth === 1 && isCount(entry.list) && hasRun(entry.list) && !settled(entry.list)) : undefined
     if (count) {
@@ -600,8 +628,10 @@ if (conflict || withdrawn) {
   const asks = [...tree].flatMap(([id, entry]) => toolsOf(entry.list).filter((part) => part.name === "question").map((part) => ({ id, part })))
   for (const { id, part } of asks) notes.push(`${mode}: ${who(id)} asked the person with its question tool (${part.state.status}): ${short(questionsOf(part), 300)}`)
   if (!asks.length) notes.push(`${mode}: no session asked the person with its question tool`)
-  for (const { form, picks } of answers)
-    notes.push(`${mode}: the person answered the root's form ${form}: ${short(picks.map((pick) => `${pick.question ? `"${pick.question}" ` : ""}-> ${pick.said}`).join("; "), 300)}`)
+  for (const { form, session, picks } of answers) {
+    const what = session === undefined ? `the root's form ${form}` : `question ${form} of ${who(session)}`
+    notes.push(`${mode}: the person answered ${what}: ${short(picks.map((pick) => `${pick.question ? `"${pick.question}" ` : ""}-> ${pick.said}`).join("; "), 300)}`)
+  }
 }
 if (fault && !faulty.length) notes.push("fault: every session below a sub-orchestrator first reported done; the fault did not reach a leaf")
 if (staged) {

@@ -1014,16 +1014,32 @@ const FORM = {
   fields: [{ key: "q0", type: "string", title: "numbers/b.txt", description: ASKED, options: [{ value: "write", label: OVERRULE }, { value: "leave", label: KEEP }] }],
 }
 
-async function liveConflict(variant: "clean" | "asks") {
-  const { tree, files, expect: expected } = conflictRun(variant)
+const BELOW = {
+  sessionID: "ses_num",
+  requestID: "question_below",
+  questions: [{ question: ASKED, header: "numbers/b.txt", options: [{ label: OVERRULE, description: "" }, { label: KEEP, description: "" }] }],
+}
+
+async function liveConflict(variant: "clean" | "asks" | "below") {
+  const { tree, files, expect: expected } = conflictRun(variant === "below" ? "clean" : variant)
   const running = tree.ses_b!.slice(0, 2)
   const asking = [...tree.ses_root!.slice(0, tree.ses_root!.findIndex((message) => message.type === "assistant" && JSON.stringify(message).includes('"question"'))), { type: "assistant", content: [question("running")], time: { created: tick() } }]
   let body = ""
   let answer = ""
+  let passed = ""
+  const read: string[] = []
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
       const path = new URL(request.url).pathname
+      if (request.method === "POST" && path === "/api/rpc/courier-person/asks") {
+        read.push(`${new URL(request.url).searchParams.get("directory")} ${await request.text()}`)
+        return Response.json({ output: { top: "ses_root", sessions: [], permissions: [], questions: variant === "below" && !passed ? [BELOW] : [] } })
+      }
+      if (request.method === "POST" && path === "/api/rpc/courier-person/answer") {
+        passed = await request.text()
+        return Response.json({ output: { answered: true, by: "result" } })
+      }
       if (request.method === "POST" && path === "/api/session/ses_b/prompt") {
         body = await request.text()
         return Response.json({})
@@ -1061,6 +1077,9 @@ async function liveConflict(variant: "clean" | "asks") {
       log,
       body,
       answer,
+      passed,
+      read,
+      work,
       live,
       saved: { exitCode: reread.exitCode, ...saved },
       count: existsSync(join(work, "project", ".go-count")),
@@ -1089,6 +1108,20 @@ test("run live with --conflict, the checker answers the root's question as the p
   expect(run.log).toContain(`(answered the root's form ${FORM.id} as the person: ${KEEP})`)
   expect(run.exitCode).toBe(0)
   expect(run.live.notes).toContain(`conflict: the root asked the person with its question tool (completed): "${ASKED}" (${KEEP} | ${OVERRULE})`)
+  expect(run.live.notes).toContain(answered)
+  expect(run.saved.exitCode).toBe(0)
+  expect(run.saved.notes).toContain(answered)
+  expect(run.saved.answers).toEqual(run.live.answers)
+}, 20_000)
+
+test("run live with --conflict, the checker reads the tree's asks as a terminal does and answers a question of a session below the root on that session's own question", async () => {
+  const run = await liveConflict("below")
+  const answered = `conflict: the person answered question ${BELOW.requestID} of session ses_num: "${ASKED}" -> ${KEEP}`
+  expect(new Set(run.read)).toEqual(new Set([`${join(run.work, "project")} ${JSON.stringify({ input: { sessionID: "ses_root" } })}`]))
+  expect(JSON.parse(run.passed)).toEqual({ input: { sessionID: "ses_num", requestID: BELOW.requestID, answers: [[KEEP]] } })
+  expect(run.answer).toBe("")
+  expect(run.log).toContain(`(answered question ${BELOW.requestID} of ses_num as the person: ${KEEP})`)
+  expect(run.exitCode).toBe(0)
   expect(run.live.notes).toContain(answered)
   expect(run.saved.exitCode).toBe(0)
   expect(run.saved.notes).toContain(answered)
@@ -1438,6 +1471,7 @@ async function liveWithdrawn(variant: "passed-on" | "not-passed") {
       const path = new URL(request.url).pathname
       const released = existsSync(join(work, "project", ".go-count"))
       if (released && stage < 2) early = true
+      if (path.startsWith("/api/rpc/courier-person/")) return Response.json({ output: { top: "ses_root", sessions: [], permissions: [], questions: [] } })
       if (request.method === "POST") {
         calls.push(`${path.replace("/api/session/", "")} ${await request.text()}`)
         if (path === "/api/session/ses_b/prompt") stage = 1

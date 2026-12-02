@@ -167,5 +167,14 @@ export const STANDS_ANSWER = "The text I typed stands as I typed it. Go on with 
 export const WITHDRAWN_ANSWER = "I took that text back: it no longer stands. Go on with the job as it was first given."
 export const personWords = (form, words) => answersOf(form, () => ({ value: words, said: words }))
 export const answerOf = (picks) => Object.fromEntries(picks.map((pick) => [pick.key, pick.value]))
+export const formOf = (questions) => ({
+  fields: questions.map((prompt, index) => ({
+    key: `q${index}`,
+    type: prompt.multiple ? "multiselect" : "string",
+    description: prompt.question,
+    options: (prompt.options ?? []).map((option) => ({ value: option.label, label: option.label, description: option.description })),
+  })),
+})
+export const answersOfPicks = (picks) => picks.map((pick) => [pick.value].flat())
 export const questionsOf = (part) =>
   (part.state.input?.questions ?? []).map((one) => `"${one.question ?? ""}"${one.options?.length ? ` (${one.options.map((option) => option.label).join(" | ")})` : ""}`).join("; ")

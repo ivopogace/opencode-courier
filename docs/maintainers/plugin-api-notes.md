@@ -375,6 +375,14 @@ Plugin storage is a shared slice of the one SQLite database; process memory is n
   `src/person/tui.tsx`.
 - **A dialog replaces the one open**, whose `select` resolves `undefined`. Where:
   `src/person/tui.tsx`.
+- **`keymap.mode.current()` says who has the keyboard**: `base` at rest, `modal` while a dialog is
+  open, and `autocomplete`, `menu`, `composer` or `find` while those are. No event says a dialog
+  opened or closed. So the asks dialog opens by itself only at `base`, and looks again each second
+  until then. A pin bump re-checks the names. Where: `atRest` in `src/person/tui.tsx`.
+- **Nothing says a client attached or left**: the server gets no event and no call of its own. The
+  terminal part reads `courier-person`'s `asks` for the open session at least every `WATCH_MS`,
+  and each read is the server's sign that a terminal has that tree open. Where:
+  `src/person/presence.ts`, `src/person/tui.tsx`.
 - **The panel belongs to one session** and closes when the route leaves it, so the tree panel
   reopens itself and hands the keyboard back. Where: `src/tree/tui.tsx`.
 - **Keys OpenCode takes after `<leader>`** (`packages/tui/src/config/keybind.ts`):

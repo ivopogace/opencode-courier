@@ -348,8 +348,9 @@ const OWN_CHILD: Record<NonNullable<PersonStop["yours"]>, string> = {
 
 export function personStoppedNotice(stop: PersonStop) {
   const was = (n: number) => (n === 1 ? "was" : "were")
+  const under = stop.under ? `, together with the ${count(stop.under, "session")} under it` : ""
   return [
-    `The person stopped "${stop.title}" from the /courier tree panel${stop.under ? `, together with the ${count(stop.under, "session")} under it` : ""}. ` +
+    `The person stopped "${stop.title}" from the /courier tree panel${under}. ` +
       (stop.interrupted ? `${count(stop.interrupted, "running turn")} ${was(stop.interrupted)} interrupted.` : "Nothing was running.") +
       (stop.failed ? ` ${count(stop.failed, "session")} could not be stopped and may still run.` : "") +
       (stop.cancelled ? ` ${count(stop.cancelled, "message")} scheduled for them ${was(stop.cancelled)} cancelled.` : ""),

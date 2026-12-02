@@ -83,7 +83,8 @@ export function dialogTitle(ask: Ask, name: string) {
   switch (ask.kind) {
     case "permission": {
       const { action, resources } = ask.request
-      return clip(`${name} asks permission: ${resources.length ? `${action} ${resources.join(", ")}` : action}`, 120)
+      const what = resources.length ? `${action} ${resources.join(", ")}` : action
+      return clip(`${name} asks permission: ${what}`, 120)
     }
     case "question":
       return `${name} asks`

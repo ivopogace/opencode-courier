@@ -12,6 +12,7 @@ import {
   ANSWER_TOOL,
   asksPermission,
   asksQuestion,
+  createPresence,
   formsShown,
   joinRelay,
   noticeCutOff,
@@ -66,9 +67,11 @@ const { join, track } = openInProcess(jobs)
 
 const permissions = domains as () => Iterable<Permissions>
 
+const presence = createPresence()
+
 const { watched } = hub
 const watchState: WatchState = { seen: watched.seen, inbox }
-const personState: PersonState = { ...watched, forms: hub.forms, shown }
+const personState: PersonState = { ...watched, forms: hub.forms, shown, presence }
 
 const outside = waitsOn(asksPermission, asksQuestion, isScheduled)
 
@@ -91,6 +94,7 @@ export const courier = () => Plugin.define({
       now: Date.now,
       timing: { closingGraceMs: 30_000, passingWaitMs: 30_000, relayWaitMs: 30_000, dismissalGraceMs: 2_000 },
       newID: () => `question_${randomUUID()}`,
+      presence,
       log,
     }
     const { limits, problems } = readLimits(ctx.options)

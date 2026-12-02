@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { permissionNotice, permissionSettledNotice as settledNotice, REJECTED } from "../src/person/text.js"
-import { answer, isDeclined, pendingOf, type AnswerPorts, type Permissions } from "../src/person/permission.js"
+import { permissionNotice, permissionSettledNotice as settledNotice, REJECTED, UNATTENDED } from "../src/person/text.js"
+import { answer, isDeclined, pendingOf, refuseUnattended, type AnswerPorts, type Permissions } from "../src/person/permission.js"
 import { childStore } from "../src/tree/store.js"
 
 const request = { id: "per_1", sessionID: "ses_child", action: "shell", resources: ["git push"], save: ["git push*"] }
@@ -70,23 +70,24 @@ async function setUpWith(top: ReturnType<typeof caller>, ...locations: Permissio
 }
 
 describe("permissionNotice", () => {
-  test("says what is asked, offers once and reject, and tells the parent to propose one, which OpenCode asks the person about", () => {
+  test("says what is asked, that the person answers it in their terminal, and the two cases in which the top calls courier_answer", () => {
     const notice = permissionNotice("Fix the bug", request)
 
-    expect(notice).toContain('This session, "Fix the bug", which you started with courier_spawn, is waiting for permission')
+    expect(notice).toContain('This session, "Fix the bug", which you started with courier_spawn, asks the person you are working with for permission')
     expect(notice).toContain("It asks for: shell\nOn:\n- git push\n")
-    expect(notice).toContain("You cannot decide this: the person you are working with does, in OpenCode's own permission prompt")
-    expect(notice).toContain("Do not ask them in your reply or with your question tool first")
-    expect(notice).toContain("- once: allow this request only; OpenCode first asks the person in your session")
+    expect(notice).toContain("The person answers it themselves, in their terminal, where the request opens by itself, and you are told when it is settled.")
+    expect(notice).toContain("There is nothing for you to do now: do not ask them about it, and do not answer for them.")
     expect(notice).not.toContain("- always")
-    expect(notice).toContain("- reject: refuse it")
-    expect(notice).toContain('Call courier_answer with sessionID "ses_child", requestID "per_1"')
-    expect(notice).toContain("Propose once unless the person has told you to refuse it")
+    expect(notice).not.toContain("Propose once")
+    expect(notice).toContain('Call courier_answer with sessionID "ses_child", requestID "per_1" in two cases only')
+    expect(notice).toContain("the request plainly goes against what the person asked of you (reply reject, message set to the reason)")
+    expect(notice).toContain("or the person tells you their answer in this conversation (reply once or reject; with once, OpenCode has them confirm it in your session")
+    expect(notice).toContain("With no terminal open on this tree of sessions for a minute, courier refuses the request with a reason")
   })
 
   test("names the session that started a child's child", () => {
     expect(permissionNotice("t", request, "ses_mid")).toContain(
-      'This session, "t", which ses_mid started with courier_spawn, a session started from yours, is waiting',
+      'This session, "t", which ses_mid started with courier_spawn, a session started from yours, asks the person',
     )
   })
 
@@ -107,9 +108,21 @@ describe("permissionNotice", () => {
 
 describe("settledNotice", () => {
   test("says the request needs nothing more, and after a refusal that the child may have stopped", () => {
-    expect(settledNotice("t", "per_1", "once")).toContain("has been answered (once) without courier_answer, so it no longer waits on you")
+    expect(settledNotice("t", "per_1", "once")).toContain("has been answered (once) without courier_answer, so it no longer waits.")
+    expect(settledNotice("t", "per_1", "once")).toContain("there is nothing for you to do")
     expect(settledNotice("t", "per_1", "once")).not.toContain("refusal")
+    expect(settledNotice("t", "per_1", "always")).toContain("has been answered (always)")
+    expect(settledNotice("t", "per_1", "reject")).toContain("Refused with a reason, the session's call fails and it carries on.")
     expect(settledNotice("t", "per_1", "reject")).toContain("message it with courier_send to have it carry on")
+  })
+
+  test("says when courier refused it because nobody answered and no terminal was seen, and that the session carries on", () => {
+    const notice = settledNotice("t", "per_1", "unattended")
+
+    expect(notice).toContain('The permission request per_1 of this session, "t", was refused by courier: nobody answered it, and no terminal had a session of this tree open for a minute.')
+    expect(notice).toContain("Its call fails with that reason, and the session carries on and reports back with courier_send.")
+    expect(notice).toContain("keep a terminal on this tree")
+    expect(notice).not.toContain("without courier_answer")
   })
 })
 
@@ -237,7 +250,7 @@ describe("answer", () => {
     const ports = await setUpWith(top, worktree.domain)
 
     await expect(answer(ports, new Set(), "ses_parent", { sessionID: "ses_child", requestID: "per_1", reply: "always" })).rejects.toThrow(
-      'reply must be once or reject, not "always": courier_answer grants no standing rule; the person grants one in OpenCode\'s own prompt, in the asking session or the asks inbox.',
+      'reply must be once or reject, not "always": courier_answer grants no standing rule; the person grants one where the request opens for them, in their terminal.',
     )
     expect(top.asked).toEqual([])
     expect(worktree.replies).toEqual([])
@@ -340,6 +353,40 @@ describe("answer", () => {
 
     expect(result.answered).toBe(false)
     expect(worktree.replies).toEqual([])
+  })
+})
+
+describe("refuseUnattended", () => {
+  test("rejects the request where it is pending, with the reason that nobody answered, and notes it before the reply goes out", async () => {
+    const own = location()
+    const worktree = location([request])
+    const noted: string[] = []
+    const reply = worktree.domain.reply
+    ;(worktree.domain as any).reply = async (input: any) => {
+      expect(noted).toEqual(["per_1"])
+      return reply(input)
+    }
+
+    expect(await refuseUnattended({ permissions: () => [own.domain, worktree.domain] }, (id) => void noted.push(id), request)).toBe(true)
+
+    expect(worktree.replies).toEqual([{ sessionID: "ses_child", requestID: "per_1", decision: "reject", message: UNATTENDED }])
+    expect(own.replies).toEqual([])
+    expect(UNATTENDED).toBe(
+      "Refused by courier: nobody answered it, and no terminal had a session of this tree open for a minute. Do without it, or report back why you cannot.",
+    )
+  })
+
+  test("leaves a request that no longer waits alone, and fails when the reply does", async () => {
+    const gone = location()
+    const noted: string[] = []
+    expect(await refuseUnattended({ permissions: () => [gone.domain] }, (id) => void noted.push(id), request)).toBe(false)
+    expect(noted).toEqual([])
+
+    const worktree = location([request])
+    ;(worktree.domain as any).reply = async () => {
+      throw new Error("database is locked")
+    }
+    await expect(refuseUnattended({ permissions: () => [worktree.domain] }, () => undefined, request)).rejects.toThrow("database is locked")
   })
 })
 

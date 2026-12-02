@@ -335,7 +335,7 @@ exports[`tools courier_cleanup 1`] = `
 
 exports[`tools courier_answer 1`] = `
 {
-  "description": "Pass on the answer to a permission request or a question that a session you started with courier_spawn (or one started from it) waits on, after a notice from it named the request. Only the top session of a tree gets those notices and can answer. For a permission request, reply is the answer you propose, once or reject: proposing is not deciding. With once, OpenCode asks the person you are working with in your session, as its own permission prompt for what that session asked, under your permission rules, and the call returns once they have answered; what they allow is passed on, and a refusal with a reason fails this call and is passed on with the reason. Do not ask them in your reply or with your question tool first. For a question, the question tool call the notice asks for passes the person's answer on by itself; use answers only when they answered some other way, or the notice or that call's result tells you to, and never answer for them. The session carries on once it has the answer.",
+  "description": "Refuse a permission request, or pass on what the person you are working with told you in your conversation as their answer to a permission request or a question, of a session you started with courier_spawn (or one started from it), after a notice from it named the request. The person answers these themselves in their terminal, where each opens by itself, so most need no call from you. Only the top session of a tree gets those notices and can answer. For a permission request, reply is reject, with the reason in message, when the request plainly goes against what the person asked of you, or the answer they told you, once or reject: you cannot allow it yourself. With once, OpenCode asks the person in your session, as its own permission prompt for what that session asked, under your permission rules, and the call returns once they have answered; what they allow is passed on, and a refusal with a reason fails this call and is passed on with the reason. For a question, answers is what the person told you, one entry per question; never answer for them, and do not ask them again with your question tool. The session carries on once it has the answer.",
   "input": {
     "additionalProperties": false,
     "properties": {
@@ -377,7 +377,7 @@ exports[`tools courier_answer 1`] = `
       "reply": {
         "anyOf": [
           {
-            "description": "For a permission request: the answer you propose, once or reject. With once, OpenCode first asks the person in your session, and it is passed on only once they have allowed it; always is not granted through this tool.",
+            "description": "For a permission request: reject, or once when the person told you to allow it. With once, OpenCode has the person confirm it in your session, and it is passed on only once they have allowed it; always is not granted through this tool.",
             "enum": [
               "once",
               "reject",
@@ -646,7 +646,7 @@ Whether to start sessions, how many and for what comes from the person, their sk
 ## 2. End your turn
 
 - Reply without calling more tools; reports and notices wake you. After one, while sessions are still out, end your turn again.
-- At the root, a permission request or question from below arrives with its own instructions: follow them, and never answer for the person.
+- At the root, a permission request or question from below is the person's to answer, in their terminal: its notice does not wake you and says what little is yours to do. Never answer for the person.
 - When a message changes what other sessions need (a wrong assumption in their tasks, a shared file or API that behaves otherwise, a decision of the person's), courier_send it at once, only to the sessions it affects, and, below the root, also to the session that started you when it reaches past your task, as your brief says; a session whose task no longer holds can be stopped with courier_stop or sent a corrected task. Text typed into a session under you arrives from courier in a route="prompt" envelope that every session above you also has, and stands as the person's until the person says otherwise: pass it only to the sessions you started that it changes, saying that it arrived over the prompt route, so it is not read as your own instruction. If you think it breaks the job, ask the person instead of overruling it.
 
 ## 3. Reports
@@ -995,34 +995,30 @@ exports[`permission requests origin and STAYS_QUIET 2`] = `"which ses_middle sta
 exports[`permission requests origin and STAYS_QUIET 3`] = `"and then it does not report back on its own: if it stays quiet, message it with courier_send to have it carry on."`;
 
 exports[`permission requests permissionNotice 1`] = `
-"This session, "Fix the bug", which you started with courier_spawn, is waiting for permission and does nothing until it is answered.
+"This session, "Fix the bug", which you started with courier_spawn, asks the person you are working with for permission and does nothing until it is answered.
 It asks for: shell
 On:
 - git push
 
-You cannot decide this: the person you are working with does, in OpenCode's own permission prompt, which opens in your session when you propose once. Do not ask them in your reply or with your question tool first; propose one of these:
-- once: allow this request only; OpenCode first asks the person in your session, under your permission rules, and it is passed on only once they have allowed it
-- reject: refuse it, with a reason if the person gave one; the session's call fails and it carries on
-Call courier_answer with sessionID "ses_child", requestID "per_1", reply set to the choice and, with reject, message set to the reason.
-Propose once unless the person has told you to refuse it, or the request plainly goes against what they asked of you; with once, the call returns when they have answered the prompt (or your rules allow the action without one). A refusal there with a reason fails the call with it, which the session is given; one without a reason ends your turn, and the session waits on."
+The person answers it themselves, in their terminal, where the request opens by itself, and you are told when it is settled. There is nothing for you to do now: do not ask them about it, and do not answer for them.
+Call courier_answer with sessionID "ses_child", requestID "per_1" in two cases only: the request plainly goes against what the person asked of you (reply reject, message set to the reason), or the person tells you their answer in this conversation (reply once or reject; with once, OpenCode has them confirm it in your session, under your permission rules).
+With no terminal open on this tree of sessions for a minute, courier refuses the request with a reason, and the session carries on without it."
 `;
 
 exports[`permission requests permissionNotice 2`] = `
-"This session, "Fix the bug", which ses_middle started with courier_spawn, a session started from yours, is waiting for permission and does nothing until it is answered.
+"This session, "Fix the bug", which ses_middle started with courier_spawn, a session started from yours, asks the person you are working with for permission and does nothing until it is answered.
 It asks for: shell
 On:
 - git push
 Note: Push the fix
 
-You cannot decide this: the person you are working with does, in OpenCode's own permission prompt, which opens in your session when you propose once. Do not ask them in your reply or with your question tool first; propose one of these:
-- once: allow this request only; OpenCode first asks the person in your session, under your permission rules, and it is passed on only once they have allowed it
-- reject: refuse it, with a reason if the person gave one; the session's call fails and it carries on
-Call courier_answer with sessionID "ses_child", requestID "per_1", reply set to the choice and, with reject, message set to the reason.
-Propose once unless the person has told you to refuse it, or the request plainly goes against what they asked of you; with once, the call returns when they have answered the prompt (or your rules allow the action without one). A refusal there with a reason fails the call with it, which the session is given; one without a reason ends your turn, and the session waits on."
+The person answers it themselves, in their terminal, where the request opens by itself, and you are told when it is settled. There is nothing for you to do now: do not ask them about it, and do not answer for them.
+Call courier_answer with sessionID "ses_child", requestID "per_1" in two cases only: the request plainly goes against what the person asked of you (reply reject, message set to the reason), or the person tells you their answer in this conversation (reply once or reject; with once, OpenCode has them confirm it in your session, under your permission rules).
+With no terminal open on this tree of sessions for a minute, courier refuses the request with a reason, and the session carries on without it."
 `;
 
 exports[`permission requests permissionNotice 3`] = `
-"This session, "Fix the bug", which you started with courier_spawn, is waiting for permission and does nothing until it is answered.
+"This session, "Fix the bug", which you started with courier_spawn, asks the person you are working with for permission and does nothing until it is answered.
 It asks for: edit
 On:
 - file-0
@@ -1047,33 +1043,33 @@ On:
 - file-19
 - and 3 more
 
-You cannot decide this: the person you are working with does, in OpenCode's own permission prompt, which opens in your session when you propose once. Do not ask them in your reply or with your question tool first; propose one of these:
-- once: allow this request only; OpenCode first asks the person in your session, under your permission rules, and it is passed on only once they have allowed it
-- reject: refuse it, with a reason if the person gave one; the session's call fails and it carries on
-Call courier_answer with sessionID "ses_child", requestID "per_1", reply set to the choice and, with reject, message set to the reason.
-Propose once unless the person has told you to refuse it, or the request plainly goes against what they asked of you; with once, the call returns when they have answered the prompt (or your rules allow the action without one). A refusal there with a reason fails the call with it, which the session is given; one without a reason ends your turn, and the session waits on."
+The person answers it themselves, in their terminal, where the request opens by itself, and you are told when it is settled. There is nothing for you to do now: do not ask them about it, and do not answer for them.
+Call courier_answer with sessionID "ses_child", requestID "per_1" in two cases only: the request plainly goes against what the person asked of you (reply reject, message set to the reason), or the person tells you their answer in this conversation (reply once or reject; with once, OpenCode has them confirm it in your session, under your permission rules).
+With no terminal open on this tree of sessions for a minute, courier refuses the request with a reason, and the session carries on without it."
 `;
 
 exports[`permission requests permissionNotice 4`] = `
-"This session, "Fix the bug", which you started with courier_spawn, is waiting for permission and does nothing until it is answered.
+"This session, "Fix the bug", which you started with courier_spawn, asks the person you are working with for permission and does nothing until it is answered.
 It asks for: shell
 
-You cannot decide this: the person you are working with does, in OpenCode's own permission prompt, which opens in your session when you propose once. Do not ask them in your reply or with your question tool first; propose one of these:
-- once: allow this request only; OpenCode first asks the person in your session, under your permission rules, and it is passed on only once they have allowed it
-- reject: refuse it, with a reason if the person gave one; the session's call fails and it carries on
-Call courier_answer with sessionID "ses_child", requestID "per_1", reply set to the choice and, with reject, message set to the reason.
-Propose once unless the person has told you to refuse it, or the request plainly goes against what they asked of you; with once, the call returns when they have answered the prompt (or your rules allow the action without one). A refusal there with a reason fails the call with it, which the session is given; one without a reason ends your turn, and the session waits on."
+The person answers it themselves, in their terminal, where the request opens by itself, and you are told when it is settled. There is nothing for you to do now: do not ask them about it, and do not answer for them.
+Call courier_answer with sessionID "ses_child", requestID "per_1" in two cases only: the request plainly goes against what the person asked of you (reply reject, message set to the reason), or the person tells you their answer in this conversation (reply once or reject; with once, OpenCode has them confirm it in your session, under your permission rules).
+With no terminal open on this tree of sessions for a minute, courier refuses the request with a reason, and the session carries on without it."
 `;
 
 exports[`permission requests permissionSettledNotice 1`] = `
-"The permission request per_1 of this session, "Fix the bug", has been answered (once) without courier_answer, so it no longer waits on you.
-If you asked someone about it, tell them it is settled; there is nothing to pass on."
+"The permission request per_1 of this session, "Fix the bug", has been answered (once) without courier_answer, so it no longer waits.
+The session carries on and reports back with courier_send; there is nothing for you to do."
 `;
 
 exports[`permission requests permissionSettledNotice 2`] = `
-"The permission request per_1 of this session, "Fix the bug", has been answered (reject) without courier_answer, so it no longer waits on you.
-If you asked someone about it, tell them it is settled; there is nothing to pass on.
-A refusal without a reason ends the session's turn, and then it does not report back on its own: if it stays quiet, message it with courier_send to have it carry on."
+"The permission request per_1 of this session, "Fix the bug", has been answered (reject) without courier_answer, so it no longer waits.
+Refused with a reason, the session's call fails and it carries on. A refusal without a reason ends the session's turn, and then it does not report back on its own: if it stays quiet, message it with courier_send to have it carry on."
+`;
+
+exports[`permission requests permissionSettledNotice 3`] = `
+"The permission request per_1 of this session, "Fix the bug", was refused by courier: nobody answered it, and no terminal had a session of this tree open for a minute.
+Its call fails with that reason, and the session carries on and reports back with courier_send. When you next reply to the person, tell them; they can allow the action up front in OpenCode's permissions, or keep a terminal on this tree."
 `;
 
 exports[`forms formNotice 1`] = `
@@ -1155,93 +1151,72 @@ exports[`questions answeredText 1`] = `"User has answered your questions: "Which
 exports[`questions answeredText 2`] = `"User has answered your questions: "Which greeting?"="Hi", "Which languages?"="Unanswered". You can now continue with the user's answers in mind."`;
 
 exports[`questions questionNotice 1`] = `
-"This session, "Fix the bug", which you started with courier_spawn, asks the question below and waits for the answer.
+"This session, "Fix the bug", which you started with courier_spawn, asks the person you are working with the question below and waits for the answer.
 1. Greeting: Which greeting? (one of, or an answer of their own:)
    - Hi: Short
    - Hello
 2. Languages: Which languages? (any of, or an answer of their own:)
    - English
 
-Do not answer it yourself. Ask the person you are working with, using your question tool with exactly these questions:
-{"questions":[{"question":"Which greeting?","header":"Greeting","options":[{"label":"Hi","description":"Short"},{"label":"Hello","description":""}]},{"question":"Which languages?","header":"Languages","options":[{"label":"English","description":""}],"multiple":true}]}
-What they choose there is passed on to the session. If you cannot use your question tool, or they answer some other way, call courier_answer with sessionID "ses_child", requestID "question_1" and answers: one entry per question, in order, each the label they chose or the text they gave (a list of labels where a question allows several)."
+The person answers it themselves, in their terminal, where the question opens by itself, and you are told when it is settled. There is nothing for you to do now: do not answer it yourself, and do not ask them again with your question tool.
+Only if the person tells you their answer in this conversation, pass it on: call courier_answer with sessionID "ses_child", requestID "question_1" and answers, one entry per question, in order, each the label they chose or the text they gave (a list of labels where a question allows several).
+With no terminal open on this tree of sessions for a minute, courier closes the question without an answer, and the session carries on."
 `;
 
 exports[`questions questionNotice 2`] = `
-"This session, "Fix the bug", which ses_middle started with courier_spawn, a session started from yours, was asking the question below when its turn was stopped (interrupted, or ended by OpenCode after an hour without activity). The question is no longer shown anywhere, and the session does nothing until it gets the answer.
+"This session, "Fix the bug", which ses_middle started with courier_spawn, a session started from yours, was asking the person you are working with the question below when its turn was stopped (interrupted, or ended by OpenCode after an hour without activity). The session does nothing until it gets the answer, which reaches it as a message and wakes it.
 1. Greeting: Which greeting? (one of, or an answer of their own:)
    - Hi: Short
    - Hello
 2. Languages: Which languages? (any of, or an answer of their own:)
    - English
 
-Do not answer it yourself. Ask the person you are working with, using your question tool with exactly these questions:
-{"questions":[{"question":"Which greeting?","header":"Greeting","options":[{"label":"Hi","description":"Short"},{"label":"Hello","description":""}]},{"question":"Which languages?","header":"Languages","options":[{"label":"English","description":""}],"multiple":true}]}
-What they choose there is passed on to the session as a message, which wakes it. If you cannot use your question tool, or they answer some other way, call courier_answer with sessionID "ses_child", requestID "question_1" and answers: one entry per question, in order, each the label they chose or the text they gave (a list of labels where a question allows several)."
+The person answers it themselves, in their terminal, where the question opens by itself, and you are told when it is settled. There is nothing for you to do now: do not answer it yourself, and do not ask them again with your question tool.
+Only if the person tells you their answer in this conversation, pass it on: call courier_answer with sessionID "ses_child", requestID "question_1" and answers, one entry per question, in order, each the label they chose or the text they gave (a list of labels where a question allows several)."
 `;
 
 exports[`questions questionNotice 3`] = `
-"This session, "Fix the bug", which you started with courier_spawn, was asking the question below when OpenCode restarted, or closed the session's project. The question is no longer shown anywhere, and the session does nothing until it gets the answer.
+"This session, "Fix the bug", which you started with courier_spawn, was asking the person you are working with the question below when OpenCode restarted, or closed the session's project. The session does nothing until it gets the answer, which reaches it as a message and wakes it.
 1. Greeting: Which greeting? (one of, or an answer of their own:)
    - Hi: Short
    - Hello
 2. Languages: Which languages? (any of, or an answer of their own:)
    - English
 
-Do not answer it yourself. Ask the person you are working with, using your question tool with exactly these questions:
-{"questions":[{"question":"Which greeting?","header":"Greeting","options":[{"label":"Hi","description":"Short"},{"label":"Hello","description":""}]},{"question":"Which languages?","header":"Languages","options":[{"label":"English","description":""}],"multiple":true}]}
-What they choose there is passed on to the session as a message, which wakes it. If you cannot use your question tool, or they answer some other way, call courier_answer with sessionID "ses_child", requestID "question_1" and answers: one entry per question, in order, each the label they chose or the text they gave (a list of labels where a question allows several)."
+The person answers it themselves, in their terminal, where the question opens by itself, and you are told when it is settled. There is nothing for you to do now: do not answer it yourself, and do not ask them again with your question tool.
+Only if the person tells you their answer in this conversation, pass it on: call courier_answer with sessionID "ses_child", requestID "question_1" and answers, one entry per question, in order, each the label they chose or the text they gave (a list of labels where a question allows several)."
 `;
 
 exports[`questions questionSettledNotice 1`] = `
-"The question question_1 of this session, "Fix the bug", was answered in its own session (User has answered your questions: "Which greeting?"="Hi", "Which languages?"="English, German". You can now continue with the user's answers in mind.), so it no longer waits on you.
-If you asked someone about it, tell them it is settled; there is nothing to pass on."
+"The question question_1 of this session, "Fix the bug", was answered in its own session (User has answered your questions: "Which greeting?"="Hi", "Which languages?"="English, German". You can now continue with the user's answers in mind.), so it no longer waits.
+The session carries on with the answer and reports back with courier_send; there is nothing for you to do."
 `;
 
 exports[`questions questionSettledNotice 2`] = `
-"The question question_1 of this session, "Fix the bug", was dismissed in its own session, without an answer, so it no longer waits on you.
-If you asked someone about it, tell them it is settled; there is nothing to pass on.
+"The question question_1 of this session, "Fix the bug", was dismissed in its own session, without an answer, so it no longer waits.
 That ends the session's turn, and then it does not report back on its own: if it stays quiet, message it with courier_send to have it carry on."
 `;
 
 exports[`questions questionSettledNotice 3`] = `
-"The question question_1 of this session, "Fix the bug", was ended without an answer: its question call failed (Error: boom), so it no longer waits on you.
-If you asked someone about it, tell them it is settled; there is nothing to pass on.
+"The question question_1 of this session, "Fix the bug", was ended without an answer: its question call failed (Error: boom), so it no longer waits.
 That ends the session's turn, and then it does not report back on its own: if it stays quiet, message it with courier_send to have it carry on."
 `;
 
 exports[`questions questionSettledNotice 4`] = `
-"The question question_1 of this session, "Fix the bug", was answered by the person (User has answered your questions: "Which greeting?"="Hi", "Which languages?"="English, German". You can now continue with the user's answers in mind.), so it no longer waits on you.
-If you asked someone about it, tell them it is settled; there is nothing to pass on."
+"The question question_1 of this session, "Fix the bug", was answered by the person (User has answered your questions: "Which greeting?"="Hi", "Which languages?"="English, German". You can now continue with the user's answers in mind.), so it no longer waits.
+The session carries on with the answer and reports back with courier_send; there is nothing for you to do."
 `;
 
-exports[`questions DISMISSED 1`] = `"The person dismissed this question without answering it. Carry on without the answers, or report back with courier_send to the session that started you why you cannot."`;
+exports[`questions questionSettledNotice 5`] = `
+"The question question_1 of this session, "Fix the bug", was closed by courier without an answer: nobody answered it, and no terminal had a session of this tree open for a minute, so it no longer waits.
+The session carries on without the answers and reports back with courier_send. When you next reply to the person, tell them; they can keep a terminal on this tree."
+`;
+
+exports[`questions UNATTENDED 1`] = `"Refused by courier: nobody answered it, and no terminal had a session of this tree open for a minute. Do without it, or report back why you cannot."`;
+
+exports[`questions UNATTENDED_QUESTION 1`] = `"Courier closed this question without an answer: nobody answered it, and no terminal had a session of this tree open for a minute. Carry on without the answers, or report back with courier_send to the session that started you why you cannot."`;
 
 exports[`questions cutOffAnswer 1`] = `"Your question question_1 was cut off before it was answered; here is the answer. User has answered your questions: "Which greeting?"="Hi", "Which languages?"="English, German". You can now continue with the user's answers in mind."`;
-
-exports[`questions cutOffAnswer 2`] = `"Your question question_1 was cut off before it was answered, and then dismissed without an answer. Carry on without the answers, or report back with courier_send why you cannot."`;
-
-exports[`questions unlinkedNote 1`] = `"If you asked this for session ses_child (requestID "question_1"), session ses_other (requestID "question_2"), these answers were not passed on by themselves: pass them on with courier_answer."`;
-
-exports[`questions withdrawnText 1`] = `"Session ses_child no longer waits on this question: it was already answered with courier_answer (User has answered your questions: "Which greeting?"="Hi", "Which languages?"="English, German". You can now continue with the user's answers in mind.). There is nothing to pass on; tell the person it is settled."`;
-
-exports[`questions withdrawnText 2`] = `"Session ses_child no longer waits on this question: it was already dismissed in your session, so it carries on without the answers. There is nothing to pass on; tell the person it is settled."`;
-
-exports[`questions withdrawnText 3`] = `"Session ses_child no longer waits on this question: it was answered in its own session (User has answered your questions: "Which greeting?"="Hi", "Which languages?"="English, German". You can now continue with the user's answers in mind.). There is nothing to pass on; tell the person it is settled."`;
-
-exports[`questions withdrawnText 4`] = `"Session ses_child no longer waits on this question: it was dismissed in its own session, which ends its turn; message it with courier_send if it should carry on. There is nothing to pass on; tell the person it is settled."`;
-
-exports[`questions withdrawnText 5`] = `"Session ses_child no longer waits on this question: it was ended: its question call failed (Error: boom). There is nothing to pass on; tell the person it is settled."`;
-
-exports[`questions withdrawnText 6`] = `"Session ses_child no longer waits on this question: it was answered by the person (User has answered your questions: "Which greeting?"="Hi", "Which languages?"="English, German". You can now continue with the user's answers in mind.). There is nothing to pass on; tell the person it is settled."`;
-
-exports[`questions passedNote 1`] = `"These answers were passed on to session ses_child, which carries on with them; do not call courier_answer for question_1. If nothing else is left to do now, end your turn by replying without calling more tools."`;
-
-exports[`questions passedNote 2`] = `"These answers were passed on to session ses_child as a message, since its question had been cut off; it carries on with them. Do not call courier_answer for question_1. If nothing else is left to do now, end your turn by replying without calling more tools."`;
-
-exports[`questions passedNote 3`] = `"Session ses_child no longer waits on this question: it had already been answered or settled, so these answers were not passed on; tell the person so."`;
-
-exports[`questions passedNote 4`] = `"Passing these answers on to session ses_child failed (storage is down); call courier_answer with requestID "question_1" to pass them on."`;
 
 exports[`clipping clipText 1`] = `"abc… [3 more characters]"`;
 

@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin"
 import { lineage, subtree } from "../tree/index.js"
 import { ownRequests, pendingOf, type Permissions } from "./permission.js"
+import { terminalSeen } from "./presence.js"
 import { answerForPerson, pendingQuestions, type QuestionPorts } from "./question/index.js"
 import { personRpc, type Answered, type Asks } from "./rpc.js"
 
@@ -12,6 +13,7 @@ export interface PersonRpcPorts {
 export async function asks(ports: PersonRpcPorts, sessionID: string): Promise<Asks> {
   const { storage } = ports.questions
   const top = (await lineage(storage, sessionID)).at(-1)?.parentID ?? sessionID
+  terminalSeen(ports.questions.presence, top, ports.questions.now())
   const { nodes } = await subtree(storage, top, { now: ports.questions.now() })
   const own = nodes.length ? await ownRequests(ports.permissions(), top).catch(() => []) : []
   const waiting = await Promise.all(

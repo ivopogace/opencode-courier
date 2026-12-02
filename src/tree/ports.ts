@@ -239,7 +239,7 @@ export interface WatchPorts {
   readonly storage: RosterStorage
   readonly session: Pick<Context["session"], "synthetic" | "context" | "get"> & Instructions
   readonly event: Pick<Context["event"], "subscribe">
-  readonly permissions: () => Iterable<Pick<Context["permission"], "list">>
+  readonly permissions: () => Iterable<Pick<Context["permission"], "list" | "reply">>
   readonly now: () => number
   readonly log: (message: string) => void
 }

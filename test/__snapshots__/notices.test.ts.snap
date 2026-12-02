@@ -835,6 +835,32 @@ exports[`tool results blockedStoppedNotice 1`] = `
 It was not running: it had sent you status blocked and was waiting on your answer. Do not send it that answer, since the work it asked about was stopped above you. Drop it with courier_cleanup if you no longer need it, or message it with courier_send if you still need it to carry on."
 `;
 
+exports[`tool results personStoppedNotice 1`] = `
+"The person stopped "Review a.ts" from the /courier tree panel, together with the 2 sessions under it. 3 running turns were interrupted. 1 message scheduled for them was cancelled.
+You started it, and it will not report back.
+Messages scheduled for you with courier_later are left as they are: later_1, later_2. Cancel with courier_cancel any that only waited on what was stopped."
+`;
+
+exports[`tool results personStoppedNotice 2`] = `
+"The person stopped "Review a.ts" from the /courier tree panel. 1 running turn was interrupted. 1 session could not be stopped and may still run. 2 messages scheduled for them were cancelled.
+ses_mid, which started it, was told."
+`;
+
+exports[`tool results personStoppedNotice 3`] = `
+"The person stopped "Review a.ts" from the /courier tree panel. Nothing was running.
+You started it, and it still owed you a report, so it still counts toward maxChildren and maxTotal until you drop it with courier_cleanup."
+`;
+
+exports[`tool results personStoppedNotice 4`] = `
+"The person stopped "Review a.ts" from the /courier tree panel. Nothing was running.
+You started it, and it had sent you status blocked and was waiting on your answer. Do not send it that answer."
+`;
+
+exports[`tool results personStoppedNotice 5`] = `
+"The person stopped "Review a.ts" from the /courier tree panel. Nothing was running.
+You started it, and it owed you no report."
+`;
+
 exports[`tool results cleanupText 1`] = `"Removed the worktree /wt of ses_child."`;
 
 exports[`tool results cleanupText 2`] = `"The worktree /wt of ses_child was already gone; dropped it from your children."`;

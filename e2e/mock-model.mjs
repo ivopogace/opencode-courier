@@ -241,6 +241,7 @@ function decide(body) {
     return { tool: "courier_answer", args: { sessionID, requestID, answers: [told[1].split(",").map((label) => label.trim())] } }
   }
   const commanded = /COURIER-[A-Z]/.test(typed)
+  if (/<courier from="ses_\w+" ended="stopped" by="person">/.test(recent)) return { text: "ROOT SAW PERSON STOP" }
   const form = recent.match(/<courier from="ses_\w+" asks="form" form="([^"]+)"/)
   if (form && !commanded) return { text: `PARENT TOLD FORM ${form[1]}` }
   if (!commanded && /<courier from="ses_\w+" (answered|settled)=/.test(recent) && !/<courier from="ses_\w+" status="/.test(recent)) return { text: "PARENT SETTLED" }

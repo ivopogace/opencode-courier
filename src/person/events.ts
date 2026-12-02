@@ -1,9 +1,8 @@
 import { envelope } from "../kernel/protocol.js"
 import { claim } from "../platform/bounded.js"
 import type { EventModule, EventType, HostEvent } from "../platform/events.js"
-import { allEntries, lineage } from "../tree/index.js"
+import { allEntries, lineage, nameOfSession } from "../tree/index.js"
 import { reportForm, reportFormSettled, type FormCreated, type FormSettled } from "./form.js"
-import { nameOfAsker } from "./name.js"
 import { listEverywhere, refuseUnattended, type PermissionAsked, type PermissionReplied } from "./permission.js"
 import { topOf, type PersonPorts, type PersonState } from "./ports.js"
 import { refusedUnattended, stopWatching, watchUnattended } from "./presence.js"
@@ -31,7 +30,7 @@ export async function reportAsked(ports: PersonPorts, state: PersonState, event:
   await ports.session.synthetic({
     sessionID: topOf(chain),
     text: envelope(request.sessionID, permissionNotice(chain[0]!.title, request, startedBy), { asks: "permission", request: request.id }),
-    description: `${nameOfAsker(chain[0]!.title, request.sessionID)} asks for permission`,
+    description: `${nameOfSession(chain[0]!.title, request.sessionID)} asks for permission`,
     metadata: { source: "courier", from: request.sessionID, asks: "permission", requestID: request.id, resume: false },
     delivery: "steer",
     resume: false,
@@ -57,7 +56,7 @@ export async function reportReplied(ports: PersonPorts, state: PersonState, even
       request: requestID,
       ...(unattended ? { unattended: "true" } : {}),
     }),
-    description: `${nameOfAsker(chain[0]!.title, sessionID)} no longer asks for permission`,
+    description: `${nameOfSession(chain[0]!.title, sessionID)} no longer asks for permission`,
     metadata: { source: "courier", from: sessionID, answered: reply, requestID, ...(unattended ? { unattended: true } : {}), resume: false },
     delivery: "steer",
     resume: false,

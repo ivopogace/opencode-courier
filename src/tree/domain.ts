@@ -155,3 +155,11 @@ export function retryDelay(error: { readonly retryAfterMs?: unknown }) {
   const wait = error.retryAfterMs
   return typeof wait === "number" && Number.isFinite(wait) && wait > 0 && wait <= RETRY_MAX_MS ? wait : undefined
 }
+
+const NAME_MAX = 60
+
+export function nameOfSession(title: string | undefined, sessionID: string) {
+  const name = (title ?? "").replace(/\s+/g, " ").trim()
+  if (!name) return sessionID
+  return name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1).trimEnd()}…` : name
+}

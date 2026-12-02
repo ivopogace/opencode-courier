@@ -131,7 +131,7 @@ behaviour: [the reference](docs/reference.md#the-tools).
 ## In the terminal
 
 - **Footer:** `courier 1 waiting on you · 2 running · 1 idle`.
-- **`/courier tree`:** a panel with the tree, its root as the first row. `enter` opens a session, `s` stops it, `q` closes.
+- **`/courier tree`:** a panel with the tree, its root as the first row. `enter` opens a session, `s` stops it and tells the top session, `q` closes.
 - **Asks:** a child's permission request or question opens its dialog by itself. **`ctrl+x k`** or
   **`/asks`** lists every ask waiting on you in the tree.
 

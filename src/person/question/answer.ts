@@ -2,11 +2,10 @@ import { Deferred, Effect, Semaphore } from "effect"
 import type { Answers, Asked, Elsewhere, Outcome, Prompt, Question, QuestionPorts } from "./types.js"
 import { envelope } from "../../kernel/protocol.js"
 import { cutOffAnswer, questionNotice, questionSettledNotice, type CutOff } from "../text.js"
-import { allEntries, answeringTop, lineageIn, RETENTION_MS, type RosterStorage } from "../../tree/index.js"
+import { allEntries, answeringTop, lineageIn, nameOfSession, RETENTION_MS, type RosterStorage } from "../../tree/index.js"
 import { scanAll } from "../../platform/storage.js"
 import { within, run } from "./runtime.js"
 import { normalize, type QuestionAnswerInput } from "./pure.js"
-import { nameOfAsker } from "../name.js"
 import { claim, isPassing, keyOf, MAX_STORED, PREFIX, shared, storedOf, type Stored } from "./shared.js"
 
 export type QuestionAnswered =
@@ -29,7 +28,7 @@ export async function tell(ports: QuestionPorts, asked: Asked, text: string, att
   await ports.session.synthetic({
     sessionID: asked.top,
     text: envelope(asked.sessionID, text, attributes),
-    description: `${nameOfAsker(asked.title, asked.sessionID)} ${settled ? "no longer asks" : "asks"} a question`,
+    description: `${nameOfSession(asked.title, asked.sessionID)} ${settled ? "no longer asks" : "asks"} a question`,
     metadata: wakes ? metadata : { ...metadata, resume: false },
     delivery: "steer",
     ...(wakes ? {} : { resume: false }),

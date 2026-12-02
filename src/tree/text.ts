@@ -328,6 +328,40 @@ export const blockedStoppedNotice = (title: string, by: string) =>
       "Drop it with courier_cleanup if you no longer need it, or message it with courier_send if you still need it to carry on.",
   ].join("\n")
 
+export interface PersonStop {
+  readonly title: string
+  readonly under: number
+  readonly interrupted: number
+  readonly failed: number
+  readonly cancelled: number
+  readonly yours?: "interrupted" | "owes" | "blocked" | "idle"
+  readonly told?: string
+  readonly scheduled: ReadonlyArray<string>
+}
+
+const OWN_CHILD: Record<NonNullable<PersonStop["yours"]>, string> = {
+  interrupted: "You started it, and it will not report back.",
+  owes: "You started it, and it still owed you a report, so it still counts toward maxChildren and maxTotal until you drop it with courier_cleanup.",
+  blocked: "You started it, and it had sent you status blocked and was waiting on your answer. Do not send it that answer.",
+  idle: "You started it, and it owed you no report.",
+}
+
+export function personStoppedNotice(stop: PersonStop) {
+  const was = (n: number) => (n === 1 ? "was" : "were")
+  const under = stop.under ? `, together with the ${count(stop.under, "session")} under it` : ""
+  return [
+    `The person stopped "${stop.title}" from the /courier tree panel${under}. ` +
+      (stop.interrupted ? `${count(stop.interrupted, "running turn")} ${was(stop.interrupted)} interrupted.` : "Nothing was running.") +
+      (stop.failed ? ` ${count(stop.failed, "session")} could not be stopped and may still run.` : "") +
+      (stop.cancelled ? ` ${count(stop.cancelled, "message")} scheduled for them ${was(stop.cancelled)} cancelled.` : ""),
+    ...(stop.yours ? [OWN_CHILD[stop.yours]] : []),
+    ...(stop.told ? [`${stop.told}, which started it, was told.`] : []),
+    ...(stop.scheduled.length
+      ? [`Messages scheduled for you with courier_later are left as they are: ${stop.scheduled.join(", ")}. Cancel with courier_cancel any that only waited on what was stopped.`]
+      : []),
+  ].join("\n")
+}
+
 export function keepReason(state: { readonly changes: readonly string[]; readonly commits: readonly string[] }) {
   const reasons = [
     state.changes.length ? `${count(state.changes.length, "uncommitted change")} (${preview(state.changes)})` : "",

@@ -499,7 +499,8 @@ session with no tree unless you opened it there.
 
 **Stopping.** `s` asks you to confirm, then stops the selected session as `courier_stop` would from
 the tree's root: any session in the tree but the root itself, whichever session is open. Its parent
-is told unless that parent is the root.
+is told as `courier_stop` tells it, and the root by a note that waits for its next turn and wakes
+nothing.
 
 **Forgetting.** `x` on a `gone` row (deleted in OpenCode, kept for its worktree or its children)
 forgets it as `courier_cleanup` would from its parent, never with `force`, after a confirm. Like

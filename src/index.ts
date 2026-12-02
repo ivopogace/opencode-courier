@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto"
 import { watchFromHub } from "./platform/events.js"
 import { hub, openInProcess, permissions as domains, sharedState, type Member, type TickJob } from "./platform/hub.js"
 import { builtVersions, versionNotice } from "./platform/version.js"
-import { addSchedulingTools, cancelScheduled, dueJob, isScheduled, type LaterPorts } from "./scheduling/index.js"
+import { addSchedulingTools, cancelScheduled, dueJob, isScheduled, scheduledFor, type LaterPorts } from "./scheduling/index.js"
 import {
   addPersonTools,
   ANSWER_TOOL,
@@ -144,7 +144,12 @@ export const courier = () => Plugin.define({
       log,
     }
 
-    const stopPorts = { courier: ports, cancelScheduled: (sessionID: string) => cancelScheduled(later, sessionID), cleanup: cleanupPorts }
+    const stopPorts = {
+      courier: ports,
+      cancelScheduled: (sessionID: string) => cancelScheduled(later, sessionID),
+      scheduledFor: async (sessionID: string) => (await scheduledFor(later.storage, sessionID)).sort((a, b) => a.fireAt - b.fireAt).map((entry) => entry.id),
+      cleanup: cleanupPorts,
+    }
     await ctx.tool.transform((tools) => {
       addTreeTools(tools, { courier: ports, cleanup: cleanupPorts, stop: stopPorts })
       addPersonTools(tools, { answer: answerPorts, questions: questionPorts, waiting: watched.waiting })

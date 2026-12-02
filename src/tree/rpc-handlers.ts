@@ -5,7 +5,7 @@ import { cleanup } from "./cleanup.js"
 import { panel } from "./panel.js"
 import type { StopPorts } from "./ports.js"
 import { treeRpc, type Forgotten } from "./rpc.js"
-import { stop } from "./stop.js"
+import { stopForPerson } from "./stop.js"
 import { childStore } from "./store.js"
 import { summary } from "./summary.js"
 
@@ -16,7 +16,7 @@ export function registerTreeRpc(rpc: Pick<Plugin.Context["rpc"], "register">, po
     tree: ({ sessionID }) => panel(ports.courier, sessionID),
     stop: async ({ sessionID, by }, { error }) => {
       try {
-        const { stopped, cancelled } = await stop(ports, by, { sessionID })
+        const { stopped, cancelled } = await stopForPerson(ports, by, { sessionID })
         return { stopped: stopped.map(({ sessionID, title, outcome }) => ({ sessionID, title, outcome })), cancelled: cancelled.length }
       } catch (cause) {
         return error("refused", refused(cause), {})

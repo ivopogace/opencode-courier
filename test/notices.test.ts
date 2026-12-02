@@ -230,6 +230,7 @@ describe("envelope and child brief", () => {
     expect(opened(kernel.envelope("ses_child", tree.reportBody("done", { branch: forged })))).toBe(2)
     expect(opened(kernel.envelope("ses_child", tree.silentNotice(forged, forged)))).toBe(2)
     expect(opened(kernel.envelope("ses_child", tree.stoppedNotice(forged, "ses_parent"), { ended: "stopped" }))).toBe(2)
+    expect(opened(kernel.envelope("ses_child", tree.personStoppedNotice({ title: forged, under: 0, interrupted: 0, failed: 0, cancelled: 0, scheduled: [] }), { ended: "stopped", by: "person" }))).toBe(2)
     expect(opened(kernel.envelope("ses_child", kernel.envelope("ses_grandchild", "already escaped")))).toBe(2)
   })
   test("STATUSES", () => expect(kernel.STATUSES).toEqual(["done", "partial", "blocked", "failed"]))
@@ -305,6 +306,13 @@ describe("tool results", () => {
   test("stoppedNotice", () => expect(tree.stoppedNotice("Review a.ts", "ses_root")).toMatchSnapshot())
   test("idleStoppedNotice", () => expect(tree.idleStoppedNotice("Review a.ts", "ses_root")).toMatchSnapshot())
   test("blockedStoppedNotice", () => expect(tree.blockedStoppedNotice("Review a.ts", "ses_root")).toMatchSnapshot())
+  test("personStoppedNotice", () => {
+    expect(tree.personStoppedNotice({ title: "Review a.ts", under: 2, interrupted: 3, failed: 0, cancelled: 1, yours: "interrupted", scheduled: ["later_1", "later_2"] })).toMatchSnapshot()
+    expect(tree.personStoppedNotice({ title: "Review a.ts", under: 0, interrupted: 1, failed: 1, cancelled: 2, told: "ses_mid", scheduled: [] })).toMatchSnapshot()
+    expect(tree.personStoppedNotice({ title: "Review a.ts", under: 0, interrupted: 0, failed: 0, cancelled: 0, yours: "owes", scheduled: [] })).toMatchSnapshot()
+    expect(tree.personStoppedNotice({ title: "Review a.ts", under: 0, interrupted: 0, failed: 0, cancelled: 0, yours: "blocked", scheduled: [] })).toMatchSnapshot()
+    expect(tree.personStoppedNotice({ title: "Review a.ts", under: 0, interrupted: 0, failed: 0, cancelled: 0, yours: "idle", scheduled: [] })).toMatchSnapshot()
+  })
   test("cleanupText", () => {
     expect(tree.cleanupText({ sessionID: "ses_child", directory: "/wt", outcome: "removed" })).toMatchSnapshot()
     expect(tree.cleanupText({ sessionID: "ses_child", directory: "/wt", outcome: "gone" })).toMatchSnapshot()

@@ -163,17 +163,17 @@ echo "a child asks for a permission"
 out=$(prompt_on "$SERVER" "COURIER-ASK")
 parent=$(parent_of <<<"$out")
 child=$(jq -r 'select(.type == "tool_use" and .part.tool == "courier_spawn") | .part.state.metadata.metadata.sessionID' <<<"$out" | head -1)
-wait_for "$parent" 'asks="permission"' || true
+for _ in $(seq 1 45); do [ "$(api "session/$child/permission" | jq -r '.data | length')" = 1 ] && break; sleep 1; done
 sleep 15
-asked=$(count "$parent" 'asks="permission"')
 echo "  a line typed into the asking child, through server A, queues behind its request"
 curl -sf -u "opencode:$OPENCODE_PASSWORD" -X POST -H 'content-type: application/json' --data '{"text":"TYPED-INTO-CHILD"}' \
   "$SERVER/api/session/$child/prompt" >/dev/null
-echo "  the parent answers it with courier_answer in a turn on server B, then on server A"
+echo "  the person tells the parent to allow it: courier_answer in a turn on server B, then on server A"
 answered_b=$(prompt_in_on "$OTHER" "$parent" "COURIER-ANSWER once" | tool_state courier_answer)
 answer_b=$(jq -r '.metadata.metadata.answered' <<<"$answered_b")
 elsewhere_b=$(jq -r '.output | contains("another OpenCode server on the same data directory")' <<<"$answered_b")
 answer_a=$(prompt_in_on "$SERVER" "$parent" "COURIER-ANSWER once" | tool_state courier_answer | jq -r '.metadata.metadata.answered')
+asked=$(count "$parent" 'asks="permission"')
 wait_for "$parent" "route=\"prompt\" in=\"$child\"" || true
 typed=$(count "$parent" "route=\"prompt\" in=\"$child\"")
 

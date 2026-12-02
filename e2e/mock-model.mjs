@@ -129,16 +129,15 @@ function decide(body) {
     }
     if ((call?.function?.name === "shell" || call?.function?.name === "websearch") && startedBy)
       return { tool: "courier_send", args: { sessionID: startedBy[1], message: `CHILD DONE ${call.function.name}: ${result}`, status: "done" } }
-    if (call?.function?.name === "question") {
-      if (startedBy)
-        return {
-          tool: "courier_send",
-          args: { sessionID: startedBy[1], message: /dismissed this question/.test(result) ? "CHILD DISMISSED" : `CHILD GOT ${JSON.stringify(answersIn(result))}`, status: "done" },
-        }
-      if (/do not call courier_answer|nothing to pass on|not passed on; tell the person/i.test(result)) return { text: `PARENT RELAYED: ${result}` }
-      const notice = [...messages.flatMap((message) => [...textOf(message.content).matchAll(new RegExp(QUESTION_NOTICE, "g"))])].at(-1)
-      if (notice) return { tool: "courier_answer", args: { sessionID: notice[1], requestID: notice[2], answers: answersIn(result) } }
-    }
+    if (call?.function?.name === "question" && startedBy)
+      return {
+        tool: "courier_send",
+        args: {
+          sessionID: startedBy[1],
+          message: /closed this question without an answer/.test(result) ? "CHILD UNATTENDED" : `CHILD GOT ${JSON.stringify(answersIn(result))}`,
+          status: "done",
+        },
+      }
     return { text: `TOOL DONE ${call?.function?.name}: ${result}` }
   }
   const recent = messages
@@ -175,13 +174,12 @@ function decide(body) {
   if (parent && recent.includes("CHILD-PROBES")) return { tool: "shell", args: { command: "echo courier-asks probe" } }
   if (parent && recent.includes("CHILD-ASKS")) return { tool: "shell", args: { command: "echo courier-asks" } }
   if (parent && recent.includes("CHILD-SEARCHES")) return { tool: "websearch", args: { query: "courier" }, delayed: true }
-  const question = recent.match(/CHILD-QUESTION(-MULTI|-RELABEL|-REWORD)?/)
+  const question = recent.match(/CHILD-QUESTION(-MULTI)?/)
   if (parent && question) {
     const options = ["Hello", "Hi", "Hey"].map((label) => ({ label, description: `Say ${label}` }))
-    const header = question[1] === "-RELABEL" ? "Relabel" : question[1] === "-REWORD" ? "Reword" : "Greeting"
     return {
       tool: "question",
-      args: { questions: [{ header, question: "Which greeting?", options, multiple: question[1] === "-MULTI" }] },
+      args: { questions: [{ header: "Greeting", question: "Which greeting?", options, multiple: question[1] === "-MULTI" }] },
       delayed: true,
     }
   }
@@ -212,7 +210,7 @@ function decide(body) {
   if (parent && recent.includes("CHILD-BG-SHELL")) return { tool: "shell", args: { command: "sleep 12 && echo COURIER-BG-DONE", background: true }, quick: true }
   if (parent && recent.includes("CHILD-MID-BREAKS")) return { tool: "courier_spawn", args: { task: "CHILD-SUBTREE-LEAF" } }
   if (parent && recent.includes("CHILD-NESTS")) return { tool: "courier_spawn", args: { task: "CHILD-QUESTION" } }
-  const answered = recent.match(/<courier from="ses_\w+" answers="question_[\w-]+"( dismissed="true")?>/)
+  const answered = recent.match(/<courier from="ses_\w+" answers="question_[\w-]+">/)
   const startedBy = textOf(messages.find((message) => message.role === "user")?.content).match(/You were started by session (ses_\w+)/)
   if (startedBy && recent.includes("MID-CHECK-IN")) return { text: "MID SAW CHECK-IN" }
   if (startedBy && recent.includes("PERSON-ASKS")) return { text: "CHILD ANSWERS PERSON" }
@@ -225,41 +223,31 @@ function decide(body) {
   if (answered && startedBy)
     return {
       tool: "courier_send",
-      args: { sessionID: startedBy[1], message: answered[1] ? "CHILD DISMISSED" : `CHILD GOT ${JSON.stringify(answersIn(recent))}`, status: "done" },
+      args: { sessionID: startedBy[1], message: `CHILD GOT ${JSON.stringify(answersIn(recent))}`, status: "done" },
     }
   if (parent && recent.includes("CHILD-STALL-MID")) return { tool: "courier_spawn", args: { task: "CHILD-STALL-LEAF" } }
   if (parent) return { tool: "courier_send", args: { sessionID: parent[1], message: "CHILD DONE", status: "done", artifacts: ARTIFACTS } }
-  const notice = recent.match(QUESTION_NOTICE)
-  if (notice) {
-    const args = JSON.parse(recent.split("\n").find((line) => line.startsWith('{"questions"')))
-    for (const item of args.questions)
-      if (item.header === "Relabel") item.options = item.options.map((option) => ({ ...option, label: option.label.toLowerCase() }))
-      else if (item.header === "Reword") item.question = "Which greeting would you like?"
-    const started = (task) => messages.some((message) => message.role === "user" && textOf(message.content).includes(task))
-    if (started("COURIER-QUESTION-WAIT")) return { text: `PARENT WAITS QUESTION ${notice[2]}` }
-    const both = started("COURIER-QUESTION-BOTH")
-    if (both) return { calls: [{ tool: "question", args }, { tool: "courier_answer", args: { sessionID: notice[1], requestID: notice[2], answers: [["Hi"]] } }] }
-    return { tool: "question", args }
-  }
-  if (recent.includes("COURIER-ASK-AGAIN")) {
-    const line = messages.flatMap((message) => textOf(message.content).split("\n")).findLast((item) => item.startsWith('{"questions"'))
-    if (line) return { tool: "question", args: JSON.parse(line) }
-  }
-  const asks = recent.match(/<courier from="ses_\w+" asks="permission" request="([^"]+)">/)
-  if (asks) return { text: `PARENT ASKS ${asks[1]}` }
-  const form = recent.match(/<courier from="ses_\w+" asks="form" form="([^"]+)"/)
-  if (form) return { text: `PARENT TOLD FORM ${form[1]}` }
-  const answer = recent.match(/COURIER-ANSWER (once|always|reject)(?: (.+))?/)
+  const typed = recent.replace(/<courier [^>]*>[^]*?<\/courier>/g, "")
+  const answer = typed.match(/COURIER-ANSWER (once|always|reject)(?: (.+))?/)
   if (answer) {
     const notices = messages.flatMap((message) => [...textOf(message.content).matchAll(/<courier from="(ses_\w+)" asks="permission" request="([^"]+)">/g)])
     const [, sessionID, requestID] = notices.at(-1) ?? []
     return { tool: "courier_answer", args: { sessionID, requestID, reply: answer[1], ...(answer[2] ? { message: answer[2] } : {}) } }
   }
-  if (/<courier from="ses_\w+" (answered|settled)=/.test(recent) && !/<courier from="ses_\w+" status="/.test(recent)) return { text: "PARENT SETTLED" }
+  const told = typed.match(/COURIER-ANSWER-QUESTION ([\w, ]+)/)
+  if (told) {
+    const notices = messages.flatMap((message) => [...textOf(message.content).matchAll(new RegExp(QUESTION_NOTICE, "g"))])
+    const [, sessionID, requestID] = notices.at(-1) ?? []
+    return { tool: "courier_answer", args: { sessionID, requestID, answers: [told[1].split(",").map((label) => label.trim())] } }
+  }
+  const commanded = /COURIER-[A-Z]/.test(typed)
+  const form = recent.match(/<courier from="ses_\w+" asks="form" form="([^"]+)"/)
+  if (form && !commanded) return { text: `PARENT TOLD FORM ${form[1]}` }
+  if (!commanded && /<courier from="ses_\w+" (answered|settled)=/.test(recent) && !/<courier from="ses_\w+" status="/.test(recent)) return { text: "PARENT SETTLED" }
   if (!startedBy && recent.includes("ROLLING FIRST DONE")) return { tool: "courier_spawn", args: { task: "CHILD-ROLLING-NEXT" } }
-  if (/<courier from="ses_\w+" ended="without-report">/.test(recent)) return { text: "PARENT TOLD SILENT" }
-  if (/<courier from="ses_\w+" status="blocked">/.test(recent)) return { text: "PARENT BLOCKED" }
-  if (recent.includes("<courier from=")) return { text: "PARENT WOKE" }
+  if (!commanded && /<courier from="ses_\w+" ended="without-report">/.test(recent)) return { text: "PARENT TOLD SILENT" }
+  if (!commanded && /<courier from="ses_\w+" status="blocked">/.test(recent)) return { text: "PARENT BLOCKED" }
+  if (!commanded && recent.includes("<courier from=")) return { text: "PARENT WOKE" }
   const nudge = recent.match(/COURIER-NUDGE(-PLAIN|-BLOCK)? (ses_\w+)/)
   const nudged = { "-PLAIN": "CHILD-REPORT-PLAIN", "-BLOCK": "CHILD-STUCK-AGAIN" }
   if (nudge) return { tool: "courier_send", args: { sessionID: nudge[2], message: nudged[nudge[1]] ?? "CHILD-REPORT-NOW" } }
@@ -320,14 +308,11 @@ function decide(body) {
   if (recent.includes("COURIER-QUEUED")) return { tool: "courier_spawn", args: { task: "CHILD-SENDS-QUEUED" } }
   if (recent.includes("COURIER-PROGRESS")) return { tool: "courier_spawn", args: { task: "CHILD-PROGRESSES" } }
   if (recent.includes("COURIER-WAITING")) return { tool: "courier_spawn", args: { task: "CHILD-WAITS" } }
-  const questions = recent.match(/COURIER-QUESTION(-MULTI|-RELABEL|-REWORD|-BOTH|-WAIT)?(?: (isolate|nested))?/)
+  const questions = recent.match(/COURIER-QUESTION(-MULTI)?(?: (isolate|nested))?/)
   if (questions)
     return {
       tool: "courier_spawn",
-      args: {
-        task: questions[2] === "nested" ? "CHILD-NESTS" : `CHILD-QUESTION${questions[1] === "-BOTH" || questions[1] === "-WAIT" ? "" : (questions[1] ?? "")}`,
-        isolate: questions[2] === "isolate",
-      },
+      args: { task: questions[2] === "nested" ? "CHILD-NESTS" : `CHILD-QUESTION${questions[1] ?? ""}`, isolate: questions[2] === "isolate" },
     }
   if (recent.includes("COURIER-PROBE")) return { tool: "courier_spawn", args: { task: "CHILD-PROBES", isolate: true } }
   if (recent.includes("COURIER-SEARCH")) return { tool: "courier_spawn", args: { task: "CHILD-SEARCHES" } }

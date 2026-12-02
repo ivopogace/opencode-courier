@@ -85,6 +85,7 @@ reply_time() {
 
 tool_state() { jq -c --arg tool "$1" 'select(.type == "tool_use" and .part.tool == $tool) | .part.state'; }
 notices_with() { api "session/$1/message" | jq -c --arg attribute " $2=" '[.data[] | select(.type == "synthetic") | .text | select(contains($attribute))]'; }
+descriptions_with() { api "session/$1/message" | jq -c --arg attribute " $2=" '[.data[] | select(.type == "synthetic" and (.text | contains($attribute))) | .description]'; }
 kv() { XDG_DATA_HOME=$XDG_DATA_HOME bun "$ROOT/e2e/kv.ts" "$@"; }
 probe_log() { whole_lines "$WORK/probe.log"; }
 texts() {
@@ -1339,11 +1340,16 @@ run_probe() {
   worktree=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.directory')
   check "the child runs in its own worktree" "$([[ $worktree == */worktree/* ]] && echo true || echo false)"
   check "the parent was told the child asks for permission" "$([ -n "$(reply_time "$parent" "PARENT ASKS" 45)" ] && echo true || echo false)"
+  child_title=$(api "session/$child" | jq -r '.data.title // empty')
+  check "the line names the child by its title" "$([ -n "$child_title" ] &&
+    jq -e --arg line "$child_title asks for permission" 'index($line) != null' <<<"$(descriptions_with "$parent" asks)" >/dev/null && echo true || echo false)"
   request=$(notices_with "$parent" asks | jq -r '.[0] // "" | capture("request=\"(?<id>[^\"]+)\"").id // empty')
   check "answered in the child's session" "$([ "$(person "session/$child/permission/$request/reply" '{"decision":"once"}')" = 204 ] && echo true || echo false)"
   child_form=$(form_of "$child" "" 45)
   parent_form=$(form_of "$parent" "" 45)
   check "the child asks a question, and the parent asks the person" "$([ -n "$child_form" ] && [ -n "$parent_form" ] && echo true || echo false)"
+  check "the question's line names the child by its title" "$([ -n "$child_title" ] &&
+    jq -e --arg line "$child_title asks a question" 'index($line) != null' <<<"$(descriptions_with "$parent" asks)" >/dev/null && echo true || echo false)"
   check "the person answers in the child's session" "$(answer_form "$child" "$child_form" '"Hey"')"
   second_child_form=$(form_of "$child" "$child_form" 45)
   second_parent_form=$(form_of "$parent" "$parent_form" 45)

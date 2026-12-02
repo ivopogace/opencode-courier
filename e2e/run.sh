@@ -1231,6 +1231,9 @@ run_search() {
     contains("<courier from=\"" + $child + "\" asks=\"form\" form=\"" + $form + "\" kind=\"websearch.provider\">") and
     contains("shows a form, \"Web Search\"") and contains("- Choose another provider") and contains("- Disable web search") and
     contains("only the person you are working with can, in session " + $child) and contains("no session is asked again"))')"
+  child_title=$(api "session/$child" | jq -r '.data.title // empty')
+  check "the form's line names the child by its title" "$([ -n "$child_title" ] &&
+    jq -e --arg line "$child_title shows a form" 'index($line) != null' <<<"$(descriptions_with "$parent" asks)" >/dev/null && echo true || echo false)"
   check "the person picks another provider in the child's session" \
     "$([ "$(person "session/$child/form/$first/reply" '{"answer":{"choice":"choose"}}')" = 204 ] && echo true || echo false)"
   second=$(form_of "$child" "$first" 30)

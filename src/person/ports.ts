@@ -1,10 +1,11 @@
 import type { Plugin } from "@opencode/plugin"
 import type { FormsTold } from "../platform/hub.js"
 import type { RosterEntry, RosterStorage } from "../tree/index.js"
-import type { Waiting } from "./permission.js"
+import type { Permissions, Waiting } from "./permission.js"
+import type { Presence } from "./presence.js"
 
 export type { PermissionAnswered, PermissionRequest, Reply } from "./permission.js"
-export type { Asked, Elsewhere, Outcome, Prompt, QuestionAnswered, Withdrawal } from "./question/index.js"
+export type { Answers, Asked, Elsewhere, Prompt, QuestionAnswered } from "./question/index.js"
 
 type Context = Plugin.Context
 
@@ -12,7 +13,7 @@ export interface PersonPorts {
   readonly storage: RosterStorage
   readonly session: Pick<Context["session"], "synthetic">
   readonly event: Pick<Context["event"], "subscribe">
-  readonly permissions: () => Iterable<Pick<Context["permission"], "list">>
+  readonly permissions: () => Iterable<Permissions>
   readonly now: () => number
   readonly log: (message: string) => void
 }
@@ -25,6 +26,7 @@ export interface PersonState {
   readonly answered: Set<string>
   readonly forms: FormsTold
   readonly shown: FormsShown
+  readonly presence: Presence
 }
 
 export const topOf = (chain: RosterEntry[]) => chain.at(-1)!.parentID

@@ -98,8 +98,8 @@ esac
 unset COURIER_OTHER_SERVER
 case ${COURIER_PERSON:-} in
   "") ;;
-  other-server) [ "$SCENARIO" = permission ] || { echo "COURIER_PERSON=other-server goes with COURIER_SCENARIO=permission"; exit 1; } ;;
-  *) echo "COURIER_PERSON must be other-server, or unset"; exit 1 ;;
+  chat | other-server) [ "$SCENARIO" = permission ] || { echo "COURIER_PERSON=$COURIER_PERSON goes with COURIER_SCENARIO=permission"; exit 1; } ;;
+  *) echo "COURIER_PERSON must be chat or other-server, or unset"; exit 1 ;;
 esac
 WORK=${E2E_WORK:-$(mktemp -d)}
 export WORK

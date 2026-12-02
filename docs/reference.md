@@ -114,7 +114,7 @@ for a git elsewhere.
 | `courier_tree` | `sessionID?` | One look at the [whole tree](#seeing-and-stopping-a-subtree) under this session (or `sessionID`): every session started from it, directly or through others. |
 | `courier_stop` | `sessionID`, `cleanup?` | [Stops](#seeing-and-stopping-a-subtree) a session below this one and everything under it. |
 | `courier_cleanup` | `sessionID`, `force?` | Forgets a child this session started itself, first removing its [worktree](#worktrees) if it is isolated. |
-| `courier_answer` | `sessionID`, `requestID`, `reply?`, `message?`, `answers?` | Proposes `once` or `reject` for a [permission request](#a-child-that-asks-for-permission), or passes on your answers to a [question](#a-child-that-asks-a-question). |
+| `courier_answer` | `sessionID`, `requestID`, `reply?`, `message?`, `answers?` | Refuses a [permission request](#a-child-that-asks-for-permission) with a reason, or passes on the answer you typed into the chat to a request or a [question](#a-child-that-asks-a-question). |
 | `courier_later` | `message`, `sessionID?`, `delayMinutes?` or `at?` | Schedules a [message](#scheduled-messages) for a session (this one by default), in `delayMinutes` or at an ISO 8601 time. Returns its id. |
 | `courier_cancel` | `id` | Drops a scheduled message. |
 
@@ -247,32 +247,33 @@ stall.
 ## A child that asks for permission
 
 When a child's tool call needs approval, OpenCode holds it until someone answers in the child's
-session. Courier tells the top session what the child asks for. A request from any depth goes to the
-top, and only the top can answer it; a session in between is not told of its children's requests or
-questions.
+session. You answer it: while your terminal has a session of the tree open, the request's dialog
+[opens by itself](#the-asks-inbox), and your answer goes to the child's own request. Courier tells
+the top session of the request, and again once it is settled, in notes that wake nothing: its model
+spends no turn on either. A request from any depth goes to the top; a session in between is not
+told of its children's requests or questions.
 
-The top session's model cannot approve. It proposes an answer with
-`courier_answer { sessionID, requestID, reply, message? }`:
+**With no terminal.** A request that has waited a minute while no terminal had a session of its
+tree open is refused with a reason that says so, and the child carries on. A terminal counts while
+it shows a session of the tree with courier's terminal part loaded, which the server learns within
+15 seconds; one on the home screen or in another tree does not, nor does the desktop or web app.
+Allow up front what the children need, or keep a terminal on the tree. While a terminal is seen,
+the request waits as long as you take.
 
-- `once`: OpenCode first checks the request against the top session's own rules. When they say ask,
-  it shows you its permission prompt there. `once` reaches the child only if you allow it. A rule
-  that denies it in the top session refuses it.
-- `reject`: refuses it, with a reason if given.
+**`courier_answer`.** The top session's model calls
+`courier_answer { sessionID, requestID, reply, message? }` only to refuse a request that goes
+against what you asked (`reject`, with a reason), or to pass on an answer you typed into the chat.
+It cannot approve: for `once`, OpenCode checks the request against the top session's own rules and,
+when they say ask, shows you its permission prompt there. *Allow once* passes it on, *Reject* with a
+reason refuses the child's request with that reason, and a plain *Reject* ends the top session's
+step and leaves the child's request waiting. A rule that denies it in the top session refuses it.
+`always` is not offered, since it would save a rule for the parent's whole project: grant one in the
+request's dialog or the child's session.
 
-In the prompt, *Allow once* passes it on. *Reject* with a reason refuses the child's request with
-that reason. A plain *Reject* ends the top session's step and leaves the child's request waiting.
-
-`always` is not offered through `courier_answer`, since it would save a rule for the parent's whole
-project. Grant a standing rule where OpenCode shows the child's own request: in the child's session,
-or the [asks inbox](#the-asks-inbox).
-
-A rejection always carries a message, so the child's call fails and the child carries on.
-
-A request answered elsewhere (in the child's session, the asks inbox, or by an `always` that covers
-it) is settled: the top session gets a short note that waits for its next turn and wakes nothing. A
-rejection in OpenCode rejects the other pending requests of the same step too; the note then says
-the child may have stopped and `courier_send` restarts it. Requests still waiting are in
-[`courier_tree`'s `pending`](#seeing-and-stopping-a-subtree).
+A rejection by courier or in its dialog carries a message, so the child's call fails and the child
+carries on. A plain rejection in the child's own session ends its turn and rejects the other pending
+requests of the same step; the top session's note then says `courier_send` restarts it. Requests
+still waiting are in [`courier_tree`'s `pending`](#seeing-and-stopping-a-subtree).
 
 ## A child that shows a form
 
@@ -287,23 +288,23 @@ setting. Forms of sessions courier did not spawn, such as MCP servers' requests,
 
 ## A child that asks a question
 
-When a child calls OpenCode's `question` tool, courier sends the top session, from any depth, the
-questions and their options. The top session should ask you the same questions with its own question
-tool. When the wording and options match, the two are linked: your pick goes straight to the child,
-which carries on in the same turn. Otherwise the top passes your answer with
+When a child calls OpenCode's `question` tool, its dialog [opens by itself](#the-asks-inbox) like a
+permission request's, and your pick goes to the child, which carries on in the same turn. The top
+session gets a note of the question, from any depth, and one once it is settled; neither wakes it.
+After a minute with [no terminal](#a-child-that-asks-for-permission) the question is closed without
+an answer, and the child carries on.
+
+The top session's model passes an answer on only when you typed it into the chat, with
 `courier_answer { sessionID, requestID, answers }`: one entry per question, a label, your own text,
 or a list of labels.
 
-The question stays in the child's session too, and the first answer counts. Dismissing it in the
-child's session ends the child's turn. Dismissing it in the top session ends the top's turn, and the
-child carries on without an answer.
+The question stays in the child's session too, and the first answer counts. Dismissing it there
+ends the child's turn, and the top session's note of that wakes it.
 
-A question answered in the child's session or the asks inbox, without the top's own question,
-sends the top a note, which wakes it if idle.
-
-A question whose call is cut off (the child's turn stopped, a restart) stays answerable, and your
-answer reaches the child as a message. Unanswered questions are kept for up to 14 days, at most the
-100 newest, and while their session is in the [roster](#roster).
+A question whose call is cut off (the child's turn stopped, a restart) stays answerable and is not
+closed after a minute; your answer reaches the child as a message, which wakes it. Unanswered
+questions are kept for up to 14 days, at most the 100 newest, and while their session is in the
+[roster](#roster).
 
 A child whose agent may not use the question tool (OpenCode's `general` agent, or a deny rule) can
 still ask with `courier_send`.
@@ -510,14 +511,20 @@ forgets it as `courier_cleanup` would from its parent, never with `force`, after
 ### The asks inbox
 
 Every permission request, question and form waiting on you anywhere in the tree, answered with no
-model in between. Open it with `ctrl+x k` (`<leader>k`), `/asks` (or `/ask`), the palette's
-"Courier: what waits on you", or a click on the footer.
+model in between.
 
-The top session's own requests come first, chiefly the prompts `courier_answer once` opens; allowing
-one passes `once` on to the child. Choosing an ask opens its dialog, and `esc` goes back. A
-permission request offers `Allow once`, `Always allow` (when it has a rule to save) and `Reject`,
-with or without a reason. A form is asked field by field, a question one question at a time, with
-your own answer where it allows one. A form that opens a page is answered in its own session.
+While a session of the tree is open, the dialog of a child's permission request or question opens
+by itself, titled with the child's name, oldest first. It waits while another dialog has the
+keyboard, and `esc` leaves the ask in the list. An ask of the session on screen is left to
+OpenCode's own prompt; forms and the top session's own requests are left to the list.
+
+The list opens with `ctrl+x k` (`<leader>k`), `/asks` (or `/ask`), the palette's "Courier: what
+waits on you", or a click on the footer. The top session's own requests come first, chiefly the
+prompts `courier_answer once` opens; allowing one passes `once` on to the child. Choosing an ask
+opens its dialog, and `esc` goes back. A permission request offers `Allow once`, `Always allow`
+(when it has a rule to save) and `Reject`, with or without a reason. A form is asked field by field,
+a question one question at a time, with your own answer where it allows one. A form that opens a
+page is answered in its own session.
 
 New asks play OpenCode's own sounds.
 
@@ -531,7 +538,8 @@ share the plugin's storage but not its memory:
 - A child's permission request, failure or silent end is told once, by the server running it.
   Whether a child owes a report compares both servers' clocks, so run them on one machine.
 - `courier_answer` passes an answer on only from the server where the child waits, and
-  `courier_tree` lists only that server's requests.
+  `courier_tree` lists only that server's requests. A terminal counts only for the server it is
+  attached to.
 
 Where you can, run one server per data directory, or point a second one at another
 (`XDG_DATA_HOME`).

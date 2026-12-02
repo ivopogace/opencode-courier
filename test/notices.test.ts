@@ -156,13 +156,14 @@ describe("envelope and child brief", () => {
     expect(skill.SKILL_CONTENT).toContain("Reply without calling more tools; reports and notices wake you")
     expect(skill.SKILL_CONTENT).toContain("only to the sessions it affects, and, below the root, also to the session that started you when it reaches past your task, as your brief says")
     expect(skill.SKILL_CONTENT).toContain("pass it only to the sessions you started that it changes")
-    expect(skill.SKILL_CONTENT).toContain("At the root, a permission request or question from below arrives with its own instructions: follow them, and never answer for the person")
+    expect(skill.SKILL_CONTENT).toContain("At the root, a permission request or question from below is the person's to answer, in their terminal: its notice does not wake you")
     expect(skill.SKILL_CONTENT).toContain("Name the skills it should load, from those listed to you")
     expect(skill.SKILL_CONTENT).not.toMatch(/\bat the top\b/i)
     for (const cut of ["courier_answer", "relayed nowhere", "native", "model and variant", "courier_recall", "courier_note", "delivers", "failed turn does not", "names your depth", "permission rule", "courier_later", "cancelled when", "the person's word:", "never tell a session to undo", "bun run", "node_modules", "pull request"])
       expect(skill.SKILL_CONTENT).not.toContain(cut)
     const described = (name: string) => registered.find((tool) => tool.name === name).description
-    expect(described("courier_answer")).toContain("For a question, the question tool call the notice asks for passes the person's answer on by itself; use answers only when they answered some other way")
+    expect(described("courier_answer")).toContain("The person answers these themselves in their terminal, where each opens by itself, so most need no call from you.")
+    expect(described("courier_answer")).toContain("never answer for them, and do not ask them again with your question tool")
     expect(described("courier_cancel")).toContain("Nothing else cancels it but courier_stop of the session it is for.")
     expect(tree.childBrief("ses_parent", "Fix the bug", 1, limits)).toContain(
       "Add artifacts where there are any: branch, commits, files, checks (each command you ran and its result).\nIf you need a decision",
@@ -400,6 +401,7 @@ describe("permission requests", () => {
   test("permissionSettledNotice", () => {
     expect(person.permissionSettledNotice("Fix the bug", "per_1", "once")).toMatchSnapshot()
     expect(person.permissionSettledNotice("Fix the bug", "per_1", "reject")).toMatchSnapshot()
+    expect(person.permissionSettledNotice("Fix the bug", "per_1", "unattended")).toMatchSnapshot()
   })
 })
 
@@ -481,29 +483,11 @@ describe("questions", () => {
     expect(person.questionSettledNotice(asked, { by: "dismissed" })).toMatchSnapshot()
     expect(person.questionSettledNotice(asked, { by: "failed", error: "Error: boom" })).toMatchSnapshot()
     expect(person.questionSettledNotice(asked, { by: "child", answers, via: "inbox" })).toMatchSnapshot()
+    expect(person.questionSettledNotice(asked, { by: "unattended" })).toMatchSnapshot()
   })
-  test("DISMISSED", () => expect(person.DISMISSED).toMatchSnapshot())
-  test("cutOffAnswer", () => {
-    expect(person.cutOffAnswer(asked, { answers })).toMatchSnapshot()
-    expect(person.cutOffAnswer(asked, { dismissed: true })).toMatchSnapshot()
-  })
-  test("unlinkedNote", () => {
-    expect(person.unlinkedNote([asked, { sessionID: "ses_other", requestID: "question_2" }])).toMatchSnapshot()
-  })
-  test("withdrawnText", () => {
-    expect(person.withdrawnText(asked, { by: "top", outcome: { answers } })).toMatchSnapshot()
-    expect(person.withdrawnText(asked, { by: "top", outcome: { dismissed: true } })).toMatchSnapshot()
-    expect(person.withdrawnText(asked, { by: "child", answers })).toMatchSnapshot()
-    expect(person.withdrawnText(asked, { by: "dismissed" })).toMatchSnapshot()
-    expect(person.withdrawnText(asked, { by: "failed", error: "Error: boom" })).toMatchSnapshot()
-    expect(person.withdrawnText(asked, { by: "child", answers, via: "inbox" })).toMatchSnapshot()
-  })
-  test("passedNote", () => {
-    expect(person.passedNote(asked, "result")).toMatchSnapshot()
-    expect(person.passedNote(asked, "message")).toMatchSnapshot()
-    expect(person.passedNote(asked, undefined)).toMatchSnapshot()
-    expect(person.passedNote(asked, "error: storage is down")).toMatchSnapshot()
-  })
+  test("UNATTENDED", () => expect(person.UNATTENDED).toMatchSnapshot())
+  test("UNATTENDED_QUESTION", () => expect(person.UNATTENDED_QUESTION).toMatchSnapshot())
+  test("cutOffAnswer", () => expect(person.cutOffAnswer(asked, answers)).toMatchSnapshot())
 })
 
 describe("clipping", () => {

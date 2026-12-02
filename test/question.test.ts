@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { Effect, Exit, Fiber } from "effect"
 import { TestClock } from "effect/testing"
 import {
-  byCodeUnit,
   answerForPerson,
   answerQuestion,
   joinRelay,
@@ -22,8 +21,9 @@ import { hub, openInProcess, type Member } from "../src/platform/hub.js"
 import { resetHub } from "./fixtures/reset.js"
 import { anyLoaded, shared as relayState } from "../src/person/question/shared.js"
 import { background, run, stopRelay, useClock } from "../src/person/question/runtime.js"
-import { answeredText, questionNotice, questionSettledNotice as settledNotice } from "../src/person/text.js"
-import { tell } from "../src/person/question/answer.js"
+import { answeredText, questionNotice, questionSettledNotice as settledNotice, UNATTENDED_QUESTION } from "../src/person/text.js"
+import { closeUnattended, tell } from "../src/person/question/answer.js"
+import { createPresence, terminalSeen, UNATTENDED_MS } from "../src/person/presence.js"
 import { RETENTION_MS } from "../src/tree/roster.js"
 import { childStore } from "../src/tree/store.js"
 
@@ -93,6 +93,19 @@ async function setUp(timings: Partial<QuestionTiming> = {}) {
   const store = new Map<string, unknown>()
   const told: any[] = []
   let ids = 0
+  let timers: { readonly at: number; readonly run: () => void }[] = []
+  const presence = createPresence(
+    {
+      after: (ms, run) => {
+        const timer = { at: clock.currentTimeMillisUnsafe() + ms, run }
+        timers.push(timer)
+        return () => {
+          timers = timers.filter((one) => one !== timer)
+        }
+      },
+    },
+    new Map(),
+  )
   const ports: QuestionPorts = {
     storage: {
       get: async (key: string) => store.get(key),
@@ -107,6 +120,7 @@ async function setUp(timings: Partial<QuestionTiming> = {}) {
     now: () => clock.currentTimeMillisUnsafe(),
     timing,
     newID: () => `question_${++ids}`,
+    presence,
     log: () => undefined,
   }
   await childStore(ports.storage).record({ sessionID: "ses_child", parentID: "ses_parent", title: "Fix the bug", directory: "/repo", isolated: false, createdAt: 1 })
@@ -131,9 +145,16 @@ async function setUp(timings: Partial<QuestionTiming> = {}) {
   const shutDown = (directory?: string) => locationClosing(clock.currentTimeMillisUnsafe(), directory)
   const advance = async (ms: number) => {
     await Effect.runPromise(clock.adjust(ms))
+    for (;;) {
+      const now = clock.currentTimeMillisUnsafe()
+      const due = timers.filter((timer) => timer.at <= now)
+      if (!due.length) break
+      timers = timers.filter((timer) => !due.includes(timer))
+      for (const timer of due) timer.run()
+    }
     await settle()
   }
-  return { ports, advance, store, told, tool, ask, shutDown, unload: () => void (loaded = false) }
+  return { ports, advance, store, told, tool, ask, shutDown, presence, watched: () => timers.length, unload: () => void (loaded = false) }
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
@@ -144,32 +165,44 @@ const notices = (told: any[], attribute: string) => told.filter((item) => item.t
 describe("questionNotice", () => {
   const asked: Asked = { requestID: "question_1", sessionID: "ses_child", top: "ses_parent", title: "Fix the bug", questions: greeting, askedAt: 1 }
 
-  test("lists the questions, tells the parent to ask the person, and gives them as the question tool takes them", () => {
+  test("lists the questions, says the person answers them in their terminal, and when the top passes an answer on itself", () => {
     const notice = questionNotice(asked)
 
-    expect(notice).toContain('This session, "Fix the bug", which you started with courier_spawn, asks the question below and waits')
+    expect(notice).toContain('This session, "Fix the bug", which you started with courier_spawn, asks the person you are working with the question below and waits')
     expect(notice).toContain("1. Greeting: Which greeting? (one of, or an answer of their own:)\n   - Hello: Say Hello\n")
-    expect(notice).toContain("Do not answer it yourself. Ask the person you are working with, using your question tool with exactly these questions:")
-    expect(notice).toContain(JSON.stringify({ questions: greeting }))
-    expect(notice).toContain("What they choose there is passed on to the session.")
-    expect(notice).toContain('call courier_answer with sessionID "ses_child", requestID "question_1" and answers')
+    expect(notice).toContain("The person answers it themselves, in their terminal, where the question opens by itself, and you are told when it is settled.")
+    expect(notice).toContain("There is nothing for you to do now: do not answer it yourself, and do not ask them again with your question tool.")
+    expect(notice).not.toContain(JSON.stringify({ questions: greeting }))
+    expect(notice).toContain('Only if the person tells you their answer in this conversation, pass it on: call courier_answer with sessionID "ses_child", requestID "question_1" and answers')
+    expect(notice).toContain("With no terminal open on this tree of sessions for a minute, courier closes the question without an answer, and the session carries on.")
   })
 
-  test("says when the question was cut off, and names the session that started a child's child", () => {
+  test("says when the question was cut off, names the session that started a child's child, and does not say courier closes it", () => {
     const notice = questionNotice({ ...asked, startedBy: "ses_mid" }, "stopped")
 
-    expect(notice).toContain('"Fix the bug", which ses_mid started with courier_spawn, a session started from yours, was asking the question below when its turn was stopped')
+    expect(notice).toContain(
+      '"Fix the bug", which ses_mid started with courier_spawn, a session started from yours, was asking the person you are working with the question below when its turn was stopped',
+    )
     expect(notice).toContain("ended by OpenCode after an hour without activity")
-    expect(notice).toContain("passed on to the session as a message, which wakes it")
+    expect(notice).toContain("The session does nothing until it gets the answer, which reaches it as a message and wakes it.")
+    expect(notice).toContain("where the question opens by itself")
+    expect(notice).not.toContain("courier closes the question")
   })
 
-  test("a settled question says how, and that a dismissal ends the session's turn", () => {
-    expect(settledNotice(asked, { by: "child", answers: [["Hi"]] })).toContain(
-      'was answered in its own session (User has answered your questions: "Which greeting?"="Hi".',
-    )
+  test("a settled question says how, that a dismissal ends the session's turn, and when courier closed it because nobody answered", () => {
+    const inSession = settledNotice(asked, { by: "child", answers: [["Hi"]] })
+    expect(inSession).toContain('was answered in its own session (User has answered your questions: "Which greeting?"="Hi".')
+    expect(inSession).toContain("so it no longer waits.\nThe session carries on with the answer and reports back with courier_send; there is nothing for you to do.")
+    expect(settledNotice(asked, { by: "child", answers: [["Hi"]], via: "inbox" })).toContain('was answered by the person (User has answered your questions: "Which greeting?"="Hi".')
     const dismissed = settledNotice(asked, { by: "dismissed" })
-    expect(dismissed).toContain("was dismissed in its own session, without an answer, so it no longer waits on you")
+    expect(dismissed).toContain("was dismissed in its own session, without an answer, so it no longer waits.")
     expect(dismissed).toContain("message it with courier_send to have it carry on")
+    const unattended = settledNotice(asked, { by: "unattended" })
+    expect(unattended).toContain(
+      'The question question_1 of this session, "Fix the bug", was closed by courier without an answer: nobody answered it, and no terminal had a session of this tree open for a minute, so it no longer waits.',
+    )
+    expect(unattended).toContain("The session carries on without the answers and reports back with courier_send.")
+    expect(unattended).not.toContain("ends the session's turn")
   })
 })
 
@@ -205,6 +238,8 @@ describe("the question tool of a spawned session", () => {
     expect(told).toHaveLength(1)
     expect(told[0].sessionID).toBe("ses_parent")
     expect(told[0].delivery).toBe("steer")
+    expect(told[0].resume).toBe(false)
+    expect(told[0].metadata).toEqual({ source: "courier", from: "ses_child", requestID: "question_1", asks: "question", request: "question_1", resume: false })
     expect(told[0].description).toBe("Fix the bug asks a question")
     expect(told[0].text).toContain('<courier from="ses_child" asks="question" request="question_1">')
     expect(store.get("question/question_1")).toMatchObject({ sessionID: "ses_child", top: "ses_parent", questions: greeting })
@@ -247,75 +282,28 @@ describe("the question tool of a spawned session", () => {
     expect(answered.answered && answered.answers).toEqual([["Something else"], ["Ham", "Egg"]])
   })
 
-  test("the parent asking the person the same is linked: their choice reaches the child, and the parent is told so", async () => {
-    const { store, told, tool, ask } = await setUp()
-    const child = ask("ses_child", toppings)
-    await settle()
-
-    const parent = ask("ses_parent", toppings)
-    await settle()
-    formOf(tool, "ses_parent").answer([["Ham", "Egg"]])
-
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value.content).toContain(
-      "These answers were passed on to session ses_child, which carries on with them; do not call courier_answer for question_1.",
-    )
-    expect(Exit.isSuccess(parentExit) && parentExit.value.metadata).toMatchObject({ answers: [["Ham", "Egg"]], relayed: "question_1", passed: true })
-    const childExit = await exitOf(child)
-    expect(Exit.isSuccess(childExit) && childExit.value.output).toEqual({ answers: [["Ham", "Egg"]] })
-    expect(tool.cancelled).toHaveLength(1)
-    await settle()
-    expect(store.has("question/question_1")).toBe(false)
-    expect(told).toHaveLength(1)
-  })
-
-  test("a parent that asks something else is not linked, and two children asking the same are linked one each", async () => {
-    const { told, tool, ask } = await setUp()
-    const first = ask("ses_child")
-    await settle()
-    const second = ask("ses_child")
-    await settle()
-    expect(notices(told, "asks")).toHaveLength(2)
-
-    const other = ask("ses_parent", toppings)
-    const one = ask("ses_parent")
-    const two = ask("ses_parent")
-    await settle()
-    const parentForms = [...tool.forms.values()].filter((form) => form.sessionID === "ses_parent")
-    parentForms[1]!.answer([["Hi"]])
-    parentForms[2]!.answer([["Hey"]])
-
-    expect([await exitOf(first), await exitOf(second)].map((exit) => Exit.isSuccess(exit) && exit.value.output)).toEqual([
-      { answers: [["Hi"]] },
-      { answers: [["Hey"]] },
-    ])
-    for (const fiber of [one, two]) expect((await exitOf(fiber)).toString()).toContain("passed on")
-    parentForms[0]!.answer([["Ham"]])
-    const unlinked = await exitOf(other)
-    expect(Exit.isSuccess(unlinked) && unlinked.value.content).not.toContain("passed on")
-  })
-
-  test("answered in the child's own session: the parent's linked question is withdrawn", async () => {
+  test("the top session's own question tool call is its own: asking what a child asks links nothing and passes nothing on", async () => {
     const { told, tool, ask } = await setUp()
     const child = ask("ses_child")
     await settle()
+
     const parent = ask("ses_parent")
     await settle()
+    formOf(tool, "ses_parent").answer([["Hi"]])
 
-    formOf(tool, "ses_child").answer([["Hey"]])
-
-    expect(Exit.isSuccess(await exitOf(child))).toBe(true)
     const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value.content).toContain(
-      'Session ses_child no longer waits on this question: it was answered in its own session (User has answered your questions: "Which greeting?"="Hey".',
-    )
-    expect(tool.cancelled).toHaveLength(1)
-    expect(tool.forms.size).toBe(0)
-    await settle()
-    expect(notices(told, "answered")).toEqual([])
+    expect(Exit.isSuccess(parentExit) && parentExit.value).toEqual({
+      output: { answers: [["Hi"]] },
+      content: answeredText(greeting, [["Hi"]]),
+      metadata: { answers: [["Hi"]] },
+    })
+    expect(formOf(tool, "ses_child")).toBeDefined()
+    expect(tool.cancelled).toEqual([])
+    expect(told).toHaveLength(1)
+    await Effect.runPromise(Fiber.interrupt(child))
   })
 
-  test("answered in the child's own session with no question open in the parent: the parent is told it is settled", async () => {
+  test("answered in the child's own session: the parent is told it is settled, without a wake", async () => {
     const { told, tool, ask, store } = await setUp()
     const child = ask("ses_child")
     await settle()
@@ -327,10 +315,12 @@ describe("the question tool of a spawned session", () => {
     const settled = notices(told, "answered")
     expect(settled).toHaveLength(1)
     expect(settled[0].text).toContain('<courier from="ses_child" answered="elsewhere" request="question_1">')
+    expect(settled[0]).toMatchObject({ sessionID: "ses_parent", delivery: "steer", resume: false, description: "Fix the bug no longer asks a question" })
+    expect(settled[0].metadata).toEqual({ source: "courier", from: "ses_child", requestID: "question_1", answered: "elsewhere", request: "question_1", resume: false })
     expect(store.has("question/question_1")).toBe(false)
   })
 
-  test("dismissed in the child's own session: the child's turn ends as OpenCode's does, and the parent is told", async () => {
+  test("dismissed in the child's own session: the child's turn ends as OpenCode's does, and the parent is told and woken", async () => {
     const { told, tool, ask } = await setUp()
     const child = ask("ses_child")
     await settle()
@@ -341,233 +331,35 @@ describe("the question tool of a spawned session", () => {
 
     expect(Exit.isFailure(exit)).toBe(true)
     expect(notices(told, "answered")[0].text).toContain('answered="dismissed" request="question_1"')
+    expect(notices(told, "answered")[0]).toMatchObject({ delivery: "steer", metadata: { answered: "dismissed" } })
+    expect(notices(told, "answered")[0]).not.toHaveProperty("resume")
+    expect(notices(told, "answered")[0]!.metadata).not.toHaveProperty("resume")
   })
 
-  test("dismissed in the parent's linked question: the child is told so and carries on, and the parent's call fails as OpenCode's does", async () => {
-    const { told, tool, ask, store } = await setUp()
+  test("a child's question call that fails: the parent is told, and woken, since the child's turn ended", async () => {
+    const { told, tool, ask, store, presence } = await setUp()
     const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
-    await settle()
-
-    formOf(tool, "ses_parent").dismiss()
-
-    expect(Exit.isFailure(await exitOf(parent))).toBe(true)
-    const childExit = await exitOf(child)
-    expect(Exit.isSuccess(childExit) && childExit.value).toMatchObject({
-      output: { answers: [[]] },
-      content: expect.stringContaining("The person dismissed this question without answering it. Carry on without the answers"),
-    })
-    await settle()
-    expect([...store.keys()].sort()).toEqual(["roster-by-child/ses_child", "roster/ses_parent/ses_child"])
-    expect(notices(told, "answered")).toEqual([])
-  })
-
-  test("dismissed in the child's own session while the parent asks the person: the parent's linked question is withdrawn", async () => {
-    const { told, tool, ask } = await setUp()
-    const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
-    await settle()
-
-    formOf(tool, "ses_child").dismiss()
-
-    expect(Exit.isFailure(await exitOf(child))).toBe(true)
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value).toMatchObject({
-      output: { answers: [[]] },
-      content: expect.stringContaining(
-        "Session ses_child no longer waits on this question: it was dismissed in its own session, which ends its turn; message it with courier_send if it should carry on.",
-      ),
-      metadata: { relayed: "question_1", withdrawn: true },
-    })
-    await settle()
-    expect(notices(told, "answered")).toEqual([])
-  })
-
-  test("a child's question call that fails: the parent's linked question is withdrawn, or the parent is told", async () => {
-    const { told, tool, ask } = await setUp()
-    const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
     await settle()
 
     formOf(tool, "ses_child").fail("form lost")
 
     expect(Exit.isFailure(await exitOf(child))).toBe(true)
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value.content).toContain(
-      "Session ses_child no longer waits on this question: it was ended: its question call failed (Error: form lost).",
-    )
-
-    const again = ask("ses_child")
-    await settle()
-    formOf(tool, "ses_child").fail("form lost")
-    expect(Exit.isFailure(await exitOf(again))).toBe(true)
     await settle()
     const settled = notices(told, "answered")
     expect(settled).toHaveLength(1)
-    expect(settled[0].text).toContain('answered="failed" request="question_2"')
+    expect(settled[0].text).toContain('answered="failed" request="question_1"')
     expect(settled[0].text).toContain("was ended without an answer: its question call failed (Error: form lost)")
-  })
-
-  test("courier_answer while the parent asks the person: the parent's linked question is withdrawn, naming the answers", async () => {
-    const { ports, store, told, tool, ask } = await setUp()
-    const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
-    await settle()
-
-    const answered = await answerQuestion(ports, "ses_parent", { sessionID: "ses_child", requestID: "question_1", answers: ["Hi"] })
-
-    expect(answered).toMatchObject({ answered: true, by: "result", answers: [["Hi"]] })
-    const childExit = await exitOf(child)
-    expect(Exit.isSuccess(childExit) && childExit.value.output).toEqual({ answers: [["Hi"]] })
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value).toMatchObject({
-      output: { answers: [["Hi"]] },
-      content:
-        'Session ses_child no longer waits on this question: it was already answered with courier_answer (User has answered your questions: "Which greeting?"="Hi". You can now continue with the user\'s answers in mind.). There is nothing to pass on; tell the person it is settled.',
-      metadata: { relayed: "question_1", withdrawn: true },
-    })
-    expect(tool.cancelled).toHaveLength(2)
-    expect(tool.forms.size).toBe(0)
-    await settle()
+    expect(settled[0]).toMatchObject({ delivery: "steer", metadata: { answered: "failed" } })
+    expect(settled[0]).not.toHaveProperty("resume")
     expect(store.has("question/question_1")).toBe(false)
-    expect(told).toHaveLength(1)
-    expect((await answerQuestion(ports, "ses_parent", { sessionID: "ses_child", requestID: "question_1", answers: ["Hey"] })).answered).toBe(false)
+    expect(presence.watches.size).toBe(0)
   })
 
-  test("courier_answer to a cut-off question while the parent asks the person: the parent's question is withdrawn, and the child gets one message", async () => {
-    const { ports, told, tool, ask } = await setUp()
-    const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
-    await settle()
-    await Effect.runPromise(Fiber.interrupt(child))
-    await settle()
-
-    const answered = await answerQuestion(ports, "ses_parent", { sessionID: "ses_child", requestID: "question_1", answers: ["Hey"] })
-
-    expect(answered).toMatchObject({ answered: true, by: "message" })
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value).toMatchObject({
-      output: { answers: [["Hey"]] },
-      content: expect.stringContaining("it was already answered with courier_answer ("),
-      metadata: { relayed: "question_1", withdrawn: true },
-    })
-    expect(tool.forms.size).toBe(0)
-    await settle()
-    const messages = told.filter((item) => item.sessionID === "ses_child")
-    expect(messages).toHaveLength(1)
-    expect(messages[0].text).toContain('"Which greeting?"="Hey"')
-    expect(notices(told, "stopped")).toEqual([])
-    expect((await answerQuestion(ports, "ses_parent", { sessionID: "ses_child", requestID: "question_1", answers: ["Hi"] })).answered).toBe(false)
-  })
-
-  test("a pick in the parent's question that lands while courier_answer's answer is still going out is not passed on, and the note says so", async () => {
-    const { ports, told, tool, ask } = await setUp()
-    const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
-    await settle()
-    await Effect.runPromise(Fiber.interrupt(child))
-    await settle()
-    const synthetic = ports.session.synthetic
-    let release!: () => void
-    ;(ports.session as any).synthetic = (input: any) =>
-      new Promise<void>((resolve) => (release = resolve)).then(() => ((ports.session as any).synthetic = synthetic)(input))
-
-    const answering = answerQuestion(ports, "ses_parent", { sessionID: "ses_child", requestID: "question_1", answers: ["Hi"] })
-    await settle()
-    formOf(tool, "ses_parent").answer([["Hey"]])
-    await settle()
-    release()
-
-    expect(await answering).toMatchObject({ answered: true, by: "message" })
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value.content).toContain(
-      "Session ses_child no longer waits on this question: it had already been answered or settled, so these answers were not passed on; tell the person so.",
-    )
-    expect(Exit.isSuccess(parentExit) && parentExit.value.metadata).toMatchObject({ relayed: "question_1", passed: false })
-    const messages = told.filter((item) => item.sessionID === "ses_child")
-    expect(messages).toHaveLength(1)
-    expect(messages[0].text).toContain('"Which greeting?"="Hi"')
-  })
-
-  test("a dismissal in the parent's question that lands after courier_answer answered it is dropped, and logged", async () => {
-    const { advance, ports, told, tool, ask } = await setUp({ dismissalGraceMs: 50 })
-    const logged: string[] = []
-    ;(ports as any).log = (message: string) => logged.push(message)
-    const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
-    await settle()
-
-    formOf(tool, "ses_parent").dismiss()
-    expect(Exit.isFailure(await exitOf(parent))).toBe(true)
-    const answered = await answerQuestion(ports, "ses_parent", { sessionID: "ses_child", requestID: "question_1", answers: ["Hi"] })
-    await advance(80)
-
-    expect(answered).toMatchObject({ answered: true, by: "result" })
-    const childExit = await exitOf(child)
-    expect(Exit.isSuccess(childExit) && childExit.value.output).toEqual({ answers: [["Hi"]] })
-    expect(logged).toEqual(["courier question: the dismissal of question_1 was not passed on: it had already been answered or settled"])
-    expect(told).toHaveLength(1)
-  })
-
-  test("a dismissal held while the parent asks again: the second question is withdrawn, since the child carries on without the answers", async () => {
-    const { advance, tool, ask } = await setUp({ dismissalGraceMs: 50 })
-    const child = ask("ses_child")
-    await settle()
-    const first = ask("ses_parent")
-    await settle()
-
-    formOf(tool, "ses_parent").dismiss()
-    expect(Exit.isFailure(await exitOf(first))).toBe(true)
-    const second = ask("ses_parent")
-    await settle()
-    expect(formOf(tool, "ses_parent")).toBeDefined()
-    await advance(50)
-
-    const childExit = await exitOf(child)
-    expect(Exit.isSuccess(childExit) && childExit.value.output).toEqual({ answers: [[]] })
-    const secondExit = await exitOf(second)
-    expect(Exit.isSuccess(secondExit) && secondExit.value).toMatchObject({
-      output: { answers: [[]] },
-      content: expect.stringContaining(
-        "Session ses_child no longer waits on this question: it was already dismissed in your session, so it carries on without the answers.",
-      ),
-      metadata: { relayed: "question_1", withdrawn: true },
-    })
-    expect(tool.forms.size).toBe(0)
-  })
-
-  test("the parent's linked question answered in a way the child's does not take: the parent is told to pass it on itself", async () => {
-    const { tool, ask } = await setUp()
-    const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
-    await settle()
-
-    formOf(tool, "ses_parent").answer([["Hi", "Hey"]])
-
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value.content).toContain(
-      'Passing these answers on to session ses_child failed (question 1 ("Greeting") takes one answer, not 2.); call courier_answer with requestID "question_1" to pass them on.',
-    )
-    expect(Exit.isSuccess(parentExit) && parentExit.value.metadata).toMatchObject({ relayed: "question_1", passed: false })
-    formOf(tool, "ses_child").answer([["Hi"]])
-    expect(Exit.isSuccess(await exitOf(child))).toBe(true)
-  })
-
-  test("stopped on both sides while the parent cannot be told: that is logged", async () => {
+  test("a child stopped while the parent cannot be told: that is logged", async () => {
     const { ports, told, ask } = await setUp()
     const logged: string[] = []
     ;(ports as any).log = (message: string) => logged.push(message)
     const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
     await settle()
     let attempts = 0
     ;(ports.session as any).synthetic = async () => {
@@ -577,13 +369,10 @@ describe("the question tool of a spawned session", () => {
 
     await Effect.runPromise(Fiber.interrupt(child))
     await settle()
-    expect(attempts).toBe(0)
-    await Effect.runPromise(Fiber.interrupt(parent))
-    await settle()
 
     expect(attempts).toBe(1)
     expect(told).toHaveLength(1)
-    expect(logged).toEqual(["courier question: could not pass on what happened to question_1: Error: server busy"])
+    expect(logged).toEqual(["courier question: could not settle question_1: Error: server busy"])
   })
 
   test("a child whose turn is stopped while it asks: the question stays, the parent is told, and the answer goes as a message", async () => {
@@ -599,6 +388,7 @@ describe("the question tool of a spawned session", () => {
     const stopped = notices(told, "stopped")
     expect(stopped).toHaveLength(1)
     expect(stopped[0].text).toContain('<courier from="ses_child" asks="question" request="question_1" stopped="true">')
+    expect(stopped[0]).toMatchObject({ sessionID: "ses_parent", delivery: "steer", resume: false, metadata: { stopped: "true", resume: false } })
     expect(await pendingQuestions(ports.storage, "ses_child")).toEqual([{ type: "question", requestID: "question_1", questions: greeting, stopped: true }])
 
     await noticeCutOff(ports)
@@ -607,78 +397,40 @@ describe("the question tool of a spawned session", () => {
     const answered = await answerQuestion(ports, "ses_parent", { sessionID: "ses_child", requestID: "question_1", answers: ["Hi"] })
     expect(answered).toMatchObject({ answered: true, by: "message" })
     expect(told.at(-1)).toMatchObject({ sessionID: "ses_child", delivery: "steer" })
+    expect(told.at(-1).resume).toBeUndefined()
+    expect(told.at(-1).metadata).toEqual({ source: "courier", from: "ses_parent", answers: "question_1" })
     expect(told.at(-1).text).toContain('<courier from="ses_parent" answers="question_1">\nYour question question_1 was cut off before it was answered')
     expect(told.at(-1).text).toContain('"Which greeting?"="Hi"')
     expect(store.has("question/question_1")).toBe(false)
   })
 
-  test("a child stopped while the parent asks the person: their answer still goes on, as a message", async () => {
-    const { told, tool, ask } = await setUp()
-    const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
-    await settle()
-
-    await Effect.runPromise(Fiber.interrupt(child))
-    await settle()
-    expect(notices(told, "stopped")).toEqual([])
-    formOf(tool, "ses_parent").answer([["Hello"]])
-
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value.content).toContain(
-      "passed on to session ses_child as a message, since its question had been cut off",
-    )
-    expect(told.at(-1).text).toContain('answers="question_1"')
-  })
-
-  test("stopped on both sides, as OpenCode's sweep does to one location: the parent is told once both have stopped", async () => {
-    const { told, ask } = await setUp()
-    const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
-    await settle()
-
-    await Effect.runPromise(Fiber.interrupt(child))
-    await Effect.runPromise(Fiber.interrupt(parent))
-    await settle()
-
-    expect(notices(told, "stopped")).toHaveLength(1)
-  })
-
-  test("a location closing withdraws both forms as if dismissed: the question is kept, and the next load tells the parent", async () => {
+  test("a location closing withdraws the form as if dismissed: the question is kept, and the next load tells the parent", async () => {
     const { ports, store, told, tool, ask, unload } = await setUp()
     const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
     await settle()
 
     unload()
     formOf(tool, "ses_child").dismiss()
-    formOf(tool, "ses_parent").dismiss()
     await exitOf(child)
-    await exitOf(parent)
     await settle()
 
     expect(told).toHaveLength(1)
     expect(store.has("question/question_1")).toBe(true)
     await noticeCutOff(ports)
     expect(told.at(-1).text).toContain('asks="question" request="question_1" restarted="true"')
+    expect(told.at(-1)).toMatchObject({ delivery: "steer", resume: false, metadata: { restarted: "true", resume: false } })
   })
 
-  test("a location closing withdraws both forms first and reports its shutdown right after: the question is kept, and the next load tells the parent", async () => {
+  test("a location closing withdraws the form first and reports its shutdown right after: the question is kept, and the next load tells the parent", async () => {
     const { advance, ports, store, told, tool, ask, unload, shutDown } = await setUp({ dismissalGraceMs: 200 })
     const child = ask("ses_child")
     await settle()
-    const parent = ask("ses_parent")
-    await settle()
 
     formOf(tool, "ses_child").dismiss()
-    formOf(tool, "ses_parent").dismiss()
     await settle()
     shutDown("/repo")
     unload()
     expect(Exit.isFailure(await exitOf(child))).toBe(true)
-    expect(Exit.isFailure(await exitOf(parent))).toBe(true)
     await settle()
     expect(relayState.closingWaiters.size).toBe(0)
     await advance(30_000)
@@ -906,79 +658,6 @@ describe("the question tool of a spawned session", () => {
     expect(store.has("question/question_1")).toBe(true)
     expect(await answerQuestion(ports, "ses_parent", input)).toMatchObject({ answered: false })
     expect(told.filter((item) => item.sessionID === "ses_child")).toHaveLength(1)
-  })
-
-  test("a child asking the same while the parent's question is already open: the parent is told how to pass the answer on", async () => {
-    const { tool, ask } = await setUp()
-    const parent = ask("ses_parent")
-    await settle()
-    const child = ask("ses_child")
-    await settle()
-
-    formOf(tool, "ses_parent").answer([["Hi"]])
-
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value.content).toContain(
-      'If you asked this for session ses_child (requestID "question_1"), these answers were not passed on by themselves',
-    )
-    await Effect.runPromise(Fiber.interrupt(child))
-  })
-
-  test("the parent listing the same options in another order is linked all the same", async () => {
-    const { tool, ask } = await setUp()
-    const child = ask("ses_child")
-    await settle()
-    const reordered = [{ ...greeting[0]!, options: [...greeting[0]!.options].reverse() }]
-
-    const parent = ask("ses_parent", reordered)
-    await settle()
-    formOf(tool, "ses_parent").answer([["Hey"]])
-
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value.metadata).toMatchObject({ relayed: "question_1", passed: true })
-    const childExit = await exitOf(child)
-    expect(Exit.isSuccess(childExit) && childExit.value.output).toEqual({ answers: [["Hey"]] })
-  })
-
-  test("labels a locale would rank as equal still match in any order", async () => {
-    const { tool, ask } = await setUp()
-    const accents = (labels: string[]) => [{ question: "Which spelling?", header: "Spelling", options: labels.map((label) => ({ label, description: "" })) }]
-    const labels = ["Zebra", "apple", "\u00e9", "e\u0301"]
-    const child = ask("ses_child", accents(labels))
-    await settle()
-
-    const parent = ask("ses_parent", accents([...labels].reverse()))
-    await settle()
-    formOf(tool, "ses_parent").answer([["apple"]])
-
-    const childExit = await exitOf(child)
-    expect(Exit.isSuccess(childExit) && childExit.value.output).toEqual({ answers: [["apple"]] })
-    await exitOf(parent)
-    expect([...labels].sort(byCodeUnit)).toEqual(["Zebra", "apple", "e\u0301", "\u00e9"])
-  })
-
-  test("the parent's own question with the same choices but other words is not linked", async () => {
-    const { tool, ask } = await setUp()
-    const yesNo = (question: string) => [{ question, header: "Confirm", options: [{ label: "Yes", description: "" }, { label: "No", description: "" }] }]
-    const child = ask("ses_child", yesNo("Delete the old branch?"))
-    await settle()
-
-    const parent = ask("ses_parent", yesNo("Push to main now?"))
-    await settle()
-    formOf(tool, "ses_parent").answer([["Yes"]])
-
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value.content).toContain(
-      'If you asked this for session ses_child (requestID "question_1"), these answers were not passed on by themselves: pass them on with courier_answer.',
-    )
-    expect(Exit.isSuccess(parentExit) && parentExit.value.metadata.passed).toBeUndefined()
-    expect(formOf(tool, "ses_child")).toBeDefined()
-    const again = ask("ses_parent", yesNo("delete  the old branch?"))
-    await settle()
-    formOf(tool, "ses_parent").answer([["No"]])
-    const childExit = await exitOf(child)
-    expect(Exit.isSuccess(childExit) && childExit.value.output).toEqual({ answers: [["No"]] })
-    await exitOf(again)
   })
 
   test("answered in the child's session while the parent is being told: the notices keep their order and nothing is left stored", async () => {
@@ -1303,7 +982,7 @@ describe("the question tool of a spawned session", () => {
   })
 
   test("a question of a child's child goes to the session at the top, which alone answers it", async () => {
-    const { ports, told, tool, ask } = await setUp()
+    const { ports, told, ask } = await setUp()
     await childStore(ports.storage).record({ sessionID: "ses_grandchild", parentID: "ses_child", title: "Sub task", directory: "/repo", isolated: false, createdAt: 2 })
     const grandchild = ask("ses_grandchild")
     await settle()
@@ -1317,12 +996,9 @@ describe("the question tool of a spawned session", () => {
     await settle()
     expect(told.filter((item) => item.text.includes(' asks="question"')).map((item) => item.sessionID)).toEqual(["ses_parent", "ses_parent"])
 
-    const parent = ask("ses_parent")
-    await settle()
-    formOf(tool, "ses_parent").answer([["Hey"]])
+    expect(await answerQuestion(ports, "ses_parent", { sessionID: "ses_grandchild", requestID: "question_1", answers: ["Hey"] })).toMatchObject({ answered: true, by: "result" })
     const grandchildExit = await exitOf(grandchild)
     expect(Exit.isSuccess(grandchildExit) && grandchildExit.value.output).toEqual({ answers: [["Hey"]] })
-    await exitOf(parent)
     await Effect.runPromise(Fiber.interrupt(middle))
   })
 })
@@ -1331,22 +1007,18 @@ describe("the question of a roster entry with native: true, as 1.1.0 wrote it", 
   const stored = (ports: QuestionPorts, sessionID = "ses_child", parentID = "ses_parent") =>
     childStore(ports.storage).record({ sessionID, parentID, title: "Fix the bug", directory: "/repo", isolated: false, createdAt: 1, native: true })
 
-  test("is relayed and linked like any child's: the parent's own question passes the person's answer on", async () => {
-    const { ports, store, told, tool, ask } = await setUp()
+  test("is relayed like any child's: the top is told the person answers it, and their answer reaches the child's call", async () => {
+    const { ports, store, told, ask } = await setUp()
     await stored(ports)
     const child = ask("ses_child")
     await settle()
 
     expect(told).toHaveLength(1)
     expect(told[0].text).toContain('<courier from="ses_child" asks="question" request="question_1">')
-    expect(told[0].text).toContain('{"questions"')
+    expect(told[0].text).toContain("The person answers it themselves, in their terminal, where the question opens by itself")
     expect(store.get("question/question_1")).not.toHaveProperty("native")
 
-    const parent = ask("ses_parent")
-    await settle()
-    formOf(tool, "ses_parent").answer([["Hi"]])
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value.content).toContain("passed on to session ses_child")
+    expect(await answerForPerson(ports, { sessionID: "ses_child", requestID: "question_1", answers: [["Hi"]] })).toMatchObject({ answered: true, by: "result" })
     const childExit = await exitOf(child)
     expect(Exit.isSuccess(childExit) && childExit.value.output).toEqual({ answers: [["Hi"]] })
     await settle()
@@ -1378,7 +1050,7 @@ describe("the question of a roster entry with native: true, as 1.1.0 wrote it", 
 
     expect(told).toHaveLength(1)
     expect(told[0].text).toContain('<courier from="ses_child" asks="question" request="question_a" restarted="true">')
-    expect(told[0].text).toContain('{"questions"')
+    expect(told[0].text).toContain("which reaches it as a message and wakes it")
     expect(await answerQuestion(ports, "ses_parent", { sessionID: "ses_child", requestID: "question_a", answers: [["Hi"]] })).toMatchObject({ answered: true, by: "message" })
   })
 })
@@ -1509,30 +1181,11 @@ describe("a question answered by the person in the TUI's asks inbox", () => {
     expect(settled[0].text).toContain('"Which greeting?"="Hi"')
     expect(settled[0].text).toContain('The question question_1 of this session, "Fix the bug", was answered by the person (')
     expect(settled[0].text).not.toContain("in its own session")
-    expect(settled[0].text).toContain("so it no longer waits on you")
+    expect(settled[0].text).toContain("so it no longer waits.")
+    expect(settled[0]).toMatchObject({ delivery: "steer", resume: false, description: "Fix the bug no longer asks a question", metadata: { answered: "elsewhere", resume: false } })
     expect(relayState.questions.size).toBe(0)
     expect((await answerQuestion(ports, "ses_parent", { ...input, answers: ["Hey"] })).answered).toBe(false)
     expect(told).toHaveLength(2)
-  })
-
-  test("while the parent asks the person the same, its question is withdrawn instead, and no notice follows", async () => {
-    const { ports, told, ask } = await setUp()
-    const child = ask("ses_child")
-    await settle()
-    const parent = ask("ses_parent")
-    await settle()
-
-    expect((await answerForPerson(ports, input)).answered).toBe(true)
-
-    expect(Exit.isSuccess(await exitOf(child))).toBe(true)
-    const parentExit = await exitOf(parent)
-    expect(Exit.isSuccess(parentExit) && parentExit.value).toMatchObject({
-      output: { answers: [["Hi"]] },
-      content: expect.stringContaining("Session ses_child no longer waits on this question: it was answered by the person ("),
-      metadata: { relayed: "question_1", withdrawn: true },
-    })
-    await settle()
-    expect(told).toHaveLength(1)
   })
 
   test("a cut-off question gets the answer as a message, and the parent one notice", async () => {
@@ -1548,6 +1201,7 @@ describe("a question answered by the person in the TUI's asks inbox", () => {
 
     expect(told.filter((item) => item.sessionID === "ses_child").map((item) => item.text)).toEqual([expect.stringContaining('"Which greeting?"="Hi"')])
     expect(notices(told, "answered")).toHaveLength(1)
+    expect(notices(told, "answered")[0].resume).toBe(false)
   })
 
   test("a parent never told about the question is not told it is settled", async () => {
@@ -1579,12 +1233,219 @@ describe("a question answered by the person in the TUI's asks inbox", () => {
   })
 })
 
+describe("a question nobody answers", () => {
+  test("is closed after a minute with no terminal seen on its tree: the child's call returns without answers, and the parent is told once, without a wake", async () => {
+    const { advance, ports, store, told, tool, ask, presence, watched } = await setUp()
+    const child = ask("ses_child", [...greeting, ...toppings])
+    await settle()
+    expect(watched()).toBe(1)
+
+    await advance(UNATTENDED_MS - 1)
+    expect(tool.forms.size).toBe(1)
+    await advance(1)
+
+    const exit = await exitOf(child)
+    expect(Exit.isSuccess(exit) && exit.value).toEqual({
+      output: { answers: [[], []] },
+      content: UNATTENDED_QUESTION,
+      metadata: { answers: [[], []], relayed: "question_1", unattended: true },
+    })
+    expect(UNATTENDED_QUESTION).toBe(
+      "Courier closed this question without an answer: nobody answered it, and no terminal had a session of this tree open for a minute. Carry on without the answers, or report back with courier_send to the session that started you why you cannot.",
+    )
+    expect(tool.cancelled).toHaveLength(1)
+    await settle()
+    expect(told.map((item) => item.sessionID)).toEqual(["ses_parent", "ses_parent"])
+    expect(told[1]).toMatchObject({ delivery: "steer", resume: false, description: "Fix the bug no longer asks a question" })
+    expect(told[1].metadata).toEqual({ source: "courier", from: "ses_child", requestID: "question_1", answered: "unattended", request: "question_1", resume: false })
+    expect(told[1].text).toStartWith('<courier from="ses_child" answered="unattended" request="question_1">')
+    expect(told[1].text).toContain("was closed by courier without an answer: nobody answered it, and no terminal had a session of this tree open for a minute")
+    expect(store.has("question/question_1")).toBe(false)
+    expect(relayState.questions.size).toBe(0)
+    expect(presence.watches.size).toBe(0)
+    expect(await pendingQuestions(ports.storage, "ses_child")).toEqual([])
+    expect((await answerForPerson(ports, { sessionID: "ses_child", requestID: "question_1", answers: [["Hi"], []] })).answered).toBe(false)
+    await advance(10 * UNATTENDED_MS)
+    expect(told).toHaveLength(2)
+  })
+
+  test("waits as long as a terminal is seen on its tree, and is closed a minute after the last time one was", async () => {
+    const { advance, ports, told, tool, ask, presence } = await setUp()
+    const child = ask("ses_child")
+    await settle()
+
+    for (let seen = 0; seen < 12; seen++) {
+      await advance(15_000)
+      terminalSeen(presence, "ses_parent", ports.now())
+    }
+    expect(tool.forms.size).toBe(1)
+    expect(notices(told, "answered")).toEqual([])
+    terminalSeen(presence, "ses_elsewhere", ports.now() + 30_000)
+
+    await advance(UNATTENDED_MS - 1)
+    expect(tool.forms.size).toBe(1)
+    await advance(1)
+
+    const exit = await exitOf(child)
+    expect(Exit.isSuccess(exit) && exit.value.content).toBe(UNATTENDED_QUESTION)
+    await settle()
+    expect(notices(told, "answered").map((item) => item.metadata.answered)).toEqual(["unattended"])
+  })
+
+  test("a question of a child's child is kept by a terminal on the session at the top", async () => {
+    const { advance, ports, tool, ask, presence } = await setUp()
+    await childStore(ports.storage).record({ sessionID: "ses_grandchild", parentID: "ses_child", title: "Sub task", directory: "/repo", isolated: false, createdAt: 2 })
+    const grandchild = ask("ses_grandchild")
+    await settle()
+
+    await advance(50_000)
+    terminalSeen(presence, "ses_child", ports.now())
+    terminalSeen(presence, "ses_parent", ports.now())
+    await advance(59_999)
+    expect(tool.forms.size).toBe(1)
+    await advance(1)
+
+    expect(Exit.isSuccess(await exitOf(grandchild))).toBe(true)
+  })
+
+  test("answered first, by the person or in its own session, it is not closed", async () => {
+    const { advance, ports, told, tool, ask, presence, watched } = await setUp()
+    const first = ask("ses_child")
+    await settle()
+    await advance(30_000)
+    expect((await answerForPerson(ports, { sessionID: "ses_child", requestID: "question_1", answers: [["Hi"]] })).answered).toBe(true)
+    const firstExit = await exitOf(first)
+    expect(Exit.isSuccess(firstExit) && firstExit.value.output).toEqual({ answers: [["Hi"]] })
+    expect(watched()).toBe(0)
+
+    const second = ask("ses_child")
+    await settle()
+    expect(watched()).toBe(1)
+    formOf(tool, "ses_child").answer([["Hey"]])
+    await exitOf(second)
+    await settle()
+    expect(watched()).toBe(0)
+    expect(presence.watches.size).toBe(0)
+
+    await advance(10 * UNATTENDED_MS)
+    expect(notices(told, "answered").map((item) => item.metadata.answered)).toEqual(["elsewhere", "elsewhere"])
+  })
+
+  test("a question whose call was cut off is not closed: it stays answerable, and no message wakes the child", async () => {
+    const { advance, ports, store, told, ask, presence, watched } = await setUp()
+    const child = ask("ses_child")
+    await settle()
+    const question = relayState.questions.get("question_1")!
+    await Effect.runPromise(Fiber.interrupt(child))
+    await settle()
+    expect(watched()).toBe(0)
+    expect(presence.watches.size).toBe(0)
+
+    await advance(10 * UNATTENDED_MS)
+    expect(await closeUnattended(ports, question)).toBe(false)
+
+    expect(told.filter((item) => item.sessionID === "ses_child")).toEqual([])
+    expect(notices(told, "answered")).toEqual([])
+    expect(store.has("question/question_1")).toBe(true)
+    expect(await pendingQuestions(ports.storage, "ses_child")).toEqual([{ type: "question", requestID: "question_1", questions: greeting, stopped: true }])
+    expect(await answerForPerson(ports, { sessionID: "ses_child", requestID: "question_1", answers: [["Hi"]] })).toMatchObject({ answered: true, by: "message" })
+  })
+
+  test("a call cut off as the minute is up is not answered by a message, and the parent is not told it was closed", async () => {
+    const { ports, told, ask } = await setUp()
+    const child = ask("ses_child")
+    await settle()
+    const question = relayState.questions.get("question_1")!
+    const call = question.call!
+    question.call = async () => false
+
+    expect(await closeUnattended(ports, question)).toBe(false)
+
+    expect(told.filter((item) => item.sessionID === "ses_child")).toEqual([])
+    expect(notices(told, "answered")).toEqual([])
+    expect(relayState.answered.has("question_1")).toBe(false)
+    question.call = call
+    await Effect.runPromise(Fiber.interrupt(child))
+  })
+
+  test("a question already answered is not closed, and closing one twice tells the parent once", async () => {
+    const { ports, told, ask } = await setUp()
+    const child = ask("ses_child")
+    await settle()
+    const question = relayState.questions.get("question_1")!
+
+    expect(await Promise.all([closeUnattended(ports, question), closeUnattended(ports, question)])).toEqual([true, false])
+    const exit = await exitOf(child)
+    expect(Exit.isSuccess(exit) && exit.value.metadata).toMatchObject({ unattended: true })
+    await settle()
+    expect(await closeUnattended(ports, question)).toBe(false)
+
+    expect(notices(told, "answered")).toHaveLength(1)
+  })
+
+  test("a parent never told about the question is not told it was closed, and a close that fails is logged", async () => {
+    const { advance, ports, told, ask } = await setUp()
+    const logged: string[] = []
+    ;(ports as any).log = (message: string) => logged.push(message)
+    const synthetic = ports.session.synthetic
+    ;(ports.session as any).synthetic = async () => {
+      throw new Error("server busy")
+    }
+    const child = ask("ses_child")
+    await settle()
+    ;(ports.session as any).synthetic = synthetic
+
+    await advance(UNATTENDED_MS)
+
+    const exit = await exitOf(child)
+    expect(Exit.isSuccess(exit) && exit.value.content).toBe(UNATTENDED_QUESTION)
+    await settle()
+    expect(told).toEqual([])
+    expect(logged).toEqual(["courier question: could not tell ses_parent about question_1: Error: server busy"])
+
+    const second = ask("ses_child")
+    await settle()
+    relayState.questions.get("question_2")!.call = () => Promise.reject(new Error("call lost"))
+    await advance(UNATTENDED_MS)
+    expect(logged.at(-1)).toBe("courier question: could not close question_2, which nobody answered: Error: call lost")
+    await Effect.runPromise(Fiber.interrupt(second))
+  })
+
+  test("a question whose form was never shown is not watched", async () => {
+    const { ask, watched } = await setUp()
+    formShownOff()
+    const child = ask("ses_child")
+    await settle()
+
+    expect(watched()).toBe(0)
+    await Effect.runPromise(Fiber.interrupt(child))
+  })
+
+  test("a question of a session courier_spawn did not start is not watched", async () => {
+    const { advance, tool, ask, watched } = await setUp()
+    const other = ask("ses_other")
+    await settle()
+
+    expect(watched()).toBe(0)
+    await advance(10 * UNATTENDED_MS)
+    expect(tool.forms.size).toBe(1)
+    await Effect.runPromise(Fiber.interrupt(other))
+  })
+})
+
 describe("the line a question shows in the top session", () => {
   const line = async (title: string) => {
     const { ports, told } = await setUp()
     await tell(ports, { requestID: "question_1", sessionID: "ses_child", top: "ses_parent", title, questions: greeting, askedAt: 1 }, "text", { asks: "question" })
     return told[0].description
   }
+
+  test("says when the question is settled", async () => {
+    const { ports, told } = await setUp()
+    await tell(ports, { requestID: "question_1", sessionID: "ses_child", top: "ses_parent", title: "Fix the bug", questions: greeting, askedAt: 1 }, "text", { answered: "elsewhere" }, { settled: true })
+    expect(told[0].description).toBe("Fix the bug no longer asks a question")
+    expect(told[0]).toMatchObject({ delivery: "steer", resume: false, metadata: { resume: false } })
+  })
 
   test("names the session by its title, and by its id where there is none", async () => {
     expect(await line("Fix the bug")).toBe("Fix the bug asks a question")

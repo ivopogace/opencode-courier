@@ -3,23 +3,37 @@ import { claim } from "../platform/bounded.js"
 import type { EventModule, EventType, HostEvent } from "../platform/events.js"
 import { allEntries, lineage, nameOfSession } from "../tree/index.js"
 import { reportForm, reportFormSettled, type FormCreated, type FormSettled } from "./form.js"
-import { listEverywhere, type PermissionAsked, type PermissionReplied } from "./permission.js"
+import { listEverywhere, refuseUnattended, type PermissionAsked, type PermissionReplied } from "./permission.js"
 import { topOf, type PersonPorts, type PersonState } from "./ports.js"
+import { refusedUnattended, stopWatching, watchUnattended } from "./presence.js"
 import { eventsFollowed, eventsLeft, formShown, formsMayHaveBeenMissed, locationClosing } from "./question/index.js"
 import { permissionNotice, permissionSettledNotice } from "./text.js"
+
+function watchRequest(ports: PersonPorts, state: PersonState, request: PermissionAsked["data"], top: string) {
+  const { presence } = state
+  watchUnattended(presence, ports.now, { id: request.id, top, since: ports.now() }, () => {
+    refuseUnattended(ports, (requestID) => refusedUnattended(presence, requestID), request).catch((error: unknown) => {
+      presence.refused.delete(request.id)
+      ports.log(`courier watch: could not refuse ${request.id}, which nobody answered: ${String(error)}`)
+    })
+  })
+}
 
 export async function reportAsked(ports: PersonPorts, state: PersonState, event: PermissionAsked) {
   if (!claim(state.seen, event.id)) return []
   const request = event.data
   const chain = await lineage(ports.storage, request.sessionID)
-  if (!chain.length || state.answered.has(request.id) || !claim(state.waiting, request.id)) return []
+  if (!chain.length || state.answered.has(request.id)) return []
+  watchRequest(ports, state, request, topOf(chain))
+  if (!claim(state.waiting, request.id)) return []
   const startedBy = chain.length > 1 ? chain[0]!.parentID : undefined
   await ports.session.synthetic({
     sessionID: topOf(chain),
     text: envelope(request.sessionID, permissionNotice(chain[0]!.title, request, startedBy), { asks: "permission", request: request.id }),
     description: `${nameOfSession(chain[0]!.title, request.sessionID)} asks for permission`,
-    metadata: { source: "courier", from: request.sessionID, asks: "permission", requestID: request.id },
+    metadata: { source: "courier", from: request.sessionID, asks: "permission", requestID: request.id, resume: false },
     delivery: "steer",
+    resume: false,
   })
   return [topOf(chain)]
 }
@@ -27,6 +41,8 @@ export async function reportAsked(ports: PersonPorts, state: PersonState, event:
 export async function reportReplied(ports: PersonPorts, state: PersonState, event: PermissionReplied) {
   if (!claim(state.seen, event.id)) return []
   const { sessionID, requestID, reply } = event.data
+  stopWatching(state.presence, requestID)
+  const unattended = state.presence.refused.delete(requestID)
   if (!state.waiting.delete(requestID)) {
     claim(state.answered, requestID)
     return []
@@ -35,9 +51,13 @@ export async function reportReplied(ports: PersonPorts, state: PersonState, even
   if (!chain.length) return []
   await ports.session.synthetic({
     sessionID: topOf(chain),
-    text: envelope(sessionID, permissionSettledNotice(chain[0]!.title, requestID, reply), { answered: reply, request: requestID }),
+    text: envelope(sessionID, permissionSettledNotice(chain[0]!.title, requestID, unattended ? "unattended" : reply), {
+      answered: reply,
+      request: requestID,
+      ...(unattended ? { unattended: "true" } : {}),
+    }),
     description: `${nameOfSession(chain[0]!.title, sessionID)} no longer asks for permission`,
-    metadata: { source: "courier", from: sessionID, answered: reply, requestID, resume: false },
+    metadata: { source: "courier", from: sessionID, answered: reply, requestID, ...(unattended ? { unattended: true } : {}), resume: false },
     delivery: "steer",
     resume: false,
   })

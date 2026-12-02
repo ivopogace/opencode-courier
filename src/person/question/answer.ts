@@ -1,5 +1,5 @@
 import { Deferred, Effect, Semaphore } from "effect"
-import type { Answers, Asked, Outcome, Prompt, Question, QuestionPorts, Withdrawal } from "./types.js"
+import type { Answers, Asked, Elsewhere, Outcome, Prompt, Question, QuestionPorts } from "./types.js"
 import { envelope } from "../../kernel/protocol.js"
 import { cutOffAnswer, questionNotice, questionSettledNotice, type CutOff } from "../text.js"
 import { allEntries, answeringTop, lineageIn, nameOfSession, RETENTION_MS, type RosterStorage } from "../../tree/index.js"
@@ -18,13 +18,20 @@ export type QuestionAnswered =
       readonly answers: Answers
     }
 
-export async function tell(ports: QuestionPorts, asked: Asked, text: string, attributes: Record<string, string>) {
+export interface Telling {
+  readonly settled?: boolean
+  readonly wakes?: boolean
+}
+
+export async function tell(ports: QuestionPorts, asked: Asked, text: string, attributes: Record<string, string>, { settled = false, wakes = false }: Telling = {}) {
+  const metadata = { source: "courier", from: asked.sessionID, requestID: asked.requestID, ...attributes }
   await ports.session.synthetic({
     sessionID: asked.top,
     text: envelope(asked.sessionID, text, attributes),
-    description: `${nameOfSession(asked.title, asked.sessionID)} asks a question`,
-    metadata: { source: "courier", from: asked.sessionID, requestID: asked.requestID, ...attributes },
+    description: `${nameOfSession(asked.title, asked.sessionID)} ${settled ? "no longer asks" : "asks"} a question`,
+    metadata: wakes ? metadata : { ...metadata, resume: false },
     delivery: "steer",
+    ...(wakes ? {} : { resume: false }),
   })
 }
 
@@ -65,19 +72,8 @@ const holding = <A, E>(id: string, ms: number, effect: Effect.Effect<A, E>): Eff
       }),
   )
 
-export interface Linked {
-  readonly withdrawal: Withdrawal
-  linked: boolean
-}
-
-export const deliver = (
-  ports: QuestionPorts,
-  asked: Asked,
-  outcome: Outcome,
-  given?: Linked,
-): Effect.Effect<"result" | "message" | undefined, unknown> =>
+export const deliver = (ports: QuestionPorts, asked: Asked, outcome: Outcome): Effect.Effect<"result" | "message" | undefined, unknown> =>
   Effect.suspend(() => {
-    const linked = given ?? { withdrawal: { by: "top", outcome }, linked: false }
     const id = asked.requestID
     const wait = ports.timing.passingWaitMs
     const since = ports.now()
@@ -91,7 +87,7 @@ export const deliver = (
           yield* within(under, left())
         }
         if (shared.answered.has(id)) return undefined
-        const passing = passOn(ports, asked, outcome, linked)
+        const passing = passOn(ports, asked, outcome)
         shared.passing.set(id, passing)
         yield* within(passing, wait).pipe(
           Effect.ensuring(
@@ -108,21 +104,15 @@ export const deliver = (
     )
   })
 
-function withdraw(known: Question, linked: Linked) {
-  if (!known.link) return
-  linked.linked = true
-  known.link(linked.withdrawal)
-}
-
-async function passOn(ports: QuestionPorts, asked: Asked, outcome: Outcome, linked: Linked) {
+async function passOn(ports: QuestionPorts, asked: Asked, outcome: Outcome) {
   const id = asked.requestID
   let known = shared.questions.get(id)
   if (known?.call && (await known.call(outcome))) {
     claim(shared.answered, id)
     shared.questions.delete(id)
-    withdraw(known, linked)
     return "result" as const
   }
+  if (!("answers" in outcome)) return undefined
   if (known) {
     await known.settling
     if (shared.questions.get(id) !== known) return undefined
@@ -132,10 +122,9 @@ async function passOn(ports: QuestionPorts, asked: Asked, outcome: Outcome, link
     known = { ...stored }
     shared.questions.set(id, known)
   }
-  await sendAnswer(ports, asked, outcome)
+  await sendAnswer(ports, asked, outcome.answers)
   claim(shared.answered, id)
   shared.questions.delete(id)
-  withdraw(known, linked)
   await forget(ports, asked)
   return "message" as const
 }
@@ -150,10 +139,10 @@ export async function forget(ports: QuestionPorts, asked: Asked) {
   }
 }
 
-async function sendAnswer(ports: QuestionPorts, asked: Asked, outcome: Outcome) {
+async function sendAnswer(ports: QuestionPorts, asked: Asked, answers: Answers) {
   await ports.session.synthetic({
     sessionID: asked.sessionID,
-    text: envelope(asked.top, cutOffAnswer(asked, outcome), { answers: asked.requestID, ...("answers" in outcome ? {} : { dismissed: "true" }) }),
+    text: envelope(asked.top, cutOffAnswer(asked, answers), { answers: asked.requestID }),
     description: `Answer from ${asked.top}`,
     metadata: { source: "courier", from: asked.top, answers: asked.requestID },
     delivery: "steer",
@@ -170,22 +159,33 @@ export async function answerQuestion(ports: QuestionPorts, callerID: string, inp
   return by ? { sessionID, requestID, answered: true, by, answers } : { sessionID, requestID, answered: false }
 }
 
+async function tellSettled(ports: QuestionPorts, asked: Asked, how: Elsewhere, relaying: Promise<boolean> | undefined) {
+  const told = !relaying || (await run(within(relaying, ports.timing.relayWaitMs))) === true
+  if (!told) return
+  const answered = how.by === "child" ? "elsewhere" : how.by
+  await tell(ports, asked, questionSettledNotice(asked, how), { answered, request: asked.requestID }, { settled: true }).catch((error: unknown) =>
+    ports.log(`courier question: could not tell ${asked.top} that ${asked.requestID} is settled: ${String(error)}`),
+  )
+}
+
 export async function answerForPerson(ports: QuestionPorts, input: QuestionAnswerInput): Promise<QuestionAnswered> {
   const { sessionID, requestID } = input
   const known = shared.questions.get(requestID)
   const asked: Stored | undefined = known ?? ((await ports.storage.get(keyOf(requestID))) as Stored | undefined)
   if (asked?.sessionID !== sessionID || asked.answered) return { sessionID, requestID, answered: false }
   const answers = normalize(asked, input.answers)
-  const settled = { by: "child", answers, via: "inbox" } as const
-  const linked: Linked = { withdrawal: settled, linked: false }
-  const by = await run(deliver(ports, asked, { answers }, linked))
+  const by = await run(deliver(ports, asked, { answers }))
   if (!by) return { sessionID, requestID, answered: false }
-  const told = !known?.relaying || (await run(within(known.relaying, ports.timing.relayWaitMs))) === true
-  if (!linked.linked && told)
-    await tell(ports, asked, questionSettledNotice(asked, settled), { answered: "elsewhere", request: requestID }).catch((error: unknown) =>
-      ports.log(`courier question: could not tell ${asked.top} that ${requestID} is settled: ${String(error)}`),
-    )
+  await tellSettled(ports, asked, { by: "child", answers, via: "inbox" }, known?.relaying)
   return { sessionID, requestID, answered: true, by, answers }
+}
+
+export async function closeUnattended(ports: QuestionPorts, question: Question) {
+  if (!question.call) return false
+  const by = await run(deliver(ports, question, { unattended: true }))
+  if (!by) return false
+  await tellSettled(ports, question, { by: "unattended" }, question.relaying)
+  return true
 }
 
 export async function asksQuestion(ports: { readonly storage: RosterStorage }, sessionID: string) {
@@ -218,7 +218,7 @@ export async function noticeCutOff(ports: QuestionPorts) {
   const work: Promise<unknown>[] = []
   for (const asked of stored) {
     const known = shared.questions.get(asked.requestID)
-    if (known?.call || known?.link || known?.settling || shared.passing.has(asked.requestID)) {
+    if (known?.call || known?.settling || shared.passing.has(asked.requestID)) {
       kept++
       continue
     }

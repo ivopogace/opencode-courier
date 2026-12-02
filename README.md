@@ -46,8 +46,8 @@ top session's view. Use it when a child's final answer is all you need. Courier 
   branch, commits and checks of its work.
 - **Waking an idle session.** A message or a schedule starts a new turn.
 - **Parallel edits.** `isolate: true` gives a child its own git worktree and branch to merge.
-- **Asks reach you.** A child's permission requests and questions come to you through the top
-  session. Only you approve a request, in OpenCode's own prompt.
+- **Asks reach you.** A child's permission request or question opens in your terminal by itself,
+  named after the child. You answer the child's own request, and no model spends a turn on it.
 - **Trees.** A child may start sessions of its own, within limits you set, with no change to
   OpenCode's config.
 
@@ -121,7 +121,7 @@ form. Its one option, `"animations": false`, keeps the tree panel still.
 | `courier_tree` | One look at the whole tree of sessions a session started, directly or through others. |
 | `courier_stop` | Stops a session below you and everything under it. |
 | `courier_cleanup` | Removes an isolated child's worktree and forgets the child. |
-| `courier_answer` | Proposes an answer to a child's permission request, or passes on your answer to its question. |
+| `courier_answer` | Refuses a child's permission request with a reason, or passes on an answer you typed into the chat. |
 | `courier_later` / `courier_cancel` | Schedules a message for a session, or drops one. |
 
 A session that cannot start sessions (one at `maxDepth`, or an OpenCode subagent in a tree) is
@@ -132,7 +132,8 @@ behaviour: [the reference](docs/reference.md#the-tools).
 
 - **Footer:** `courier 1 waiting on you · 2 running · 1 idle`.
 - **`/courier tree`:** a panel with the tree, its root as the first row. `enter` opens a session, `s` stops it and tells the top session, `q` closes.
-- **`ctrl+x k`** or **`/asks`:** every ask waiting on you in the tree, answered in a dialog.
+- **Asks:** a child's permission request or question opens its dialog by itself. **`ctrl+x k`** or
+  **`/asks`** lists every ask waiting on you in the tree.
 
 More: [in the terminal](docs/reference.md#in-the-terminal).
 
@@ -141,8 +142,9 @@ More: [in the terminal](docs/reference.md#in-the-terminal).
 - Keep `opencode service start` running, so sessions can be woken while you are away. Run one
   OpenCode server per data directory ([why](docs/reference.md#two-servers-on-one-data-directory)).
 - Allow up front what the work needs, and the `question` tool if children should ask you. A
-  child's approval prompt waits for you, and the top session's own prompts stall the whole tree
-  (allow `bun run *` or `npm run *` and `git`).
+  child's ask waits for you while a terminal has its tree open, and is refused after a minute
+  without one; the top session's own prompts stall the whole tree (allow `bun run *` or
+  `npm run *` and `git`).
 - Choose a web search provider before children search, or the first one shows you a form.
 - Use `isolate: true` when children edit files in parallel. The worktree starts from the last
   commit, so keep providers in the global config or commit `opencode.json`.

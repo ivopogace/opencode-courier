@@ -835,6 +835,7 @@ describe("watchChildren", () => {
       "Fix the bug asks for permission",
       "Fix the bug no longer asks for permission",
     ])
+    expect(sent.map((notice: any) => notice.resume)).toEqual([undefined, false, false])
   })
 
   test("a sub-orchestrator's turn that ends without a report is told of, whatever a group key of an earlier release holds for it", async () => {

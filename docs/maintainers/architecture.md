@@ -106,6 +106,28 @@ The host facts behind this are in [plugin-api-notes.md](plugin-api-notes.md#the-
   later than `idle`, leaves the message to that running turn; otherwise it re-sends. Without `busy`
   only a transcript actually read marks it running, so a failed read re-sends.
 
+## Asks without a terminal
+
+`person/presence.ts` decides when nobody is there to answer an ask. It keeps, per process, when a
+terminal last read each tree's asks (`terminals`, shared by every copy, keyed by the tree's top),
+and one timer per waiting permission request or question call, held by the copy that saw it asked.
+
+- An ask is refused once `UNATTENDED_MS` has passed since it was asked and since a terminal was
+  last seen on its tree. A timer that fires earlier sets itself again for the rest.
+- The `asks` RPC marks the top as seen. The terminal part calls it for the open session every
+  `WATCH_MS`, also while a dialog is open, so an ask the person is looking at is never refused.
+- A permission request is refused through the permission domain that lists it, with `UNATTENDED`;
+  the `permission.replied` that follows sends the top its note, which names the refusal because the
+  request id is in `refused`. A question is closed through its waiting call, as an answer is passed.
+  A question whose call was cut off has no timer: closing it would wake a stopped session.
+- A question dismissed in the child's own session, or whose call failed, ends the child's turn
+  while the relay still holds the question for the dismissal grace, so the silent-end rule reads
+  the child as waiting and tells nobody. Its settled note is therefore the one question note that
+  wakes the top.
+- Requests relayed again on a (re)subscribe get a timer if they have none, counted from then.
+- The state is memory, not storage: a server answers only its own requests, so a terminal attached
+  to another server on the same data directory could not answer them either.
+
 ## Instruction entries
 
 The courier writes two [keyed session instructions](plugin-api-notes.md#keyed-session-instructions):

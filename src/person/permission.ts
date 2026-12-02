@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin"
 import { describeFailure } from "../kernel/protocol.js"
-import { REJECTED, refusedText } from "./text.js"
+import { REJECTED, refusedText, UNATTENDED } from "./text.js"
 import { answeringTop, type Pending, type RosterStorage } from "../tree/index.js"
 
 export const REPLIES = ["once", "always", "reject"] as const
@@ -78,7 +78,7 @@ export async function asksPermission(ports: { readonly permissions: () => Iterab
   return (await listEverywhere([...ports.permissions()], sessionID)).some((found) => found.requests.length > 0)
 }
 
-async function locate(ports: AnswerPorts, sessionID: string, requestID: string) {
+async function locate(ports: Pick<AnswerPorts, "permissions">, sessionID: string, requestID: string) {
   const listed = await listEverywhere(ports.permissions(), sessionID)
   for (const { domain, requests } of listed) {
     const request = requests.find((item) => item.id === requestID)
@@ -120,7 +120,7 @@ async function askCaller(ports: AnswerPorts, callerID: string, request: Permissi
 
 function proposalOf(reply: string): Proposal {
   if ((PROPOSALS as readonly string[]).includes(reply)) return reply as Proposal
-  const always = reply === "always" ? ": courier_answer grants no standing rule; the person grants one in OpenCode's own prompt, in the asking session or the asks inbox" : ""
+  const always = reply === "always" ? ": courier_answer grants no standing rule; the person grants one where the request opens for them, in their terminal" : ""
   throw new Error(`reply must be once or reject, not "${reply}"${always}.`)
 }
 
@@ -160,6 +160,14 @@ export async function answer(ports: AnswerPorts, waiting: Waiting, callerID: str
   await passOn(ports, waiting, found, { sessionID, requestID, decision: refused === undefined ? reply : "reject", ...(message ? { message } : {}) })
   if (refused !== undefined) throw new Error(refusedText(sessionID, requestID, refused))
   return { sessionID, requestID, reply, answered: true }
+}
+
+export async function refuseUnattended(ports: Pick<AnswerPorts, "permissions">, refused: (requestID: string) => void, request: Pick<PermissionRequest, "id" | "sessionID">) {
+  const found = await locate(ports, request.sessionID, request.id)
+  if (!found) return false
+  refused(request.id)
+  await found.domain.reply({ sessionID: request.sessionID, requestID: request.id, decision: "reject", message: UNATTENDED })
+  return true
 }
 
 export function passedOn(metadata: Readonly<Record<string, unknown>> | undefined) {

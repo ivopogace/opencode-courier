@@ -6,6 +6,7 @@ export function resetHub() {
   sharedState<SpawnGate>("spawning", () => ({ reserved: new Set(), turn: Promise.resolve() })).reserved.clear()
   sharedState("inbox", () => new Map<string, string>()).clear()
   sharedState("formsShown", () => new Map<string, unknown>()).clear()
+  sharedState("terminals", () => new Map<string, number>()).clear()
   hub.claimed.clear()
   hub.watched.seen.clear()
   hub.watched.waiting.clear()

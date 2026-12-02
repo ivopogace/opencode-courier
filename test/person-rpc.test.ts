@@ -5,10 +5,12 @@ import { reportAsked, reportReplied } from "../src/person/events.js"
 import { reportForm, reportFormSettled } from "../src/person/form.js"
 import { shared as relayState } from "../src/person/question/shared.js"
 import { stopRelay } from "../src/person/question/runtime.js"
+import { createPresence, terminalSeen } from "../src/person/presence.js"
 import type { QuestionPorts } from "../src/person/question/index.js"
 import { RETENTION_MS } from "../src/tree/roster.js"
 import { childStore } from "../src/tree/store.js"
 import { resetHub } from "./fixtures/reset.js"
+import { fakeClock } from "./fixtures/clock.js"
 import { asked, child, fakePorts, fresh, replied, settled, shown } from "./fixtures/events.js"
 
 afterEach(async () => {
@@ -31,6 +33,8 @@ const greeting = [{ question: "Which greeting?", header: "Greeting", options: [{
 async function setUp() {
   const store = new Map<string, unknown>()
   const told: any[] = []
+  const time = { now: 1_000_000 }
+  const presence = createPresence(fakeClock().clock, new Map())
   const questions = {
     storage: {
       get: async (key: string) => store.get(key),
@@ -42,9 +46,10 @@ async function setUp() {
     },
     session: { synthetic: async (input: unknown) => (told.push(input), { id: "msg" }) },
     directory: "/repo",
-    now: () => 1_000_000,
+    now: () => time.now,
     timing: { closingGraceMs: 0, passingWaitMs: 1_000, relayWaitMs: 1_000, dismissalGraceMs: 0 },
     newID: () => "question_x",
+    presence,
     log: () => undefined,
   } as unknown as QuestionPorts
   const requests = [{ id: "per_1", sessionID: "ses_b", action: "bash", resources: ["bun test"], save: ["bun *"] }]
@@ -60,7 +65,7 @@ async function setUp() {
   await children.record(entry("ses_b", "ses_a", "Write tests", "pair"))
   await children.record(entry("ses_other", "ses_elsewhere", "Not in this tree"))
   store.set("question/question_1", { requestID: "question_1", sessionID: "ses_a", top: "ses_root", title: "Fix the bug", questions: greeting, askedAt: 1 })
-  return { ports, store, told }
+  return { ports, store, told, time, presence }
 }
 
 describe("the asks method", () => {
@@ -120,6 +125,33 @@ describe("the asks method", () => {
     expect(read).not.toHaveProperty("truncated")
   })
 
+  test("each read marks the tree's top as seen by a terminal, whichever session of the tree is open, at the latest time read", async () => {
+    const { ports, time, presence } = await setUp()
+    expect(presence.seen.size).toBe(0)
+
+    await asks(ports, "ses_b")
+    expect([...presence.seen]).toEqual([["ses_root", 1_000_000]])
+    time.now += 15_000
+    await asks(ports, "ses_root")
+    expect([...presence.seen]).toEqual([["ses_root", 1_015_000]])
+    time.now += 15_000
+    await asks(ports, "ses_a")
+    time.now -= 20_000
+    await asks(ports, "ses_a")
+    expect([...presence.seen]).toEqual([["ses_root", 1_030_000]])
+  })
+
+  test("a terminal on a session no tree knows is seen on that session alone, and one on another tree does not count for this one", async () => {
+    const { ports, presence } = await setUp()
+
+    await asks(ports, "ses_alone")
+    await asks(ports, "ses_other")
+
+    expect([...presence.seen.keys()]).toEqual(["ses_alone", "ses_elsewhere"])
+    terminalSeen(presence, "ses_alone", 5)
+    expect(presence.seen.get("ses_alone")).toBe(1_000_000)
+  })
+
   test("its schemas take the listing, and refuse an input without a session", async () => {
     const { ports } = await setUp()
     const { input, output } = personRpc.methods.asks
@@ -136,6 +168,9 @@ describe("the answer method", () => {
 
     expect(told.map((item) => item.sessionID)).toEqual(["ses_a", "ses_root"])
     expect(told[1].text).toContain('answered="elsewhere" request="question_1"')
+    expect(told[1]).toMatchObject({ delivery: "steer", resume: false, description: "Fix the bug no longer asks a question" })
+    expect(told[1].metadata).toEqual({ source: "courier", from: "ses_a", requestID: "question_1", answered: "elsewhere", request: "question_1", resume: false })
+    expect(told[0].resume).toBeUndefined()
     expect(store.has("question/question_1")).toBe(false)
     expect(relayState.answered.has("question_1")).toBe(true)
     expect(await answer(ports, { sessionID: "ses_a", requestID: "question_1", answers: [["Hi"]] })).toEqual({ answered: false })

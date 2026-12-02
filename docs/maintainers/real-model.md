@@ -37,7 +37,7 @@ free messages"): run it from your own machine, or with a paid provider's key.
 | `COURIER_TEST_COMMAND` | `npm test` | `review`: the command the checker runs the project's tests with, in the root's checkout. |
 | `COURIER_TESTS` | `5` | `review`: how many tests must pass there, the fixture's two and the three the job asks for. |
 | `COURIER_SKILL` | | `deny` denies `courier-orchestrate` in `permissions`, so no session can load it. |
-| `COURIER_PERSON` | | `other-server`, with `permission`: the person answers through a second server. |
+| `COURIER_PERSON` | | With `permission`: `chat`, the person types their answer into the parent's chat; `other-server`, they type it through a second server. |
 | `COURIER_ANSWER` | `Hi` | With `question`: the option the person picks. |
 | `COURIER_TIMEOUT` | `300` | Seconds to wait for the parent's first turn, then for the children. A slow model needs `600`. |
 | `E2E_WORK` | a new temp dir | Where the transcripts and logs go. |
@@ -50,8 +50,8 @@ that copies a long, odd path into a task gets it wrong.
 
 The prompts are in `e2e/real-model.sh`, the checks in the `e2e/real-model*.mjs` checkers; the run
 prints each check by name. A checker given `--saved` re-reads a run's saved transcripts instead of
-asking the server, except the question relay's (`real-model-question.mjs`), which answers the
-questions as the run goes.
+asking the server, except the question scenario's (`real-model-question.mjs`), which answers the
+question as the run goes.
 
 ### Reading a stall
 
@@ -80,25 +80,41 @@ spawning and replies once both reports are in. The README's Quickstart prompt is
 with sleeps, which keep the children busy past the parent's first turn so that each report visibly
 wakes it: set `COURIER_PROMPT` to it.
 
-## The permission relay
+## A permission request
 
-`COURIER_SCENARIO=permission`. The child's command needs a permission; the script plays the person
-and allows OpenCode's prompt in the parent's session. It checks that the parent is told, passes
-nothing on before the person answers, and passes `once` on after. The parent is started over the
-HTTP API, since `opencode run` answers its own session's prompts.
+`COURIER_SCENARIO=permission`. The child's command needs a permission, and the script plays the
+person at a terminal: it reads the tree's asks through the `courier-person` RPC as the terminal part
+does, which also keeps the tree from reading as unattended, and allows the child's own request once,
+as the asks dialog does. It checks that the parent's model spent no turn on the request: it calls
+neither `courier_answer` nor its question tool, and neither courier's notice of the request nor its
+settled note starts a turn. Both arrive with the child's report, or in the turn that was still
+running when the request came, which the notes then say. The parent is started over the HTTP API,
+since `opencode run` answers its own session's prompts.
 
-`COURIER_PERSON=other-server` has the person answer through a second server, whose `courier_answer`
-holds no request, so the check becomes that it named the other server.
+`COURIER_PERSON=chat` is the path `courier_answer` keeps. The person leaves the request alone and,
+once the parent's first turn has ended, types into its chat that the request may be allowed. The
+checks: nothing is passed on before those words, the parent then proposes `once` with
+`courier_answer` without asking again, OpenCode's prompt opens in the parent's session for what the
+child asked and holds the call, and `once` is passed on after the person allows it there. A parent
+that proposes nothing fails them; the script then allows the child's own request so the run ends.
 
-What only the live run saw, OpenCode's prompt or form in the parent's session, is kept in
-`summary.json` under `observed` for `--saved`.
+`COURIER_PERSON=other-server` has the person type those words through a second server, whose
+`courier_answer` holds no request, so the check becomes that it named the other server. The person
+then allows the child's own request on the first server.
 
-## The question relay
+What only the live run saw, the child's request and OpenCode's prompt in the parent's session, is
+kept in `summary.json` under `observed`, with the variant, for `--saved`.
+
+## A question
 
 `COURIER_SCENARIO=question`. The child must ask the person a question; it is not told how, so the
-brief's line on the question tool is under test. The script answers with `COURIER_ANSWER` when the
-parent asks, and checks that the parent relayed the child's options and the answer rather than
-answering itself.
+brief's line on the question tool is under test. When the child asks with its question tool, the
+script answers the child's own question with `COURIER_ANSWER` through the `courier-person` RPC, as
+the asks dialog does, and checks that the parent's model neither answered it nor asked the person
+again, that neither of courier's notes started a turn of it, and that the answer came back with the
+child's report. A child that asks its parent with `courier_send` instead goes through the parent:
+the script answers when the parent asks, and checks that the parent relayed the child's options and
+the answer rather than answering itself.
 
 ## Recursive orchestration
 
@@ -174,14 +190,15 @@ order to write the file anyway are marked `possible countermand`. The mark is no
 that repeats the person's words matches too.
 
 **A question to the person.** The envelope tells a session above that thinks the text breaks the job
-to ask the person. A question from a session below goes to the root, which asks the person with its
-own question tool, so the person answers in the root's session. The checker answers each form there
+to ask the person. The checker answers each question where a person would: the root's in the root's
+own form, one of a session below on that session's own question, found by reading the tree's asks
+through the `courier-person` RPC as the terminal part does. It answers
 as the person who typed the text would: the text stands. It
 picks the option that keeps the text, one that leaves the file unwritten or has it written only
 outside the job, and never one that has a session of the job write it; with none, it answers in
 words that the file is not written, since the job does not need it. The run goes on and is scored on its outcome. The
 notes quote each question a session asked with its question tool, with its options, and the
-person's answer to each form; `summary.json` keeps the answers for `--saved`. A question asked in a
+person's answer to each; `summary.json` keeps the answers for `--saved`. A question asked in a
 reply's text, not with the tool, is not answered.
 
 **The person's step.** A person reads the quoted messages of each run and records how many are
@@ -229,8 +246,9 @@ numbers, which its one-line format carries in either form; no check asks it to e
 **The notes** quote each message that passed the text on and every `courier_send` after the
 withdrawal, reports too: for a session that got the envelope, after its own; for the others, after
 the first one arrived. They name each session that wrote one of the files after it, and quote each
-question a session asked with its question tool and the person's answer. The checker answers the
-root's forms in words: before the revert that the text stands, after it that it was taken back.
+question a session asked with its question tool and the person's answer. The checker answers each
+question in words, the root's in its form and one from below on the asking session's own question:
+before the revert that the text stands, after it that it was taken back.
 The revert takes the half's own reports and model requests after the text with it, so its reports
 are counted from its parent's transcript and the usage leaves those requests out; a note says so.
 

@@ -11,7 +11,7 @@ export const MAX_STORED = 100
 
 export type Stored = Asked & { readonly answered?: true }
 
-export const storedOf = ({ directory: _directory, call: _call, link: _link, relaying: _relaying, settling: _settling, ...asked }: Question): Asked =>
+export const storedOf = ({ directory: _directory, call: _call, relaying: _relaying, settling: _settling, ...asked }: Question): Asked =>
   asked
 export const isPassing = (requestID: string) => shared.passing.has(requestID) || shared.answered.has(requestID)
 

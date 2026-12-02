@@ -1,6 +1,19 @@
 import { describe, expect, test } from "bun:test"
 import type { Plugin } from "@opencode/plugin/tui"
-import { addAsksInbox, askFooter, askTitle, asksOf, INBOX_COMMAND, pathOf, SETTLE_MS, active, type Ask } from "../src/person/tui.js"
+import {
+  addAsksInbox,
+  askFooter,
+  askTitle,
+  asksOf,
+  INBOX_COMMAND,
+  LOOK_MS,
+  pathOf,
+  SETTLE_MS,
+  WATCH_MS,
+  active,
+  type Ask,
+  type Watching,
+} from "../src/person/tui.js"
 import type { Answered, Asks } from "../src/person/rpc.js"
 import { REJECTED } from "../src/person/text.js"
 import { CHANGES as FOLLOWS } from "../src/tree/tui.js"
@@ -37,6 +50,21 @@ function fakeContext(asks: Asks, forms: Record<string, unknown[]> = {}) {
   const layers: (() => any)[] = []
   const sizes: unknown[] = []
   let route: { type: string; sessionID?: string } = { type: "session", sessionID: "ses_root" }
+  let mode = "base"
+  let now = 0
+  const ticks = new Set<() => void>()
+  const watching: Watching = {
+    every: (run) => {
+      ticks.add(run)
+      return () => void ticks.delete(run)
+    },
+    now: () => now,
+  }
+  const glance = async (ms = LOOK_MS) => {
+    now += ms
+    for (const tick of ticks) tick()
+    for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+  }
   let close: (() => void) | undefined
   let cleared = 0
   const dialog = (kind: Dialog["kind"]) => (options: any) => {
@@ -112,7 +140,7 @@ function fakeContext(asks: Asks, forms: Record<string, unknown[]> = {}) {
       toast: { show: (toast: { message: string; variant?: string }) => void toasts.push(toast) },
     },
     attention: { notify: async (options: unknown) => (notified.push(options), { ok: true }) },
-    keymap: { layer: (factory: () => any) => void layers.push(factory) },
+    keymap: { layer: (factory: () => any) => void layers.push(factory), mode: { current: () => mode } },
   } as unknown as Plugin.Context
   const emit = (type: string, sessionID?: string) => {
     const data = type === "form.created" ? { form: { sessionID } } : { sessionID }
@@ -131,6 +159,10 @@ function fakeContext(asks: Asks, forms: Record<string, unknown[]> = {}) {
     sizes,
     emit,
     cleared: () => cleared,
+    watching,
+    ticks,
+    glance,
+    setMode: (next: string) => void (mode = next),
     goHome: () => void (route = { type: "home" }),
     goSession: (sessionID: string) => void (route = { type: "session", sessionID }),
     replies: () => calls.filter(({ method }) => method !== "asks"),
@@ -175,7 +207,7 @@ describe("what the inbox lists", () => {
 describe("the inbox", () => {
   test("lists the open session's tree, read at its location, oldest first, with where each comes from", async () => {
     const fake = fakeContext({ ...empty, permissions: [bash] })
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     await inbox.open()
     fake.state.asks = { ...empty, permissions: [bash], questions: [greeting] }
     await inbox.open()
@@ -192,7 +224,7 @@ describe("the inbox", () => {
 
   test("says so when nothing waits, or no session is open, and asks nothing then", async () => {
     const fake = fakeContext(empty)
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     await inbox.open()
     fake.goHome()
     await inbox.open()
@@ -208,14 +240,14 @@ describe("the inbox", () => {
     const fake = fakeContext(empty)
     fake.state.asks = undefined as unknown as Asks
     ;(fake.context.client.rpc as any) = () => ({ asks: async () => Promise.reject({ type: "rpc.method_not_found", message: "Unknown RPC method courier-person.asks" }) })
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
 
     expect(fake.toasts).toEqual([expect.objectContaining({ message: "The asks could not be read: Unknown RPC method courier-person.asks", variant: "error" })])
   })
 
   test("is opened by its command: a key, /asks and the palette", async () => {
     const fake = fakeContext({ ...empty, permissions: [bash] })
-    addAsksInbox(fake.context, FOLLOWS)
+    addAsksInbox(fake.context, FOLLOWS, fake.watching)
     const layer = fake.layers[0]!()
     const [command] = layer.commands
 
@@ -233,7 +265,7 @@ describe("the open list follows the tree", () => {
 
   test("an ask that arrives shows in it, one settled elsewhere leaves it, and it closes once none is left", async () => {
     const fake = fakeContext({ ...empty, permissions: [bash] })
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     fake.answers.push(hold)
     const opening = inbox.open()
     await settle()
@@ -264,7 +296,7 @@ describe("the open list follows the tree", () => {
 
   test("a form that arrives or is settled elsewhere does too", async () => {
     const fake = fakeContext({ ...empty, permissions: [bash] })
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     fake.answers.push(hold)
     const opening = inbox.open()
     await settle()
@@ -284,7 +316,7 @@ describe("the open list follows the tree", () => {
 
   test("the list chosen from after it changed answers as before", async () => {
     const fake = fakeContext({ ...empty, permissions: [bash] })
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     fake.answers.push(hold)
     const opening = inbox.open()
     await settle()
@@ -299,7 +331,7 @@ describe("the open list follows the tree", () => {
 
   test("is not shown again when the asks are the same, nor read on an event the footer does not follow", async () => {
     const fake = fakeContext({ ...empty, permissions: [bash] })
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     fake.answers.push(hold)
     void inbox.open()
     await settle()
@@ -319,14 +351,14 @@ describe("the open list follows the tree", () => {
 
   test("follows nothing while an ask is being answered, or once the list is closed", async () => {
     const fake = fakeContext({ ...empty, permissions: [bash] })
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     fake.answers.push(pick("Permission"), hold)
     const opening = inbox.open()
     await settle()
     fake.state.asks = { ...empty, permissions: [bash], questions: [greeting] }
     fake.emit("session.execution.started", "ses_a")
     await settle()
-    expect(fake.dialogs.at(-1)!.options.title).toBe("Permission: bash bun test")
+    expect(fake.dialogs.at(-1)!.options.title).toBe("Write tests asks permission: bash bun test")
 
     fake.dialogs.length = 0
     fake.context.ui.dialog.clear()
@@ -339,11 +371,203 @@ describe("the open list follows the tree", () => {
   })
 })
 
+describe("an ask's dialog opens by itself", () => {
+  const asksRead = (fake: ReturnType<typeof fakeContext>) => fake.calls.filter(({ method }) => method === "asks").length
+  const announce = (fake: ReturnType<typeof fakeContext>, details: unknown) => {
+    for (const listener of fake.listeners) listener({ details } as never)
+  }
+  const note = (metadata: Record<string, unknown> | null) => ({
+    type: "session.inbox.enqueued",
+    data: { sessionID: "ses_root", inboxID: "inb_1", item: { type: "synthetic", payload: { metadata } } },
+  })
+
+  test("a child's permission request, named after the child, answered on the child's own request with no list in between", async () => {
+    const fake = fakeContext({ ...empty, permissions: [bash] })
+    addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    fake.answers.push(pick("Allow once"))
+    await fake.glance()
+
+    expect(fake.dialogs.map((dialog) => dialog.options.title)).toEqual(["Write tests asks permission: bash bun test"])
+    expect(fake.dialogs[0]!.options.options.map((option: any) => option.title)).toEqual(["Allow once", "Always allow", "Reject", "Reject with a reason…"])
+    expect(fake.replies()).toEqual([{ method: "permission.reply", input: { sessionID: "ses_b", requestID: "per_1", decision: "once" } }])
+    expect(fake.toasts).toEqual([])
+  })
+
+  test("a child's question, its dialog saying who asks, answered through the person's RPC", async () => {
+    const fake = fakeContext({ ...empty, questions: [greeting] })
+    addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    fake.answers.push(pick("Hi"))
+    await fake.glance()
+
+    expect(fake.dialogs.map((dialog) => dialog.options.title)).toEqual(["Greeting: Which greeting?"])
+    expect(fake.dialogs[0]!.options.options[0]).toMatchObject({ title: "Fix the bug asks", disabled: true })
+    expect(fake.replies()).toEqual([
+      { method: "answer", input: { sessionID: "ses_a", requestID: "question_1", answers: [["Hi"]] }, options: { location: { directory: "/workspace" } } },
+    ])
+  })
+
+  test("names the child by its current title", async () => {
+    const fake = fakeContext({ ...empty, permissions: [bash] })
+    const get = fake.context.data.session.get
+    fake.context.data.session.get = (id: string) => (id === "ses_b" ? ({ id, title: "  Renamed\n child " } as any) : get(id))
+    addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    fake.answers.push(hold)
+    await fake.glance()
+
+    expect(fake.dialogs[0]!.options.title).toBe("Renamed child asks permission: bash bun test")
+  })
+
+  test("reads the open session's asks when it is opened, then every 15 s, and at once when an ask is announced", async () => {
+    const fake = fakeContext(empty)
+    addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    expect(asksRead(fake)).toBe(0)
+    await fake.glance()
+    expect(fake.calls.at(-1)).toEqual({ method: "asks", input: { sessionID: "ses_root" }, options: { location: { directory: "/project" } } })
+    expect(asksRead(fake)).toBe(1)
+
+    for (let second = 1; second < WATCH_MS / LOOK_MS; second++) await fake.glance()
+    expect(asksRead(fake)).toBe(1)
+    await fake.glance()
+    expect(asksRead(fake)).toBe(2)
+
+    fake.goSession("ses_a")
+    await fake.glance()
+    expect(asksRead(fake)).toBe(3)
+    expect(fake.calls.at(-1)!.input).toEqual({ sessionID: "ses_a" })
+
+    for (const details of [{ type: "permission.asked" }, { type: "form.created" }, note({ source: "courier", asks: "question" })]) {
+      const read = asksRead(fake)
+      announce(fake, details)
+      await fake.glance()
+      expect(asksRead(fake)).toBe(read + 1)
+    }
+    for (const details of [{ type: "session.status" }, note({ source: "courier", status: "done" }), note(null), { type: "session.inbox.enqueued", data: { item: { type: "user" } } }]) {
+      const read = asksRead(fake)
+      announce(fake, details)
+      await fake.glance()
+      expect(asksRead(fake)).toBe(read)
+    }
+  })
+
+  test("reads nothing, and opens nothing, while no session is open", async () => {
+    const fake = fakeContext({ ...empty, permissions: [bash] })
+    addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    fake.goHome()
+    await fake.glance(WATCH_MS)
+    expect(asksRead(fake)).toBe(0)
+    expect(fake.dialogs).toEqual([])
+
+    fake.goSession("ses_root")
+    fake.answers.push(hold)
+    await fake.glance()
+    expect(fake.dialogs).toHaveLength(1)
+  })
+
+  test("not a form, the top session's own request, or an ask of the session on screen, which OpenCode shows itself", async () => {
+    const own = { sessionID: "ses_root", requestID: "per_own", action: "edit", resources: ["src/a.ts"] }
+    const fake = fakeContext({ ...empty, permissions: [own, bash], questions: [greeting] }, { ses_a: [provider] })
+    addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    fake.goSession("ses_b")
+    fake.answers.push(hold)
+    await fake.glance()
+
+    expect(fake.dialogs.map((dialog) => dialog.options.title)).toEqual(["Greeting: Which greeting?"])
+    fake.context.ui.dialog.clear()
+    await fake.glance()
+    await fake.glance(WATCH_MS)
+    expect(fake.dialogs).toHaveLength(1)
+  })
+
+  test("waits while another dialog or prompt has the keyboard, and opens once it is free", async () => {
+    const fake = fakeContext({ ...empty, permissions: [bash] })
+    addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    fake.setMode("modal")
+    await fake.glance()
+    const read = asksRead(fake)
+    await fake.glance()
+    await fake.glance()
+    expect(fake.dialogs).toEqual([])
+    expect(asksRead(fake)).toBe(read)
+
+    fake.setMode("base")
+    fake.answers.push(hold)
+    await fake.glance()
+    expect(fake.dialogs.map((dialog) => dialog.options.title)).toEqual(["Write tests asks permission: bash bun test"])
+  })
+
+  test("not over the open list, which follows the tree by itself", async () => {
+    const fake = fakeContext({ ...empty, permissions: [bash] })
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    fake.answers.push(hold)
+    void inbox.open()
+    await settle()
+    await fake.glance()
+    await fake.glance(WATCH_MS)
+
+    expect(fake.dialogs.map((dialog) => dialog.options.title)).toEqual(["Waiting on you (1)"])
+  })
+
+  test("backed out of, it says how to bring it back, is not opened again, and stays in the list", async () => {
+    const fake = fakeContext({ ...empty, permissions: [bash] })
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    fake.answers.push(() => undefined)
+    await fake.glance()
+    expect(fake.replies()).toEqual([])
+    expect(fake.toasts).toEqual([{ title: "courier", message: "It still waits on you: /asks brings it back.", variant: "info" } as any])
+
+    await fake.glance()
+    await fake.glance(WATCH_MS)
+    expect(fake.dialogs).toHaveLength(1)
+
+    fake.answers.push(() => undefined)
+    await inbox.open()
+    expect(fake.dialogs.at(-1)!.options.title).toBe("Waiting on you (1)")
+  })
+
+  test("several open one after the other, oldest first", async () => {
+    const fake = fakeContext({ ...empty, permissions: [bash], questions: [greeting] })
+    addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    fake.answers.push(pick("Hi"), pick("Reject"))
+    await fake.glance()
+    fake.state.asks = { ...empty, permissions: [bash] }
+    await fake.glance()
+
+    expect(fake.dialogs.map((dialog) => dialog.options.title)).toEqual(["Greeting: Which greeting?", "Write tests asks permission: bash bun test"])
+    expect(fake.replies().map(({ method }) => method)).toEqual(["answer", "permission.reply"])
+  })
+
+  test("keeps reading while its dialog is open, so the terminal stays seen, and closes it once the ask is settled elsewhere", async () => {
+    const fake = fakeContext({ ...empty, permissions: [bash] })
+    addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    fake.answers.push(hold)
+    await fake.glance()
+    const read = asksRead(fake)
+    await fake.glance(WATCH_MS)
+    await fake.glance(WATCH_MS)
+    expect(asksRead(fake)).toBe(read + 2)
+    expect(fake.cleared()).toBe(0)
+
+    fake.state.asks = empty
+    await fake.glance(WATCH_MS)
+    expect(fake.cleared()).toBe(1)
+    expect(fake.toasts).toEqual([])
+    expect(fake.replies()).toEqual([])
+  })
+
+  test("its cleanup stops looking", () => {
+    const fake = fakeContext(empty)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    expect(fake.ticks.size).toBe(1)
+    inbox.cleanup()
+    expect(fake.ticks.size).toBe(0)
+  })
+})
+
 describe("answering a permission request", () => {
   const answer = async (...steps: ((dialog: Dialog) => unknown)[]) => {
     const fake = fakeContext({ ...empty, permissions: [bash] })
     fake.answers.push(pick("Permission"), ...steps)
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
     return fake
   }
 
@@ -359,7 +583,7 @@ describe("answering a permission request", () => {
   test("offers always only when the request has something to save", async () => {
     const fake = fakeContext({ ...empty, permissions: [{ ...bash, save: undefined } as any] })
     fake.answers.push(pick("Permission"))
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
 
     expect(fake.dialogs[1]!.options.options.map((option: any) => option.title)).toEqual(["Allow once", "Reject", "Reject with a reason…"])
   })
@@ -375,7 +599,7 @@ describe("answering a permission request", () => {
   test("backing out answers nothing and goes back to the list", async () => {
     const fake = await answer(() => undefined)
     expect(fake.replies()).toEqual([])
-    expect(fake.dialogs.map((dialog) => dialog.options.title)).toEqual(["Waiting on you (1)", "Permission: bash bun test", "Waiting on you (1)"])
+    expect(fake.dialogs.map((dialog) => dialog.options.title)).toEqual(["Waiting on you (1)", "Write tests asks permission: bash bun test", "Waiting on you (1)"])
   })
 })
 
@@ -398,7 +622,7 @@ describe("the top session's own permission requests", () => {
 
   test("are listed before older asks of the sessions below, and answered through OpenCode's reply in the top session", async () => {
     const fake = fakeContext({ ...empty, permissions: [bash] })
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     fake.answers.push(hold)
     const opening = inbox.open()
     await settle()
@@ -420,7 +644,7 @@ describe("the top session's own permission requests", () => {
 
   test("settled in the top session leave the open list", async () => {
     const fake = fakeContext(withTop)
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     fake.answers.push(hold)
     const opening = inbox.open()
     await settle()
@@ -443,7 +667,7 @@ describe("answering a question", () => {
   test("passes the person's choice on through the person's RPC, at the session's location", async () => {
     const fake = fakeContext({ ...empty, questions: [greeting] })
     fake.answers.push(pick("Question"), pick("Hi"))
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
 
     expect(fake.dialogs[1]!.options.title).toBe("Greeting: Which greeting?")
     expect(fake.replies()).toEqual([
@@ -498,7 +722,7 @@ describe("answering a form", () => {
     }
     const fake = fakeContext(empty, { ses_b: [form] })
     fake.answers.push(pick("Form"), pick("Production"), pick("Yes"), type("two"), type("2"), pick("[ ] Europe"), pick("Done"))
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
 
     expect(fake.replies()).toEqual([
       { method: "form.reply", input: { sessionID: "ses_b", formID: "frm_2", answer: { target: "prod", confirm: true, replicas: 2, regions: ["eu"] } } },
@@ -511,7 +735,7 @@ describe("answering a form", () => {
     const run = async (fields: unknown[], ...replies: ((dialog: any) => unknown)[]) => {
       const fake = fakeContext(empty, { ses_b: [hidden(fields)] })
       fake.answers.push(pick("Form"), ...replies)
-      await addAsksInbox(fake.context, FOLLOWS).open()
+      await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
       return fake
     }
     const name = { key: "name", type: "string", title: "Name" }
@@ -549,7 +773,7 @@ describe("answering a form", () => {
       const fake = fakeContext(empty, { ses_b: [{ id: "frm_g", sessionID: "ses_b", title: "Gone", fields: [{ key: "name", type: "string", title: "Name" }] }] })
       fake.state.formError = { _tag }
       fake.answers.push(pick("Form"), type("x"))
-      await addAsksInbox(fake.context, FOLLOWS).open()
+      await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
       expect(fake.toasts).toEqual([expect.objectContaining({ message: "It no longer waits: answered or settled some other way.", variant: "warning" })])
       expect(fake.dialogs.at(-1)!.options.title).toBe("Waiting on you (1)")
     }
@@ -558,7 +782,7 @@ describe("answering a form", () => {
   test("a form that opens a page is left to its own session", async () => {
     const fake = fakeContext(empty, { ses_a: [{ id: "frm_3", sessionID: "ses_a", title: "Sign in", fields: [{ key: "login", type: "external", url: "https://example.com" }] }] })
     fake.answers.push(pick("Form"), () => undefined)
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
 
     expect(fake.dialogs[1]).toEqual({ kind: "alert", options: { title: "Sign in · login", message: "This form opens https://example.com: answer it in its own session." } })
     expect(fake.replies()).toEqual([])
@@ -570,7 +794,7 @@ describe("attention", () => {
     const fake = fakeContext(empty)
     const get = fake.context.data.session.get
     fake.context.data.session.get = (id: string) => (id === "ses_b" ? ({ id, parentID: "ses_a" } as any) : get(id))
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     await settle()
 
     fake.state.asks = { ...empty, permissions: [bash], questions: [greeting] }
@@ -587,7 +811,7 @@ describe("attention", () => {
 
   test("its cleanup stops listening", async () => {
     const fake = fakeContext({ ...empty, permissions: [bash] })
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     expect(fake.listeners.size).toBe(1)
 
     inbox.cleanup()
@@ -598,7 +822,7 @@ describe("attention", () => {
     const fake = fakeContext(empty)
     const get = fake.context.data.session.get
     fake.context.data.session.get = (id: string) => (id === "ses_a" ? ({ id, title: "Renamed", parentID: "ses_root", location: { directory: "/workspace" } } as any) : get(id))
-    const inbox = addAsksInbox(fake.context, FOLLOWS)
+    const inbox = addAsksInbox(fake.context, FOLLOWS, fake.watching)
     await settle()
     fake.state.asks = { ...empty, permissions: [bash] }
     await inbox.open()
@@ -626,7 +850,7 @@ describe("a choice field's dialog says what it asks", () => {
     const form = { id: "frm_s", sessionID: "ses_a", title: "Web Search", fields: [{ key: "choice", description: "Allow OpenCode to search the web?", ...field }] }
     const fake = fakeContext(empty, { ses_a: [form] })
     fake.answers.push(pick("Form"), answer)
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
     return fake.dialogs[1]!
   }
   const options = [{ value: "allow", label: "Allow" }, { value: "disable", label: "Disable" }]
@@ -652,7 +876,7 @@ test("the description row of a boolean's dialog shares no value with Yes or No",
   const form = { id: "frm_s", sessionID: "ses_a", title: "Web Search", fields: [{ key: "ok", type: "boolean", description: "Allow?" }] }
   const fake = fakeContext(empty, { ses_a: [form] })
   fake.answers.push(pick("Form"), pick("Yes"))
-  await addAsksInbox(fake.context, FOLLOWS).open()
+  await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
   const values = fake.dialogs[1]!.options.options.map((option: any) => option.value)
   expect(new Set(values).size).toBe(3)
   expect(fake.calls.find((call) => call.method === "form.reply")).toMatchObject({ method: "form.reply", input: { answer: { ok: true } } })
@@ -671,7 +895,7 @@ test("asks the fields OpenCode's form service treats as active", async () => {
   }
   const fake = fakeContext(empty, { ses_b: [form] })
   fake.answers.push(pick("Form"), type(""), pick("[ ] TS"), pick("[ ] Go"), pick("Done"), type("cfg"))
-  await addAsksInbox(fake.context, FOLLOWS).open()
+  await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
   expect(fake.dialogs.map((d) => d.options.title)).toEqual(["Waiting on you (1)", "When · A", "When · Langs", "When · Langs", "When · Langs", "When · TS config"])
   expect(fake.replies()[0]!.input).toMatchObject({ answer: { langs: ["ts", "go"], tsconfig: "cfg" } })
 })
@@ -681,7 +905,7 @@ describe("a form field's limits", () => {
   const run = async (field: Record<string, unknown>, ...answers: ((dialog: Dialog) => unknown)[]) => {
     const fake = fakeContext(empty, { ses_b: [{ id: "frm_l", sessionID: "ses_b", title: "L", fields: [{ key: "f", title: "F", ...field }] }] })
     fake.answers.push(pick("Form"), ...answers)
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
     return fake
   }
 
@@ -696,7 +920,7 @@ describe("a form field's limits", () => {
     }
     const fake = fakeContext(empty, { ses_b: [form] })
     fake.answers.push(pick("Form"), type("0"), type("2"), pick("Done"), pick("[ ] A"), pick("Done"), type("X1"), type("abc"))
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
     expect(fake.replies()).toEqual([{ method: "form.reply", input: { sessionID: "ses_b", formID: "frm_c", answer: { n: 2, tags: ["a"], name: "abc" } } }])
     expect(fake.toasts.map((toast) => [toast.variant, toast.message])).toEqual([
       ["warning", "N: Must be at least 1"],
@@ -765,7 +989,7 @@ describe("a form field's default", () => {
     }
     const fake = fakeContext(empty, { ses_b: [form] })
     fake.answers.push(pick("Form"), (dialog) => dialog.options.value, (dialog) => dialog.options.current, pick("Done"))
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
     expect(fake.dialogs[1]!.options.value).toBe("3")
     expect(fake.dialogs[2]!.options.current).toBe(true)
     expect(fake.dialogs[3]!.options.options.map((option: any) => option.title)).toEqual(["[x] A", "[ ] B", "Done"])
@@ -780,7 +1004,7 @@ describe("a form field's default", () => {
     }
     const fake = fakeContext(empty, { ses_b: [form] })
     fake.answers.push(pick("Form"), (dialog) => dialog.options.current, (dialog) => dialog.options.current)
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
     expect(fake.dialogs[1]!.options.current).toBe("dev")
     expect(fake.dialogs[2]!.options.current).toBe("qa")
     expect(fake.dialogs[2]!.options.options.map((option: any) => option.title)).toContain("[x] qa")
@@ -790,7 +1014,7 @@ describe("a form field's default", () => {
   test("a field without a default starts empty", async () => {
     const fake = fakeContext(empty, { ses_b: [{ id: "frm_n", sessionID: "ses_b", title: "N", fields: [{ key: "n", type: "number", title: "N" }, { key: "ok", type: "boolean", title: "OK" }] }] })
     fake.answers.push(pick("Form"), () => undefined)
-    await addAsksInbox(fake.context, FOLLOWS).open()
+    await addAsksInbox(fake.context, FOLLOWS, fake.watching).open()
     expect(fake.dialogs[1]!.options).toEqual({ title: "N · N" })
   })
 })

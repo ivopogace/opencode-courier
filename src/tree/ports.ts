@@ -219,6 +219,7 @@ export interface CleanupPorts {
 export interface StopPorts {
   readonly courier: CourierPorts
   readonly cancelScheduled: (sessionID: string) => Promise<ReadonlyArray<string>>
+  readonly scheduledFor: (sessionID: string) => Promise<ReadonlyArray<string>>
   readonly cleanup: CleanupPorts
 }
 

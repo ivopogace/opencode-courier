@@ -1,12 +1,13 @@
 import { isNotFound } from "../platform/json.js"
 import { describeFailure, envelope } from "../kernel/protocol.js"
 import { cleanup } from "./cleanup.js"
+import { nameOfSession } from "./domain.js"
 import type { CleanupResult, StopPorts } from "./ports.js"
 import { lastStatus, reportOf } from "./report.js"
 import { syncStanding } from "./standing.js"
 import { childStore } from "./store.js"
 import { subtree, type Below } from "./subtree.js"
-import { blockedStoppedNotice, idleStoppedNotice, stoppedNotice } from "./text.js"
+import { blockedStoppedNotice, idleStoppedNotice, personStoppedNotice, stoppedNotice, type PersonStop } from "./text.js"
 import { forgetWakes } from "./wake.js"
 
 export interface StopInput {
@@ -36,6 +37,16 @@ const ROUNDS = 3
 export const SETTLE_MS = 2_000
 
 export async function stop(ports: StopPorts, callerID: string, input: StopInput): Promise<StopResult> {
+  return (await stopTree(ports, callerID, input)).result
+}
+
+export async function stopForPerson(ports: StopPorts, rootID: string, input: StopInput): Promise<StopResult> {
+  const { result, target } = await stopTree(ports, rootID, input)
+  await tellRoot(ports, rootID, target, result)
+  return result
+}
+
+async function stopTree(ports: StopPorts, callerID: string, input: StopInput): Promise<{ readonly result: StopResult; readonly target: Below["entry"] }> {
   const { storage, session } = ports.courier
   const { sessionID } = input
   const startedAt = Date.now()
@@ -68,13 +79,14 @@ export async function stop(ports: StopPorts, callerID: string, input: StopInput)
   await Promise.all([...parents].map((parentID) => syncStanding(ports.courier, parentID)))
 
   const told = target.parentID === callerID ? undefined : await tellParent(ports, callerID, target, results)
-  return {
+  const result = {
     sessionID,
     stopped: results,
     cancelled,
     ...(input.cleanup ? { cleanup: await removeWorktrees(ports, nodes) } : {}),
     ...(told ? { told } : {}),
   }
+  return { result, target }
 }
 
 function eachDeepestFirst<T>(nodes: ReadonlyArray<Below>, act: (node: Below) => Promise<T>) {
@@ -154,15 +166,54 @@ async function told(ports: StopPorts, parentID: string, ids: ReadonlySet<string>
   return told(ports, parentID, ids, since)
 }
 
-async function tellParent(ports: StopPorts, callerID: string, target: Below["entry"], results: ReadonlyArray<Stopped>) {
+async function leftAs(ports: StopPorts, target: Below["entry"], results: ReadonlyArray<Stopped>): Promise<PersonStop["yours"]> {
   const outcome = results.find((one) => one.sessionID === target.sessionID)?.outcome
-  if (outcome === "interrupted") return tell(ports, target, stoppedNotice(target.title, callerID))
+  if (outcome === "interrupted") return "interrupted"
   if (outcome !== "idle") return undefined
   const children = childStore(ports.courier.storage)
   const report = await reportOf(children, target.sessionID).catch(() => undefined)
-  if (report?.owes) return tell(ports, target, idleStoppedNotice(target.title, callerID))
-  const status = report ? await lastStatus(children, target.sessionID).catch(() => undefined) : undefined
-  return status === "blocked" ? tell(ports, target, blockedStoppedNotice(target.title, callerID)) : undefined
+  if (!report) return undefined
+  if (report.owes) return "owes"
+  const status = await lastStatus(children, target.sessionID).catch(() => undefined)
+  return status === "blocked" ? "blocked" : "idle"
+}
+
+const PARENT_NOTICES = { interrupted: stoppedNotice, owes: idleStoppedNotice, blocked: blockedStoppedNotice }
+
+async function tellParent(ports: StopPorts, callerID: string, target: Below["entry"], results: ReadonlyArray<Stopped>) {
+  const left = await leftAs(ports, target, results)
+  return left && left !== "idle" ? tell(ports, target, PARENT_NOTICES[left](target.title, callerID)) : undefined
+}
+
+async function tellRoot(ports: StopPorts, rootID: string, target: Below["entry"], result: StopResult) {
+  const { session, log } = ports.courier
+  const scheduled = await ports.scheduledFor(rootID).catch((error: unknown) => {
+    log(`courier stop: could not list the messages scheduled for ${rootID}: ${String(error)}`)
+    return []
+  })
+  const yours = target.parentID === rootID ? await leftAs(ports, target, result.stopped) : undefined
+  const notice = personStoppedNotice({
+    title: target.title,
+    under: result.stopped.length - 1,
+    interrupted: result.stopped.filter((one) => one.outcome === "interrupted").length,
+    failed: result.stopped.filter((one) => one.outcome === "failed").length,
+    cancelled: result.cancelled.length,
+    ...(yours ? { yours } : {}),
+    ...(result.told ? { told: result.told } : {}),
+    scheduled,
+  })
+  try {
+    await session.synthetic({
+      sessionID: rootID,
+      text: envelope(target.sessionID, notice, { ended: "stopped", by: "person" }),
+      description: `You stopped ${nameOfSession(target.title, target.sessionID)}`,
+      metadata: { source: "courier", from: target.sessionID, ended: "stopped", by: "person", resume: false },
+      delivery: "steer",
+      resume: false,
+    })
+  } catch (error) {
+    log(`courier stop: could not tell ${rootID} that the person stopped ${target.sessionID}: ${String(error)}`)
+  }
 }
 
 async function tell(ports: StopPorts, target: Below["entry"], notice: string) {

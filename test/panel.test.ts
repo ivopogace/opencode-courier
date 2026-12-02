@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { cancelScheduled, type LaterPorts } from "../src/scheduling/index.js"
+import { cancelScheduled, schedule, scheduledFor, type LaterPorts } from "../src/scheduling/index.js"
 import { DEFAULT_LIMITS, type RosterEntry } from "../src/tree/domain.js"
 import { contextOf, lastTool, panel } from "../src/tree/panel.js"
 import type { CleanupPorts, CourierPorts, Pending, ShownForm, StopPorts } from "../src/tree/ports.js"
@@ -44,8 +44,7 @@ function fakePorts(
       context: async ({ sessionID }: { sessionID: string }) => known(sessionID).messages ?? [],
       interrupt: async (input: { sessionID: string }) => {
         calls.push({ method: "interrupt", input })
-        known(input.sessionID)
-        return { interrupted: true }
+        return { interrupted: known(input.sessionID).idle === undefined }
       },
       synthetic: async (input: unknown) => {
         calls.push({ method: "synthetic", input })
@@ -475,7 +474,8 @@ describe("panel", () => {
 
 async function registered(sessions: Record<string, Session>) {
   const { ports, calls } = fakePorts(sessions)
-  const later = { storage: ports.storage, session: ports.session, now: () => 1_000, newID: () => "later_1", log: () => {} } as unknown as LaterPorts
+  let next = 0
+  const later = { storage: ports.storage, session: ports.session, now: () => 1_000, newID: () => `later_${++next}`, log: () => {} } as unknown as LaterPorts
   const cleanup: CleanupPorts = {
     storage: ports.storage,
     worktree: { remove: async (input: unknown) => void calls.push({ method: "remove", input }) } as unknown as CleanupPorts["worktree"],
@@ -483,11 +483,19 @@ async function registered(sessions: Record<string, Session>) {
     inspect: async () => ({ changes: [], commits: [] }),
     now: () => 1_000,
   }
-  const stopPorts = { courier: ports, cancelScheduled: (sessionID: string) => cancelScheduled(later, sessionID), cleanup } as unknown as StopPorts
+  const stopPorts = {
+    courier: ports,
+    cancelScheduled: (sessionID: string) => cancelScheduled(later, sessionID),
+    scheduledFor: async (sessionID: string) => (await scheduledFor(ports.storage, sessionID)).map((one) => one.id),
+    cleanup,
+  } as unknown as StopPorts
   let handlers: any
   await registerTreeRpc({ register: async (_definition: unknown, given: unknown) => ((handlers = given), {} as any) } as any, stopPorts)
-  return { ports, calls, handlers }
+  return { ports, calls, handlers, later }
 }
+
+const rejected = { error: (_type: string, message: string) => Promise.reject(new Error(message)) }
+const told = (calls: { method: string; input: any }[], sessionID: string) => calls.filter((call) => call.method === "synthetic" && call.input.sessionID === sessionID).map((call) => call.input)
 
 describe("the tree's RPC", () => {
   test("tree serves the panel's rows", async () => {
@@ -496,20 +504,87 @@ describe("the tree's RPC", () => {
     expect((await handlers.tree({ sessionID: "ses_root" })).rows.map((row: any) => row.sessionID)).toEqual(["ses_a"])
   })
 
-  test("stop stops a session and those under it as courier_stop called from `by`, deepest first", async () => {
-    const { ports, calls, handlers } = await registered({ ses_mid: { updated: 5 }, ses_leaf: { updated: 5 } })
+  test("stop stops a session and those under it as courier_stop called from `by`, deepest first, and tells `by`, its parent, without waking it (#705)", async () => {
+    const { ports, calls, handlers, later } = await registered({ ses_mid: { updated: 5 }, ses_leaf: { updated: 5 } })
     await childStore(ports.storage).record(entry("ses_mid", "ses_root"))
     await childStore(ports.storage).record(entry("ses_leaf", "ses_mid"))
+    await schedule(later, "ses_root", { message: "check on ses_mid", delayMinutes: 5 })
+    await schedule(later, "ses_mid", { message: "check on ses_leaf", delayMinutes: 5 })
 
-    expect(await handlers.stop({ sessionID: "ses_mid", by: "ses_root" }, { error: (_type: string, message: string) => Promise.reject(new Error(message)) })).toEqual({
+    expect(await handlers.stop({ sessionID: "ses_mid", by: "ses_root" }, rejected)).toEqual({
       stopped: [
         { sessionID: "ses_leaf", title: "entry ses_leaf", outcome: "interrupted" },
         { sessionID: "ses_mid", title: "entry ses_mid", outcome: "interrupted" },
       ],
-      cancelled: 0,
+      cancelled: 1,
     })
     expect(calls.filter((call) => call.method === "interrupt").map((call) => call.input.sessionID)).toEqual(["ses_leaf", "ses_mid"])
-    expect(calls.filter((call) => call.method === "synthetic")).toEqual([])
+    expect(calls.filter((call) => call.method === "synthetic").map((call) => call.input.sessionID)).toEqual(["ses_root"])
+    const [note] = told(calls, "ses_root")
+    expect(note).toMatchObject({
+      description: "You stopped entry ses_mid",
+      metadata: { source: "courier", from: "ses_mid", ended: "stopped", by: "person", resume: false },
+      delivery: "steer",
+      resume: false,
+    })
+    expect(note.text).toStartWith('<courier from="ses_mid" ended="stopped" by="person">')
+    expect(note.text).toContain('The person stopped "entry ses_mid" from the /courier tree panel, together with the 1 session under it. 2 running turns were interrupted. 1 message scheduled for them was cancelled.')
+    expect(note.text).toContain("You started it, and it will not report back.")
+    expect(note.text).toContain("Messages scheduled for you with courier_later are left as they are: later_1.")
+    expect(note.text).not.toContain("was told")
+    expect(await scheduledFor(ports.storage, "ses_root")).toHaveLength(1)
+  })
+
+  test("stop of a session further down tells its parent as courier_stop does, and `by` once, without waking it (#705)", async () => {
+    const { ports, calls, handlers } = await registered({ ses_mid: { updated: 5 }, ses_leaf: { updated: 5 } })
+    await childStore(ports.storage).record(entry("ses_mid", "ses_root"))
+    await childStore(ports.storage).record(entry("ses_leaf", "ses_mid"))
+
+    await handlers.stop({ sessionID: "ses_leaf", by: "ses_root" }, rejected)
+
+    expect(calls.filter((call) => call.method === "synthetic").map((call) => call.input.sessionID).sort()).toEqual(["ses_mid", "ses_root"])
+    const [parent] = told(calls, "ses_mid")
+    expect(parent.text).toContain("was stopped by ses_root, a session above you")
+    expect(parent).not.toHaveProperty("resume")
+    const [note] = told(calls, "ses_root")
+    expect(note).toMatchObject({ description: "You stopped entry ses_leaf", resume: false, metadata: { by: "person", resume: false } })
+    expect(note.text).toContain('The person stopped "entry ses_leaf" from the /courier tree panel. 1 running turn was interrupted.')
+    expect(note.text).toContain("ses_mid, which started it, was told.")
+    expect(note.text).not.toContain("You started it")
+    expect(note.text).not.toContain("courier_later")
+  })
+
+  test("stop that interrupted nothing still tells `by` what it stopped, and what its own child left owed (#705)", async () => {
+    const { ports, calls, handlers } = await registered({ ses_done: { updated: 5, idle: 5 }, ses_owes: { updated: 5, idle: 5 } })
+    const children = childStore(ports.storage)
+    await children.record(entry("ses_done", "ses_root"))
+    await children.record(entry("ses_owes", "ses_root"))
+    await children.prompted("ses_done", 900)
+    await children.settled("ses_done", "report", 950, "done")
+    await children.prompted("ses_owes", 900)
+
+    expect(await handlers.stop({ sessionID: "ses_done", by: "ses_root" }, rejected)).toEqual({
+      stopped: [{ sessionID: "ses_done", title: "entry ses_done", outcome: "idle" }],
+      cancelled: 0,
+    })
+    await handlers.stop({ sessionID: "ses_owes", by: "ses_root" }, rejected)
+
+    const [done, owes] = told(calls, "ses_root")
+    expect(calls.filter((call) => call.method === "synthetic")).toHaveLength(2)
+    expect(done.text).toContain('The person stopped "entry ses_done" from the /courier tree panel. Nothing was running.\nYou started it, and it owed you no report.')
+    expect(done.text).not.toContain("cancelled")
+    expect(owes.text).toContain("still owed you a report, so it still counts toward maxChildren and maxTotal until you drop it with courier_cleanup")
+    expect([done.resume, owes.resume]).toEqual([false, false])
+  })
+
+  test("stop names the stopped session in the root's transcript line by its title on one line, clipped (#705)", async () => {
+    const { ports, calls, handlers } = await registered({ ses_long: { updated: 5 } })
+    await childStore(ports.storage).record(entry("ses_long", "ses_root", { title: `Fix the login\n  bug ${"x".repeat(80)}` }))
+
+    await handlers.stop({ sessionID: "ses_long", by: "ses_root" }, rejected)
+
+    const [note] = told(calls, "ses_root")
+    expect(note.description).toBe(`You stopped Fix the login bug ${"x".repeat(41)}…`)
   })
 
   test("stop refuses, as its declared error, what courier_stop would refuse", async () => {

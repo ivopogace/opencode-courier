@@ -238,7 +238,7 @@ describe("the standing through the tools and events", () => {
     await children.prompted("ses_leaf", 5)
     const courier = { ...ports, session: { ...ports.session, interrupt: async () => ({ interrupted: true }), instructions }, limits: DEFAULT_LIMITS } as unknown as CourierPorts
     const cleanupPorts: CleanupPorts = { ...courier, worktree: { remove: async () => {} }, inspect: async () => undefined } as unknown as CleanupPorts
-    const stopPorts: StopPorts = { courier, cancelScheduled: async () => [], cleanup: cleanupPorts }
+    const stopPorts: StopPorts = { courier, cancelScheduled: async () => [], scheduledFor: async () => [], cleanup: cleanupPorts }
 
     await stop(stopPorts, "ses_parent", { sessionID: "ses_mid" })
     expect(standingOf("ses_parent")).toBe(line("ses_mid", "Mid", { kind: "stopped" }))

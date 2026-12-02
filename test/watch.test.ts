@@ -832,8 +832,8 @@ describe("watchChildren", () => {
 
     expect(sent.map((notice: any) => notice.description)).toEqual([
       "Session ses_child failed",
-      "Session ses_child asks for permission",
-      "Session ses_child no longer asks for permission",
+      "Fix the bug asks for permission",
+      "Fix the bug no longer asks for permission",
     ])
   })
 
@@ -1010,7 +1010,7 @@ describe("watchChildren, stopped", () => {
     let ended = false
     const done = watchChildren(ports, fresh(), watching.signal, 1).then(() => (ended = true))
     await Bun.sleep(1)
-    expect(sent.map((notice: any) => notice.description)).toEqual(["Session ses_child asks for permission"])
+    expect(sent.map((notice: any) => notice.description)).toEqual(["Fix the bug asks for permission"])
 
     watching.abort()
     await Bun.sleep(1)

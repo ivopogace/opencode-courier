@@ -22,12 +22,23 @@ describe("reportAsked", () => {
       {
         sessionID: "ses_parent",
         text: envelope("ses_child", permissionNotice("Fix the bug", request), { asks: "permission", request: "per_1" }),
-        description: "Session ses_child asks for permission",
+        description: "Fix the bug asks for permission",
         metadata: { source: "courier", from: "ses_child", asks: "permission", requestID: "per_1" },
         delivery: "steer",
       },
     ])
     expect(state.waiting).toEqual(new Set(["per_1"]))
+  })
+
+  test("names a child without a title by its id", async () => {
+    const { ports, sent } = fakePorts()
+    await childStore(ports.storage).record({ ...child(), title: "" })
+    const state = fresh()
+
+    await reportAsked(ports, state, asked())
+    await reportReplied(ports, state, replied())
+
+    expect(sent.map((notice: any) => notice.description)).toEqual(["ses_child asks for permission", "ses_child no longer asks for permission"])
   })
 
   test("tells the session at the top, where the person is, about a request of a child's child", async () => {
@@ -103,7 +114,7 @@ describe("reportReplied", () => {
     expect(sent[1]).toEqual({
       sessionID: "ses_parent",
       text: envelope("ses_child", settledNotice("Fix the bug", "per_1", "once"), { answered: "once", request: "per_1" }),
-      description: "Session ses_child no longer asks for permission",
+      description: "Fix the bug no longer asks for permission",
       metadata: { source: "courier", from: "ses_child", answered: "once", requestID: "per_1", resume: false },
       delivery: "steer",
       resume: false,

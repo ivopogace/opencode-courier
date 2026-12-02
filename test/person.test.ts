@@ -322,7 +322,7 @@ describe("reportForm", () => {
       {
         sessionID: "ses_parent",
         text: envelope("ses_child", formNotice("Fix the bug", webForm), { asks: "form", form: "frm_1", kind: "websearch.provider" }),
-        description: "Session ses_child shows a form",
+        description: "Fix the bug shows a form",
         metadata: { source: "courier", from: "ses_child", asks: "form", formID: "frm_1", kind: "websearch.provider" },
         delivery: "steer",
       },
@@ -334,6 +334,17 @@ describe("reportForm", () => {
     expect(text).toContain("once it is made, in any session, no session is asked again")
     expect(text).toContain("only the person you are working with can, in session ses_child itself")
     expect([...state.forms.told.keys()]).toEqual(["frm_1"])
+  })
+
+  test("names a child without a title by its id on both form lines", async () => {
+    const { ports, sent } = fakePorts()
+    await childStore(ports.storage).record({ ...child(), title: "" })
+    const state = fresh()
+
+    await reportForm(ports, state, shown())
+    await reportFormSettled(ports, state, settled())
+
+    expect(sent.map((notice: any) => notice.description)).toEqual(["ses_child shows a form", "ses_child no longer shows a form"])
   })
 
   test("sends the person to the session that shows the form, for a roster entry with native: true, as 1.1.0 wrote it, too", async () => {
@@ -461,7 +472,7 @@ describe("reportFormSettled", () => {
     expect(sent[2]).toEqual({
       sessionID: "ses_parent",
       text: envelope("ses_child", formSettledNotice("Fix the bug", "frm_1", "answered"), { settled: "answered", form: "frm_1" }),
-      description: "Session ses_child no longer shows a form",
+      description: "Fix the bug no longer shows a form",
       metadata: { source: "courier", from: "ses_child", settled: "answered", formID: "frm_1" },
       delivery: "steer",
     })

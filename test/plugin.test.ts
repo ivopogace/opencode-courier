@@ -530,6 +530,26 @@ test("its push send hook sends the turn that ends asking something, or that fail
   expect(read).toEqual([])
 })
 
+test("its push send hook sends the turn whose reply asks before a long list of options, which the notification's excerpt leaves out", async () => {
+  const { hooks, session } = await setUp({ ...pushTree, ...owing })
+  const send = hooks.get("push.send")!
+  const options = "- Keep the old grammar: nothing to migrate, and the two parsers stay apart.\n".repeat(12)
+  const reply = `NEEDS A DECISION\nWhich grammar should the parser session build on?\n${options}I recommend the old one.`
+  const replied = (id: string, text: string) => (message: (typeof wakeTurn)[number]) => (message.id === id ? { ...message, content: [{ type: "text", text }] } : message)
+
+  const read = transcript(session, wakeTurn.map(replied("msg_4", reply)))
+  const asking = turn("ses_top", { text: reply.slice(-500) })
+  expect(asking.data.text).not.toContain("?")
+  await send(asking)
+  expect(asking.skip).toBe(false)
+  expect(read).toEqual(["ses_top"])
+
+  transcript(session, [...wakeTurn.map(replied("msg_2", "Shall I start?")), { id: "msg_5", type: "synthetic", text: "next" }, { id: "msg_6", type: "assistant", content: [{ type: "text", text: "What now?" }] }])
+  const other = turn("ses_top")
+  await send(other)
+  expect(other.skip).toBe(true)
+})
+
 test("its push send hook sends the top session's turn notification when it cannot tell what opened the turn", async () => {
   const logged: string[] = []
   const error = spyOn(console, "error").mockImplementation((message: unknown) => void logged.push(String(message)))

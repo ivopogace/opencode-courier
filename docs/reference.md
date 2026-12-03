@@ -322,8 +322,7 @@ The top session's own turn end is held while a session it started is still to re
 was not told ended without one. Its report starts another turn, and the turn that ends with none
 left is sent; a held one never is. Three go whatever the children do: a turn that failed, one that
 took up a message of yours, and one whose reply asks something, which courier reads from a question
-mark in its last 500 characters. A question through the `question` tool is a notification of its
-own.
+mark in it. A question through the `question` tool is a notification of its own.
 
 ## Seeing and stopping a subtree
 

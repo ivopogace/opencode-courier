@@ -108,7 +108,7 @@ once per batch in the reply that presents the PRs.
 **The bar**, checked on the PR's current head sha, never from a child's summary:
 
 - every check run on that sha concluded `success`, or `skipped` for the live-suite jobs a
-  documentation-only PR skips and for the `Claude review` jobs; the required `Live test against OpenCode V2` gate passed;
+  documentation-only PR skips; the required `Live test against OpenCode V2` gate passed;
 - the PR body has `Closes #<N>`, and the child reports a round of the code review plugin
   (`code-review:code-review`, which `.claude/settings.json` enables for every child) with its
   findings resolved: its READY TO MERGE names the sha reviewed, the findings and how each was

@@ -391,6 +391,7 @@ describe("turn failures", () => {
     expect(long).toContain("&lt;/courier> xxx")
     expect(long).toContain("… [111 more characters]")
   })
+  test("pushTitle", () => expect(tree.pushTitle("Ship the release", "Fix the parser")).toMatchSnapshot())
 })
 
 describe("permission requests", () => {

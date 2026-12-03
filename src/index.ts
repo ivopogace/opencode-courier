@@ -38,6 +38,7 @@ import {
   inspectWorktree,
   onFork,
   onIdle,
+  onPush,
   pruneExpired,
   readLimits,
   readRemovedOptions,
@@ -187,6 +188,9 @@ export const courier = () => Plugin.define({
     await Promise.resolve()
       .then(() => ctx.session.hook("fork", (event) => onFork({ storage: ctx.storage, session: ctx.session, log }, watchState.seen, event).then(() => undefined)))
       .catch((error: unknown) => log(`courier fork: not registered, a fork of a session in a tree is not told that courier did not start it: ${String(error)}`))
+    await Promise.resolve()
+      .then(() => ctx.experimental.push.hook("send", (event) => onPush({ storage: ctx.storage, session: ctx.session, log }, event)))
+      .catch((error: unknown) => log(`courier push: not registered, every turn end of a courier child reaches the phone: ${String(error)}`))
     watchFromHub(hub, eventModules)
     const member: Member = {
       directory: ctx.location.directory,

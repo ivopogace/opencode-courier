@@ -1039,6 +1039,8 @@ Decide what it needs: message it with courier_send to have it carry on, or to re
 Until it reports, it counts toward your limits on the sessions you run at once, or until you drop it with courier_cleanup."
 `;
 
+exports[`turn failures pushTitle 1`] = `"Ship the release › Fix the parser"`;
+
 exports[`permission requests REJECTED 1`] = `"Refused by the person or the top session of the tree. Do without it, or report back why you cannot."`;
 
 exports[`permission requests refusedText 1`] = `"not allowed in your session (Not on main). The refusal was passed on with that reason to request per_1 of ses_child, so its call fails and it carries on; it reports back with courier_send. Tell the person, and do not propose it again unless they ask."`;

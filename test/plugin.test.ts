@@ -3,7 +3,7 @@ import { Schema } from "effect"
 import plugin, { courier } from "../src/index.js"
 import { memberAt, OWNER_KEY, SERVER } from "../src/platform/hub.js"
 import { DEFAULT_LIMITS } from "../src/tree/domain.js"
-import { depthRefusal, outsideDirectoryRefusal, relativeDirectoryRefusal, rolePart } from "../src/tree/text.js"
+import { depthRefusal, outsideDirectoryRefusal, pushTitle, relativeDirectoryRefusal, rolePart } from "../src/tree/text.js"
 import { SKILL_ID } from "../src/kernel/protocol.js"
 import { SKILL_CONTENT, SKILL_DESCRIPTION } from "../src/skill.js"
 import { builtVersions } from "../src/platform/version.js"
@@ -75,6 +75,14 @@ async function setUp(
         if (overrides.refusesHook === name) throw new Error(`Unknown hook: ${name}`)
         hooks.set(name, callback)
         return { dispose: async () => {} }
+      },
+    },
+    experimental: {
+      push: {
+        hook: async (name: string, callback: (event: any) => Promise<void> | void) => {
+          hooks.set(`push.${name}`, callback)
+          return { dispose: async () => {} }
+        },
       },
     },
     worktree: {
@@ -272,7 +280,7 @@ test("registers the fork hook after the others, which tells a fork of a spawned 
     },
   }
 
-  expect([...hooks.keys()]).toEqual(["context", "experimental.idle", "fork"])
+  expect([...hooks.keys()]).toEqual(["context", "experimental.idle", "fork", "push.send"])
   await hooks.get("fork")!({ sessionID: "ses_fork" })
   await hooks.get("fork")!({ sessionID: "ses_fork" })
   ;(session as any).instructions.entry.list = async () => []
@@ -282,6 +290,130 @@ test("registers the fork hook after the others, which tells a fork of a spawned 
   expect(notices).toHaveLength(1)
   expect(notices[0]!.input).toMatchObject({ sessionID: "ses_fork", metadata: { source: "courier", notice: "fork", of: "ses_child", resume: false }, resume: false })
   expect(removed).toEqual(["ses_fork role"])
+})
+
+const pushTree = {
+  "roster/ses_top/ses_child": { sessionID: "ses_child", parentID: "ses_top", title: "Fix the parser", directory: "/repo", isolated: false, createdAt: Date.now(), reports: "status" },
+  "roster-by-child/ses_child": { ancestors: ["ses_top"] },
+  "roster/ses_child/ses_grandchild": { sessionID: "ses_grandchild", parentID: "ses_child", title: "Run the tests", directory: "/repo", isolated: false, createdAt: Date.now(), reports: "status" },
+  "roster-by-child/ses_grandchild": { ancestors: ["ses_child", "ses_top"] },
+}
+
+const titled = (session: any, titles: Record<string, string>) => {
+  const get = session.get
+  session.get = async (input: any) => ({ ...(await get(input)), title: titles[input.sessionID] ?? "" })
+}
+
+const notification = (type: string, sessionID: string, title: string) => ({
+  id: `${type}_${sessionID}`,
+  type,
+  sessionID,
+  directory: "/repo",
+  time: 1,
+  title,
+  body: type === "turn" ? "Finished" : "Needs permission: shell",
+  attention: type !== "turn",
+  data: { replySessionID: sessionID, resources: ["echo hi"] },
+  skip: false,
+})
+
+test("its push send hook drops the turn notification of a courier child at any depth, and leaves the top session's alone", async () => {
+  const { hooks, session } = await setUp(pushTree)
+  titled(session, { ses_top: "Ship the release" })
+  const send = hooks.get("push.send")!
+
+  const child = notification("turn", "ses_child", "Fix the parser")
+  const grandchild = notification("turn", "ses_grandchild", "Run the tests")
+  const top = notification("turn", "ses_top", "Ship the release")
+  for (const event of [child, grandchild, top]) await send(event)
+
+  expect(child).toEqual({ ...notification("turn", "ses_child", "Fix the parser"), skip: true })
+  expect(grandchild).toEqual({ ...notification("turn", "ses_grandchild", "Run the tests"), skip: true })
+  expect(top).toEqual(notification("turn", "ses_top", "Ship the release"))
+})
+
+test("its push send hook puts the top session's title before a courier child's on a permission or form notification, and changes nothing else", async () => {
+  const { hooks, session } = await setUp(pushTree)
+  titled(session, { ses_top: "Ship the release" })
+  const send = hooks.get("push.send")!
+
+  const permission = notification("permission", "ses_child", "Fix the parser")
+  const form = notification("form", "ses_grandchild", "Run the tests")
+  await send(permission)
+  await send(form)
+
+  expect(permission).toEqual({ ...notification("permission", "ses_child", "Fix the parser"), title: pushTitle("Ship the release", "Fix the parser") })
+  expect(form).toEqual({ ...notification("form", "ses_grandchild", "Run the tests"), title: pushTitle("Ship the release", "Run the tests") })
+  expect(permission.title).toBe("Ship the release › Fix the parser")
+})
+
+test("its push send hook leaves alone every notification of a session courier did not spawn, and a plugin's own notification", async () => {
+  const { hooks, session } = await setUp(pushTree)
+  titled(session, { ses_top: "Ship the release", ses_plain: "Plain work" })
+  const send = hooks.get("push.send")!
+
+  const events = [
+    notification("turn", "ses_plain", "Plain work"),
+    notification("permission", "ses_plain", "Plain work"),
+    notification("form", "ses_plain", "Plain work"),
+    notification("permission", "ses_top", "Ship the release"),
+    notification("plugin", "ses_child", "Fix the parser"),
+  ]
+  const before = structuredClone(events)
+  for (const event of events) await send(event)
+
+  expect(events).toEqual(before)
+})
+
+test("its push send hook changes nothing when it cannot tell, and logs a failure instead of throwing it", async () => {
+  const logged: string[] = []
+  const error = spyOn(console, "error").mockImplementation((message: unknown) => void logged.push(String(message)))
+  try {
+    const { hooks, session, store } = await setUp(pushTree)
+    const send = hooks.get("push.send")!
+
+    titled(session, {})
+    const untitled = notification("permission", "ses_child", "Fix the parser")
+    await send(untitled)
+    expect(untitled).toEqual(notification("permission", "ses_child", "Fix the parser"))
+
+    session.get = async () => {
+      throw new Error("session gone")
+    }
+    const gone = notification("form", "ses_child", "Fix the parser")
+    await send(gone)
+    expect(gone).toEqual(notification("form", "ses_child", "Fix the parser"))
+
+    store.get = () => {
+      throw new Error("storage down")
+    }
+    const unreadable = notification("turn", "ses_child", "Fix the parser")
+    await send(unreadable)
+    expect(unreadable).toEqual(notification("turn", "ses_child", "Fix the parser"))
+
+    expect(logged.filter((line) => line.startsWith("courier push: cannot tell whether ses_child is a courier child"))).toEqual([
+      expect.stringContaining("its form notification goes as OpenCode made it: Error: session gone"),
+      expect.stringContaining("its turn notification goes as OpenCode made it: Error: storage down"),
+    ])
+  } finally {
+    error.mockRestore()
+  }
+})
+
+test("loads all the same on a host that refuses the push hook, and logs it", async () => {
+  const logged: string[] = []
+  const error = spyOn(console, "error").mockImplementation((message: unknown) => void logged.push(String(message)))
+  try {
+    const refusing = { push: { hook: async () => Promise.reject(new Error("Unknown hook: push.send")) } }
+    const { tools, hooks } = await setUp({}, undefined, [], pinned, Promise.resolve(), { experimental: refusing })
+
+    expect(tools.size).toBe(8)
+    expect(hooks.has("fork")).toBe(true)
+    expect(hooks.has("push.send")).toBe(false)
+    expect(logged.filter((line) => line.startsWith("courier push: not registered"))).toHaveLength(1)
+  } finally {
+    error.mockRestore()
+  }
 })
 
 test("loads all the same on a host that refuses the fork hook, and logs it", async () => {

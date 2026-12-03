@@ -176,6 +176,22 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
   question form carry the child's `sessionID` and title. The hook skips a `turn` notification of a
   session with a roster entry, and puts the top session's title before the child's on a
   `permission` or `form` one. Where: `src/tree/push.ts`.
+- **`finished` holds a turn only for the host's own subagents**: it sends nothing while a `subagent`
+  job of the session is outstanding, since its report starts another turn. A courier child is no
+  host job, so every turn of the top session that a report or a check-in opens would be pushed.
+  The hook skips one while a direct child's state is `working` (`stateOf` in
+  `src/tree/standing.ts`), unless `data.outcome` is `failed`, `data.text` has a question mark, or
+  the turn took up a `user` message that is neither courier's nor an automation's. Only direct
+  children count: a child that reported while its own children run may never message the top
+  again, and a turn end held for them could be the tree's last. Where: `src/tree/push.ts`.
+- **`data` names the turn**: `idleMessageID` is the id of the turn's `idle` message
+  (`SessionMessage.ID.fromEvent` of the execution's event, in
+  `packages/core/src/session/message-updater.ts`), projected before the event is published, and
+  `text` is the last 500 characters of the final assistant message's text. The turn is the
+  transcript between that `idle` message and the one before it; where either is missing, as after
+  a compaction, the push goes. A phone builds a `turn` notification from `data` and falls back to
+  `body`, so a reworded `body` may never be shown. A pin bump re-checks each. Where:
+  `personPrompted` in `src/tree/domain.ts`.
 - **The hook cannot change `sessionID`**: only `title`, `body`, `attention`, `data` and `skip` are
   read back, so a child's notification still opens the child. Courier can drop or reword one, not
   point it at the top session. Where: `src/tree/push.ts`.

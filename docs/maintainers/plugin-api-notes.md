@@ -1,10 +1,10 @@
 # Plugin API traps
 
 What the OpenCode V2 plugin API and host do that the plugin works around or relies on, at
-`@opencode/plugin@2.4.3` and OpenCode 2.4.3. Only two kinds are listed: traps no unit or e2e test
+`@opencode/plugin@2.4.4` and OpenCode 2.4.4. Only two kinds are listed: traps no unit or e2e test
 catches, and facts a pin bump must re-check. A trap a test fails on lives in that test. OpenCode's
 source is on the `v2` branch of https://github.com/anomalyco/opencode, each release tagged
-(`v2.4.3`); a host path is given where a pin bump must find the code again. A "since" stays only
+(`v2.4.4`); a host path is given where a pin bump must find the code again. A "since" stays only
 where the plugin branches on an older host. How the modules fit together:
 [architecture.md](architecture.md).
 
@@ -143,8 +143,9 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
   plain rejection throws `Permission.DeclinedError`, which ends the step only if rethrown untouched.
   Where: `refusalOf` in `src/person/permission.ts`.
 - **`opencode run --auto` replies `once`** to every request in its session, asserted ones included,
-  so the scenario that holds the top's prompt drives the parent through the API. Where:
-  `e2e/run.sh`.
+  and rejects one whose `metadata.required` is `true` (`packages/cli/src/run/noninteractive.ts`),
+  which courier never sets. So the scenario that holds the top's prompt drives the parent through
+  the API. A pin bump re-checks it. Where: `e2e/run.sh`.
 - **The TUI's prompt shows little of a plugin's action** (`Tool: <action>`), and `assert` cannot set
   a `message`. `permission.list` returns `metadata` and `source`, from which the asks inbox reads
   which child a top prompt is for. Where: `src/person/tui.tsx`.

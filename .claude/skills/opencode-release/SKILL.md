@@ -199,7 +199,7 @@ finds, at least: its registration in `src/<module>/tools.ts` (an option: its par
    the fix commits on top. It stops at its first step on a draft, a closed PR, a change it judges
    trivial, or a PR Claude has commented on: say which in the PR body, and that PR's review is
    owed. The close-out names owed reviews; the owner gets one, or another after later pushes, by
-   commenting `@claude` on the PR (the repository's Claude review workflow). courier-wave's
+   running `code-review:code-review <PR>` in a Claude Code session. courier-wave's
    children review their own PRs.
 
 ## 6. Close out
@@ -208,6 +208,6 @@ Report to the owner, without waiting for CI: the pin PR and each follow-up PR th
 with its CI state now (pending, green, or red with the failing job); the follow-up issues, and
 which await their decision, with the recommendation; the `blocked-upstream` issues the range
 unblocked and those still waiting; the traps that changed; what was not done and
-why (a review owed, with the `@claude` remedy, or a real-model run owed, a PR left for another session, a case
+why (a review owed, with the `code-review:code-review` remedy, or a real-model run owed, a PR left for another session, a case
 the host does not cover, an unexplained Break); and that a patch release follows the pin PR (a
 minor one when a tool or option was removed), which is theirs to start.

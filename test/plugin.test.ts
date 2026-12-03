@@ -391,13 +391,191 @@ test("its push send hook changes nothing when it cannot tell, and logs a failure
     await send(unreadable)
     expect(unreadable).toEqual(notification("turn", "ses_child", "Fix the parser"))
 
-    expect(logged.filter((line) => line.startsWith("courier push: cannot tell whether ses_child is a courier child"))).toEqual([
+    expect(logged.filter((line) => line.startsWith("courier push: cannot read the courier tree of ses_child"))).toEqual([
       expect.stringContaining("its form notification goes as OpenCode made it: Error: session gone"),
       expect.stringContaining("its turn notification goes as OpenCode made it: Error: storage down"),
     ])
   } finally {
     error.mockRestore()
   }
+})
+
+const second = {
+  "roster/ses_top/ses_other": { sessionID: "ses_other", parentID: "ses_top", title: "Write the notes", directory: "/repo", isolated: false, createdAt: Date.now(), reports: "status" },
+  "roster-by-child/ses_other": { ancestors: ["ses_top"] },
+}
+
+const owing = { "report/ses_child/prompt": { at: 10 } }
+
+const reported = { "report/ses_other/prompt": { at: 10 }, "report/ses_other/settled": { at: 20, by: "report", status: "done" } }
+
+const wakeTurn = [
+  { id: "msg_1", type: "user", text: "Ship it" },
+  { id: "msg_2", type: "assistant", content: [] },
+  { id: "msg_idle_1", type: "idle", outcome: "succeeded" },
+  { id: "msg_3", type: "synthetic", text: "<courier from=\"ses_other\" status=\"done\">", metadata: { source: "courier", from: "ses_other", status: "done" } },
+  { id: "msg_4", type: "assistant", content: [] },
+  { id: "msg_idle_2", type: "idle", outcome: "succeeded" },
+]
+
+const transcript = (session: any, messages: ReadonlyArray<unknown>) => {
+  const read: string[] = []
+  session.context = async (input: any) => {
+    read.push(input.sessionID)
+    return messages
+  }
+  return read
+}
+
+const turn = (sessionID: string, data: Record<string, unknown> = {}) => ({
+  ...notification("turn", sessionID, "Ship the release"),
+  data: { outcome: "succeeded", messageID: "msg_4", idleMessageID: "msg_idle_2", text: "The notes are written. One session has yet to report.", ...data },
+})
+
+test("its push send hook holds the top session's turn notification while a child still owes it a report, in a turn no message of the person opened", async () => {
+  const { hooks, session } = await setUp({ ...pushTree, ...second, ...owing, ...reported })
+  transcript(session, wakeTurn)
+  const send = hooks.get("push.send")!
+
+  const top = turn("ses_top")
+  await send(top)
+
+  expect(top).toEqual({ ...turn("ses_top"), skip: true })
+})
+
+test("its push send hook holds it too in a turn an automation or a courier prompt opened, and in one that wrote no text", async () => {
+  const { hooks, session } = await setUp({ ...pushTree, ...owing })
+  const send = hooks.get("push.send")!
+  const opened = (metadata: Record<string, unknown>) => wakeTurn.map((message) => (message.id === "msg_3" ? { id: "msg_3", type: "user", text: "Check the tree", metadata } : message))
+
+  for (const metadata of [{ automation: "auto_1" }, { source: "courier", task: true }]) {
+    transcript(session, opened(metadata))
+    const top = turn("ses_top")
+    await send(top)
+    expect(top.skip).toBe(true)
+  }
+
+  transcript(session, wakeTurn)
+  const silent = turn("ses_top", { text: undefined })
+  await send(silent)
+  expect(silent.skip).toBe(true)
+})
+
+test("its push send hook sends the top session's turn notification once no child owes a report: reported, told of, failed, interrupted, stopped or not yet prompted", async () => {
+  const settled = (by: string, status?: string) => ({ "report/ses_child/prompt": { at: 10 }, "report/ses_child/settled": { at: 20, by, ...(status ? { status } : {}) } })
+  const trees: Record<string, unknown>[] = [
+    settled("report", "done"),
+    settled("report", "blocked"),
+    settled("failed"),
+    settled("interrupted"),
+    { ...owing, "report/ses_child/told": { at: 20 } },
+    { ...owing, "report/ses_child/stopped": { at: 20 } },
+    {},
+    { ...settled("report", "done"), "report/ses_grandchild/prompt": { at: 10 } },
+  ]
+  for (const notes of trees) {
+    const { hooks, session } = await setUp({ ...pushTree, ...second, ...reported, ...notes })
+    transcript(session, wakeTurn)
+    const top = turn("ses_top")
+    await hooks.get("push.send")!(top)
+    expect(top).toEqual(turn("ses_top"))
+  }
+})
+
+test("its push send hook holds it again once a reported child is prompted anew", async () => {
+  const { hooks, session } = await setUp({ ...pushTree, "report/ses_child/prompt": { at: 30 }, "report/ses_child/settled": { at: 20, by: "report", status: "done" } })
+  transcript(session, wakeTurn)
+
+  const top = turn("ses_top")
+  await hooks.get("push.send")!(top)
+
+  expect(top.skip).toBe(true)
+})
+
+test("its push send hook sends the turn that took up a message of the person, though a child still owes a report", async () => {
+  const { hooks, session } = await setUp({ ...pushTree, ...owing })
+  const send = hooks.get("push.send")!
+  const asked = { id: "msg_3", type: "user", text: "How far is it?" }
+
+  transcript(session, wakeTurn.map((message) => (message.id === "msg_3" ? asked : message)))
+  const opened = turn("ses_top")
+  await send(opened)
+  expect(opened).toEqual(turn("ses_top"))
+
+  transcript(session, [...wakeTurn.slice(0, 4), asked, ...wakeTurn.slice(4)])
+  const steered = turn("ses_top")
+  await send(steered)
+  expect(steered).toEqual(turn("ses_top"))
+
+  transcript(session, wakeTurn.slice(0, 3).map((message) => (message.id === "msg_idle_1" ? { ...message, id: "msg_idle_2" } : message)))
+  const first = turn("ses_top")
+  await send(first)
+  expect(first).toEqual(turn("ses_top"))
+})
+
+test("its push send hook sends the turn that ends asking something, or that failed, though a child still owes a report, without reading the transcript", async () => {
+  const { hooks, session } = await setUp({ ...pushTree, ...owing })
+  const read = transcript(session, wakeTurn)
+  const send = hooks.get("push.send")!
+
+  for (const text of ["The parser session is blocked. Should it drop the old grammar?", "どちらにしますか？", "Which one?\n- the old grammar\n- the new one"]) {
+    const asking = turn("ses_top", { text })
+    await send(asking)
+    expect(asking).toEqual(turn("ses_top", { text }))
+  }
+  const failed = { ...turn("ses_top", { outcome: "failed", error: { type: "provider" } }), body: "Failed" }
+  await send(failed)
+  expect(failed.skip).toBe(false)
+
+  expect(read).toEqual([])
+})
+
+test("its push send hook sends the top session's turn notification when it cannot tell what opened the turn", async () => {
+  const logged: string[] = []
+  const error = spyOn(console, "error").mockImplementation((message: unknown) => void logged.push(String(message)))
+  try {
+    const { hooks, session } = await setUp({ ...pushTree, ...owing })
+    const send = hooks.get("push.send")!
+
+    for (const messages of [wakeTurn.slice(0, 5), wakeTurn.slice(3), []]) {
+      transcript(session, messages)
+      const top = turn("ses_top")
+      await send(top)
+      expect(top).toEqual(turn("ses_top"))
+    }
+
+    const unnamed = turn("ses_top", { idleMessageID: undefined })
+    await send(unnamed)
+    expect(unnamed.skip).toBe(false)
+    expect(logged.filter((line) => line.startsWith("courier push:"))).toEqual([])
+
+    session.context = async () => {
+      throw new Error("transcript gone")
+    }
+    const unreadable = turn("ses_top")
+    await send(unreadable)
+    expect(unreadable).toEqual(turn("ses_top"))
+    expect(logged.filter((line) => line.startsWith("courier push: cannot read the courier tree of ses_top"))).toEqual([
+      expect.stringContaining("its turn notification goes as OpenCode made it: Error: transcript gone"),
+    ])
+  } finally {
+    error.mockRestore()
+  }
+})
+
+test("its push send hook leaves a finished turn of a session courier did not start, or one with no child, as OpenCode made it, without reading its transcript", async () => {
+  const { hooks, session } = await setUp({ ...pushTree, ...owing })
+  const read = transcript(session, wakeTurn)
+  const send = hooks.get("push.send")!
+
+  const plain = turn("ses_plain")
+  const childless = turn("ses_grandchild_of_none")
+  await send(plain)
+  await send(childless)
+
+  expect(plain).toEqual(turn("ses_plain"))
+  expect(childless).toEqual(turn("ses_grandchild_of_none"))
+  expect(read).toEqual([])
 })
 
 test("loads all the same on a host that refuses the push hook, and logs it", async () => {

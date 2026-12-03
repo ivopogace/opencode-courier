@@ -279,7 +279,7 @@ remove_phone() {
     api experimental/push | jq -r '.data.devices | length == 0' || echo false
 }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:128 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:4 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:127 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:77 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:4 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:127 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:77 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {
@@ -547,11 +547,13 @@ run_reports() {
   check "a phone is registered, and paused, so nothing reaches the relay while OpenCode still runs the push hooks" "$(register_phone)"
   ask_permission ""
   out=$(prompt_in "$parent" "COURIER-LATER 0.05")
-  check "prompted by the person while the child's request waits, the top session schedules itself a message" \
+  check "prompted while the child's request waits, the top session schedules itself a message" \
     "$(tool_state courier_later <<<"$out" | jq -r '.status == "completed"')"
   check "which wakes it while the child has yet to report" \
     "$([ -n "$(reply_time "$parent" "PARENT WOKE" 45)" ] && [ -z "$(kv get "report/$child/settled")" ] && echo true || echo false)"
   turn_ended "$parent"
+  prompt_in "$parent" "COURIER-SAY Which branch should it take?" >/dev/null
+  check "prompted again, the top session ends its turn asking the person something" "$([ -n "$(reply_time "$parent" "Which branch should it take?" 5)" ] && echo true || echo false)"
   check "the person allows the child's request once" \
     "$([ "$(person "session/$child/permission/$request/reply" '{"decision":"once"}')" = 204 ] && echo true || echo false)"
   check "the child reported back, which woke the parent" "$(has_text "$parent" "<courier from=\"$child\" status=\"done\">" 45)"
@@ -565,9 +567,10 @@ run_reports() {
   check "every turn end of the child is skipped" \
     "$(jq -r --arg child "$child" '[.[] | select(.kind == "turn" and .sessionID == $child)] | length > 0 and all(.skip)' <<<"$pushes")"
   top_turns=$(jq -c --arg parent "$parent" '[.[] | select(.kind == "turn" and .sessionID == $parent) | .skip]' <<<"$pushes")
-  check "the top session's two turns the person prompted are sent, though the child had yet to report" "$(jq -r '.[0:2] == [false, false]' <<<"$top_turns")"
-  check "its turn the scheduled message opened, the child still to report, is held" "$(jq -r '.[2] == true' <<<"$top_turns")"
-  check "and its turn after the child's report is sent" "$(jq -r '.[3:] | length > 0 and all(not)' <<<"$top_turns")"
+  check "the top session's turn ends are held while the child has yet to report: after the spawn, after the person's prompt and after the scheduled message" \
+    "$(jq -r '.[0:3] == [true, true, true]' <<<"$top_turns")"
+  check "but the turn that ends asking the person something is sent" "$(jq -r '.[3] == false' <<<"$top_turns")"
+  check "and so is its turn after the child's report" "$(jq -r '.[4:] | length > 0 and all(not)' <<<"$top_turns")"
   check "the phone is removed" "$(remove_phone)"
 }
 

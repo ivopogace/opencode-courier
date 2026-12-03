@@ -54,16 +54,10 @@ export function turnEnd<M extends Stored>(messages: ReadonlyArray<M>): M | undef
 
 export const endsIdle = (messages: ReadonlyArray<Stored>) => turnEnd(messages) !== undefined
 
-type InTurn = { readonly id?: string; readonly type: string; readonly metadata?: Readonly<Record<string, unknown>> | null }
-
-export const fromPerson = (message: InTurn) => message.type === "user" && message.metadata?.source !== "courier" && !("automation" in (message.metadata ?? {}))
-
-export function turnEndedBy<M extends InTurn>(messages: ReadonlyArray<M>, idleMessageID: string) {
+export function turnEndedBy<M extends { readonly id?: string; readonly type: string }>(messages: ReadonlyArray<M>, idleMessageID: string) {
   const end = messages.findLastIndex((message) => message.type === "idle" && message.id === idleMessageID)
   if (end < 0) return undefined
-  const start = messages.findLastIndex((message, at) => at < end && message.type === "idle") + 1
-  const turn = messages.slice(start, end)
-  return start > 0 || turn.some(fromPerson) ? turn : undefined
+  return messages.slice(messages.findLastIndex((message, at) => at < end && message.type === "idle") + 1, end)
 }
 
 export function endedAt(end: Stored, time: BusyTimes) {

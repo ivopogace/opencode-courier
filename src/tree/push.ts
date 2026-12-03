@@ -1,4 +1,4 @@
-import { fromPerson, turnEndedBy } from "./domain.js"
+import { turnEndedBy } from "./domain.js"
 import type { ChildStore, PushPorts } from "./ports.js"
 import { stateOf } from "./standing.js"
 import { lastReply } from "./status.js"
@@ -35,7 +35,7 @@ async function held(ports: PushPorts, children: ChildStore, event: Pushed) {
   if (outcome !== "succeeded" || idleMessageID === undefined || ASKS.test(text ?? "")) return false
   if (!(await awaitsReport(children, event.sessionID))) return false
   const turn = turnEndedBy(await ports.session.context({ sessionID: event.sessionID }), idleMessageID)
-  return turn !== undefined && !turn.some(fromPerson) && !ASKS.test(lastReply(turn) ?? "")
+  return turn !== undefined && !ASKS.test(lastReply(turn) ?? "")
 }
 
 async function shape(ports: PushPorts, event: Pushed) {

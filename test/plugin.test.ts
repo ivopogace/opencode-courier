@@ -432,7 +432,7 @@ const turn = (sessionID: string, data: Record<string, unknown> = {}) => ({
   data: { outcome: "succeeded", messageID: "msg_4", idleMessageID: "msg_idle_2", text: "The notes are written. One session has yet to report.", ...data },
 })
 
-test("its push send hook holds the top session's turn notification while a child still owes it a report, in a turn no message of the person opened", async () => {
+test("its push send hook holds the top session's turn notification while a child still owes it a report", async () => {
   const { hooks, session } = await setUp({ ...pushTree, ...second, ...owing, ...reported })
   transcript(session, wakeTurn)
   const send = hooks.get("push.send")!
@@ -443,13 +443,19 @@ test("its push send hook holds the top session's turn notification while a child
   expect(top).toEqual({ ...turn("ses_top"), skip: true })
 })
 
-test("its push send hook holds it too in a turn an automation or a courier prompt opened, and in one that wrote no text", async () => {
+test("its push send hook holds it whoever opened the turn, the person too, and when the turn wrote no text", async () => {
   const { hooks, session } = await setUp({ ...pushTree, ...owing })
   const send = hooks.get("push.send")!
-  const opened = (metadata: Record<string, unknown>) => wakeTurn.map((message) => (message.id === "msg_3" ? { id: "msg_3", type: "user", text: "Check the tree", metadata } : message))
+  const prompted = { id: "msg_3", type: "user", text: "How far is it?" }
+  const transcripts = [
+    wakeTurn.map((message) => (message.id === "msg_3" ? prompted : message)),
+    [...wakeTurn.slice(0, 4), prompted, ...wakeTurn.slice(4)],
+    wakeTurn.slice(0, 3).map((message) => (message.id === "msg_idle_1" ? { ...message, id: "msg_idle_2" } : message)),
+    wakeTurn.slice(3),
+  ]
 
-  for (const metadata of [{ automation: "auto_1" }, { source: "courier", task: true }]) {
-    transcript(session, opened(metadata))
+  for (const messages of transcripts) {
+    transcript(session, messages)
     const top = turn("ses_top")
     await send(top)
     expect(top.skip).toBe(true)
@@ -492,27 +498,6 @@ test("its push send hook holds it again once a reported child is prompted anew",
   expect(top.skip).toBe(true)
 })
 
-test("its push send hook sends the turn that took up a message of the person, though a child still owes a report", async () => {
-  const { hooks, session } = await setUp({ ...pushTree, ...owing })
-  const send = hooks.get("push.send")!
-  const asked = { id: "msg_3", type: "user", text: "How far is it?" }
-
-  transcript(session, wakeTurn.map((message) => (message.id === "msg_3" ? asked : message)))
-  const opened = turn("ses_top")
-  await send(opened)
-  expect(opened).toEqual(turn("ses_top"))
-
-  transcript(session, [...wakeTurn.slice(0, 4), asked, ...wakeTurn.slice(4)])
-  const steered = turn("ses_top")
-  await send(steered)
-  expect(steered).toEqual(turn("ses_top"))
-
-  transcript(session, wakeTurn.slice(0, 3).map((message) => (message.id === "msg_idle_1" ? { ...message, id: "msg_idle_2" } : message)))
-  const first = turn("ses_top")
-  await send(first)
-  expect(first).toEqual(turn("ses_top"))
-})
-
 test("its push send hook sends the turn that ends asking something, or that failed, though a child still owes a report, without reading the transcript", async () => {
   const { hooks, session } = await setUp({ ...pushTree, ...owing })
   const read = transcript(session, wakeTurn)
@@ -550,14 +535,14 @@ test("its push send hook sends the turn whose reply asks before a long list of o
   expect(other.skip).toBe(true)
 })
 
-test("its push send hook sends the top session's turn notification when it cannot tell what opened the turn", async () => {
+test("its push send hook sends the top session's turn notification when it cannot find the turn", async () => {
   const logged: string[] = []
   const error = spyOn(console, "error").mockImplementation((message: unknown) => void logged.push(String(message)))
   try {
     const { hooks, session } = await setUp({ ...pushTree, ...owing })
     const send = hooks.get("push.send")!
 
-    for (const messages of [wakeTurn.slice(0, 5), wakeTurn.slice(3), []]) {
+    for (const messages of [wakeTurn.slice(0, 5), []]) {
       transcript(session, messages)
       const top = turn("ses_top")
       await send(top)

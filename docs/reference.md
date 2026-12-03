@@ -320,9 +320,9 @@ did not start go as OpenCode makes them.
 The top session's own turn end is held while a session it started is still to report: one that
 [owes its report](#a-child-that-ends-without-a-report), was not stopped, and that the top session
 was not told ended without one. Its report starts another turn, and the turn that ends with none
-left is sent; a held one never is. Three go whatever the children do: a turn that failed, one that
-took up a message of yours, and one whose reply asks something, which courier reads from a question
-mark in it. A question through the `question` tool is a notification of its own.
+left is sent; a held one never is. A turn you prompted is held like any other. Two go whatever the
+children do: a turn that failed, and one whose reply asks something, which courier reads from a
+question mark in it. A question through the `question` tool is a notification of its own.
 
 ## Seeing and stopping a subtree
 

@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { STATUSES } from "../kernel/protocol.js"
-import { rethrow, type ToolEditor } from "../kernel/tool.js"
+import { rethrow, rethrowUnlessDeclined, type ToolEditor } from "../kernel/tool.js"
 import { cleanup } from "./cleanup.js"
 import type { CleanupPorts, CourierPorts, StopPorts } from "./ports.js"
 import { send } from "./send.js"
@@ -33,6 +33,15 @@ export const SpawnInput = Schema.Struct({
         "Run the session in its own git worktree so parallel sessions don't share files. Commit first: its worktree " +
         "starts from your last commit and sees only committed files and project skills, not your uncommitted changes. The session " +
         "commits on a branch named courier/<its session ID> and names it in its report; merge that branch yourself.",
+    }),
+  ),
+  directory: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "The folder to run the session in: an absolute path to an existing folder, such as a worktree set up beforehand, of " +
+        "your repository or another. Leave it unset to run the session in your own folder. Not with isolate. A folder " +
+        "outside your own folder asks your external_directory permission. courier_cleanup only drops such a session from your " +
+        "children and leaves the folder as it is.",
     }),
   ),
 })
@@ -112,7 +121,8 @@ export function addTreeTools(tools: ToolEditor, ports: TreeToolPorts) {
       "come, and courier_cancel it when the last report arrives: a report does not cancel it.",
     input: SpawnInput,
     execute: async (input, context) => {
-      const child = await spawn(ports.courier, context.sessionID, input).catch(rethrow("courier_spawn"))
+      const call = { messageID: context.messageID, callID: context.id }
+      const child = await spawn(ports.courier, context.sessionID, input, call).catch(rethrowUnlessDeclined("courier_spawn"))
       return { content: spawnText(child), metadata: child }
     },
   })

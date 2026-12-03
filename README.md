@@ -116,7 +116,7 @@ form. Its one option, `"animations": false`, keeps the tree panel still.
 
 | Tool | Does |
 |---|---|
-| `courier_spawn` | Starts a child session with a task and returns at once. `isolate`, `agent`, `model`, `variant`, `title`. |
+| `courier_spawn` | Starts a child session with a task and returns at once. `isolate`, `directory`, `agent`, `model`, `variant`, `title`. |
 | `courier_send` | Messages a session, waking it if idle. With a `status`, it is a child's report. |
 | `courier_tree` | One look at the whole tree of sessions a session started, directly or through others. |
 | `courier_stop` | Stops a session below you and everything under it. |

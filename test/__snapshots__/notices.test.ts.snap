@@ -70,6 +70,17 @@ exports[`tools courier_spawn 1`] = `
           },
         ],
       },
+      "directory": {
+        "anyOf": [
+          {
+            "description": "The folder to run the session in: an absolute path to an existing folder, such as a worktree set up beforehand, of your repository or another. Leave it unset to run the session in your own folder. Not with isolate. A folder outside your own folder asks your external_directory permission. courier_cleanup only drops such a session from your children and leaves the folder as it is.",
+            "type": "string",
+          },
+          {
+            "type": "null",
+          },
+        ],
+      },
       "isolate": {
         "anyOf": [
           {
@@ -640,7 +651,7 @@ Whether to start sessions, how many and for what comes from the person, their sk
 ## 1. Start a session
 
 - When the sessions asked for do not all fit the tree's limits at once, start the next as each report frees a slot; a blocked session keeps its slot.
-- Sessions work in your directory, on the same files, unless started with isolate: true.
+- Sessions work in your directory, on the same files, unless started with isolate: true or in a directory you name.
 - A session sees none of your conversation: its task has to say what to produce and where, the context it needs, how to check it, and what to report. Name the skills it should load, from those listed to you (an isolated session sees only committed project skills).
 
 ## 2. End your turn
@@ -687,6 +698,24 @@ exports[`envelope and child brief refusals of a model or variant 8`] = `"Not sta
 exports[`envelope and child brief refusals of a model or variant 9`] = `"Not started: variant "high" needs a model to apply to, and neither your own model nor OpenCode's default could be read. Name a model as provider/model, or leave variant unset."`;
 
 exports[`envelope and child brief refusals of a model or variant 10`] = `"Not started: variant "high" needs a model to apply to, and the agent build could not be looked up. Name a model as provider/model, or leave variant unset."`;
+
+exports[`envelope and child brief refusals of a directory 1`] = `"Not started: directory and isolate do not go together. isolate makes the session a worktree of its own, directory starts it in a folder that is already there. Pass one of them."`;
+
+exports[`envelope and child brief refusals of a directory 2`] = `"Not started: directory must be an absolute path to an existing folder, not "packages/app"."`;
+
+exports[`envelope and child brief refusals of a directory 3`] = `"Not started: /repo/nowhere does not exist. directory takes a folder that is already there; courier_spawn makes none."`;
+
+exports[`envelope and child brief refusals of a directory 4`] = `"Not started: /repo/README.md is not a folder."`;
+
+exports[`envelope and child brief refusals of a directory 5`] = `"Not started: /work/prepared could not be checked, so no session is started there: EACCES: permission denied, stat '/work/prepared'"`;
+
+exports[`envelope and child brief refusals of a directory 6`] = `"Not started: your own folder could not be read, so directory cannot be checked against it: Session not found: ses_parent"`;
+
+exports[`envelope and child brief refusals of a directory 7`] = `"Not started: /work/prepared is outside your own folder, /repo, and your external_directory permission does not allow it: Permission denied: external_directory"`;
+
+exports[`envelope and child brief refusals of a directory 8`] = `"the HEAD of your worktree /data/worktree/parent could not be read, so an isolated session cannot start from it; nothing was started. Start it without isolate, or fix the worktree."`;
+
+exports[`envelope and child brief refusals of a directory 9`] = `"the HEAD of your folder /work/prepared could not be read, so an isolated session cannot start from it; nothing was started. Start it without isolate, or fix the folder."`;
 
 exports[`envelope and child brief envelope 1`] = `
 "<courier from="ses_child">

@@ -105,6 +105,7 @@ export interface RosterEntry {
   readonly group?: string
   readonly native?: true
   readonly model?: string
+  readonly placed?: true
 }
 
 export function startedAs(entry: RosterEntry) {

@@ -3,7 +3,7 @@ import { Schema } from "effect"
 import plugin, { courier } from "../src/index.js"
 import { memberAt, OWNER_KEY, SERVER } from "../src/platform/hub.js"
 import { DEFAULT_LIMITS } from "../src/tree/domain.js"
-import { depthRefusal, rolePart } from "../src/tree/text.js"
+import { depthRefusal, outsideDirectoryRefusal, relativeDirectoryRefusal, rolePart } from "../src/tree/text.js"
 import { SKILL_ID } from "../src/kernel/protocol.js"
 import { SKILL_CONTENT, SKILL_DESCRIPTION } from "../src/skill.js"
 import { builtVersions } from "../src/platform/version.js"
@@ -433,6 +433,36 @@ test("logs no nativeChildren line without the option", async () => {
   } finally {
     logged.mockRestore()
   }
+})
+
+test("courier_spawn rethrows the person's plain decline of a folder outside the caller's as it is, and describes any other refusal", async () => {
+  const { tools, calls, session, decline } = await setUp()
+  session.get = async (input: any) => ({ id: input.sessionID, time: { created: 1, updated: 2 }, location: { directory: "/repo" } }) as any
+  const context = { sessionID: "ses_parent", messageID: "msg_p", id: "call_1" }
+  const spawning = (directory: string) =>
+    tools
+      .get("courier_spawn")
+      .execute({ task: "t", directory }, context)
+      .then(() => undefined, (error: unknown) => error)
+
+  const declines = Object.assign(new Error(""), { _tag: "Permission.DeclinedError" })
+  decline(declines)
+  expect(await spawning("/elsewhere/prepared")).toBe(declines)
+  expect(calls.find((call) => call.method === "permission.assert")!.input).toEqual({
+    sessionID: "ses_parent",
+    action: "external_directory",
+    resources: ["/elsewhere/prepared/*"],
+    metadata: { source: "courier", tool: "courier_spawn" },
+    source: { type: "tool", messageID: "msg_p", id: "call_1" },
+  })
+
+  decline(Object.assign(new Error("Permission denied: external_directory"), { _tag: "Tool.Error", error: { _tag: "Permission.BlockedError" } }))
+  expect(await spawning("/elsewhere/prepared")).toEqual(
+    new Error(`courier_spawn failed: ${outsideDirectoryRefusal("/elsewhere/prepared", "/repo", "Permission denied: external_directory")}`),
+  )
+  decline(undefined)
+  expect(await spawning("prepared")).toEqual(new Error(`courier_spawn failed: ${relativeDirectoryRefusal("prepared")}`))
+  expect(calls.map((call) => call.method)).not.toContain("session.create")
 })
 
 test("courier_spawn given a native field starts a standalone child, with isolate too, and its result names no native", async () => {

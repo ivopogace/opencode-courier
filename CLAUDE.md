@@ -58,7 +58,7 @@ OPENCODE_BIN=<scratch>/oc/node_modules/.bin/opencode e2e/tui.sh         # the TU
   generates them.
 - Every tool is registered with `options: { codemode: false }`, returns metadata without `undefined`
   values, and rethrows failures through `describeFailure`, except the plain permission decline
-  `courier_answer` rethrows as it is.
+  `courier_answer` and `courier_spawn` rethrow as it is.
 - A behaviour change comes with unit tests and an e2e scenario, and updates `docs/reference.md`, where
   each behaviour is stated once. README.md stays at about 150 lines: the pitch, install, a short
   how-it-works, the options, the tools table and the demo.

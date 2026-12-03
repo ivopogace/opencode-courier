@@ -95,6 +95,13 @@ export function headOf(directory: string) {
   )
 }
 
+export function checkoutOf(directory: string) {
+  return git(directory, ["rev-parse", "--show-toplevel"]).then(
+    (out) => out.trim() || undefined,
+    () => undefined,
+  )
+}
+
 export function dirtyOf(directory: string) {
   return git(directory, ["status", "--porcelain"]).then(
     (out) => out.trim().length > 0,

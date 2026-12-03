@@ -216,6 +216,18 @@ describe("envelope and child brief", () => {
     expect(tree.variantWithoutModelRefusal("high", "build")).toMatchSnapshot()
   })
 
+  test("refusals of a directory", () => {
+    expect(tree.DIRECTORY_WITH_ISOLATE).toMatchSnapshot()
+    expect(tree.relativeDirectoryRefusal("packages/app")).toMatchSnapshot()
+    expect(tree.missingDirectoryRefusal("/repo/nowhere")).toMatchSnapshot()
+    expect(tree.fileDirectoryRefusal("/repo/README.md")).toMatchSnapshot()
+    expect(tree.uncheckedDirectoryRefusal("/work/prepared", "EACCES: permission denied, stat '/work/prepared'")).toMatchSnapshot()
+    expect(tree.ownFolderRefusal("Session not found: ses_parent")).toMatchSnapshot()
+    expect(tree.outsideDirectoryRefusal("/work/prepared", "/repo", "Permission denied: external_directory")).toMatchSnapshot()
+    expect(tree.headRefusal("/data/worktree/parent", true)).toMatchSnapshot()
+    expect(tree.headRefusal("/work/prepared", false)).toMatchSnapshot()
+  })
+
   test("envelope", () => {
     expect(kernel.envelope("ses_child", "done")).toMatchSnapshot()
     expect(kernel.envelope("ses_child", "failed", { failed: "provider.auth", request: "per_1" })).toMatchSnapshot()

@@ -32,6 +32,7 @@ import { addSkill } from "./skill.js"
 import {
   addTreeTools,
   wakeMissed,
+  checkoutOf,
   dirtyOf,
   headOf,
   inspectWorktree,
@@ -108,8 +109,10 @@ export const courier = () => Plugin.define({
       session: ctx.session,
       agent: ctx.agent,
       worktree: ctx.worktree,
+      assert: (input) => ctx.permission.assert(input),
       storage: ctx.storage,
       directory: ctx.location.directory,
+      workspace: ctx.location.workspaceID !== undefined,
       projectID: ctx.location.project.id,
       now: Date.now,
       models: async () =>
@@ -125,6 +128,7 @@ export const courier = () => Plugin.define({
       },
       head: headOf,
       dirty: dirtyOf,
+      checkout: checkoutOf,
       pending: async (sessionID) => {
         const [requests, questions] = await Promise.all([
           pendingOf(permissions(), sessionID),

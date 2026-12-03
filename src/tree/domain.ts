@@ -54,6 +54,12 @@ export function turnEnd<M extends Stored>(messages: ReadonlyArray<M>): M | undef
 
 export const endsIdle = (messages: ReadonlyArray<Stored>) => turnEnd(messages) !== undefined
 
+export function turnEndedBy<M extends { readonly id?: string; readonly type: string }>(messages: ReadonlyArray<M>, idleMessageID: string) {
+  const end = messages.findLastIndex((message) => message.type === "idle" && message.id === idleMessageID)
+  if (end < 0) return undefined
+  return messages.slice(messages.findLastIndex((message, at) => at < end && message.type === "idle") + 1, end)
+}
+
 export function endedAt(end: Stored, time: BusyTimes) {
   const at = end.type === "idle" ? millis(time.idle) : millis(end.time?.completed ?? end.time?.created)
   return Number.isFinite(at) ? at : undefined

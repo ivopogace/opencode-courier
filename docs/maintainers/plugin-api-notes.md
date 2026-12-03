@@ -176,6 +176,23 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
   question form carry the child's `sessionID` and title. The hook skips a `turn` notification of a
   session with a roster entry, and puts the top session's title before the child's on a
   `permission` or `form` one. Where: `src/tree/push.ts`.
+- **`finished` holds a turn only for the host's own subagents**: it sends nothing while a `subagent`
+  job of the session is outstanding, since its report starts another turn. A courier child is no
+  host job, so every turn of the top session would be pushed while its children work. The hook
+  skips one while a direct child's state is `working` (`stateOf` in `src/tree/standing.ts`),
+  whoever opened the turn, as `finished` does, unless `data.outcome` is `failed` or the turn's
+  final assistant message has a question mark. Only direct children count: a child that reported
+  while its own children run may never message the top again, and a turn end held for them could
+  be the tree's last. Where: `src/tree/push.ts`.
+- **`data` names the turn**: `idleMessageID` is the id of the turn's `idle` message
+  (`SessionMessage.ID.fromEvent` of the execution's event, in
+  `packages/core/src/session/message-updater.ts`), projected before the event is published, and
+  `text` is the last 500 characters of the final assistant message's text, which can leave out a
+  question asked before a list of options, so the hook reads the whole message from the
+  transcript. The turn is the transcript from the `idle` message before that one up to it; where
+  it is not in the transcript, the push goes. A phone builds a `turn` notification from `data` and
+  falls back to `body`, so a reworded `body` may never be shown. A pin bump re-checks each. Where:
+  `turnEndedBy` in `src/tree/domain.ts`.
 - **The hook cannot change `sessionID`**: only `title`, `body`, `attention`, `data` and `skip` are
   read back, so a child's notification still opens the child. Courier can drop or reword one, not
   point it at the top session. Where: `src/tree/push.ts`.

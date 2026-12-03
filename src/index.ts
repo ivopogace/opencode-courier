@@ -190,7 +190,7 @@ export const courier = () => Plugin.define({
       .catch((error: unknown) => log(`courier fork: not registered, a fork of a session in a tree is not told that courier did not start it: ${String(error)}`))
     await Promise.resolve()
       .then(() => ctx.experimental.push.hook("send", (event) => onPush({ storage: ctx.storage, session: ctx.session, log }, event)))
-      .catch((error: unknown) => log(`courier push: not registered, every turn end of a courier child reaches the phone: ${String(error)}`))
+      .catch((error: unknown) => log(`courier push: not registered, every turn end of a courier child and of its top session reaches the phone: ${String(error)}`))
     watchFromHub(hub, eventModules)
     const member: Member = {
       directory: ctx.location.directory,

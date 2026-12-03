@@ -119,11 +119,14 @@ export interface CourierPorts {
   readonly session: Pick<Context["session"], "create" | "prompt" | "synthetic" | "get" | "context" | "interrupt"> & Instructions & Lister
   readonly agent: Pick<Context["agent"], "get">
   readonly worktree: Pick<Context["worktree"], "create" | "remove">
+  readonly assert: Context["permission"]["assert"]
   readonly projectID: string
   readonly head: (directory: string) => Promise<string | undefined>
   readonly dirty: (directory: string) => Promise<boolean | undefined>
+  readonly checkout: (directory: string) => Promise<string | undefined>
   readonly storage: RosterStorage
   readonly directory: string
+  readonly workspace: boolean
   readonly now: () => number
   readonly pending: (sessionID: string) => Promise<ReadonlyArray<Pending>>
   readonly forms: (sessionID: string) => Promise<ReadonlyArray<ShownForm>>

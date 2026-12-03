@@ -91,7 +91,7 @@ async function locate(ports: Pick<AnswerPorts, "permissions">, sessionID: string
 
 const tagOf = (value: unknown) => (value as { _tag?: unknown } | undefined)?._tag
 
-export const isDeclined = (error: unknown) => tagOf(error) === "Permission.DeclinedError"
+export { isDeclined } from "../kernel/tool.js"
 
 function refusalOf(error: unknown) {
   if (tagOf(error) !== "Tool.Error") return undefined

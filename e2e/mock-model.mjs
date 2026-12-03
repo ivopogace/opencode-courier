@@ -102,6 +102,10 @@ function decide(body) {
     }
     if (startedByNest && first.includes("CHILD-NEST-LEAF") && call?.function?.name === "shell")
       return { tool: "courier_send", args: { sessionID: startedByNest[1], message: "LEAF DONE", status: "done", artifacts: { branch: branchIn(messages) } } }
+    if (startedByNest && first.includes("CHILD-DIRECTORY-MID")) {
+      if (call?.function?.name === "shell") return { tool: "courier_spawn", args: { task: "CHILD-DIRECTORY-LEAF", isolate: true } }
+      if (call?.function?.name === "courier_spawn") return { text: "MID SPAWNED" }
+    }
     const probes = textOf(messages.find((message) => message.role === "user")?.content).includes("CHILD-PROBES")
     if (probes && (call?.function?.name === "shell" || call?.function?.name === "question")) {
       const asked = messages.flatMap((message) => message.tool_calls ?? []).filter((item) => item.function?.name === "question")
@@ -168,6 +172,12 @@ function decide(body) {
   if (reported && textOf(messages.find((message) => message.role === "user")?.content).includes("CHILD-NEST-MID"))
     return { tool: "shell", args: { command: `${GIT} merge --no-edit ${reported[1]} && ls` } }
   if (recent.includes("COURIER-NEST")) return { tool: "courier_spawn", args: { task: "CHILD-NEST-MID", isolate: true } }
+  if (parent && recent.includes("CHILD-DIRECTORY-MID")) return { tool: "shell", args: { command: "cat prepared-setup.txt" } }
+  if (parent && recent.includes("CHILD-DIRECTORY-LEAF")) return { tool: "shell", args: { command: "cat prepared-commit.txt" } }
+  const asksIn = recent.match(/COURIER-DIRECTORY-ASKS (\S+)/)
+  if (asksIn) return { tool: "courier_spawn", args: { task: "CHILD-ASKS", directory: asksIn[1] } }
+  const placedIn = recent.match(/COURIER-DIRECTORY (\S+)/)
+  if (placedIn) return { tool: "courier_spawn", args: { task: "CHILD-DIRECTORY-MID", directory: placedIn[1] } }
   if (parent && recent.includes("CHILD-FAILS")) return { status: 403, error: "This model is not available in your country" }
   if (parent && recent.includes("CHILD-LIMITED"))
     return { status: 402, error: "You exceeded your current quota", headers: { "retry-after": "1800" } }
@@ -212,6 +222,9 @@ function decide(body) {
   if (parent && recent.includes("CHILD-NESTS")) return { tool: "courier_spawn", args: { task: "CHILD-QUESTION" } }
   const answered = recent.match(/<courier from="ses_\w+" answers="question_[\w-]+">/)
   const startedBy = textOf(messages.find((message) => message.role === "user")?.content).match(/You were started by session (ses_\w+)/)
+  const leafReport = recent.match(/CHILD DONE shell: [^\n<]*/)
+  if (startedBy && leafReport && textOf(messages.find((message) => message.role === "user")?.content).includes("CHILD-DIRECTORY-MID"))
+    return { tool: "courier_send", args: { sessionID: startedBy[1], message: `MID REPORTS ${leafReport[0]}`, status: "done" } }
   if (startedBy && recent.includes("MID-CHECK-IN")) return { text: "MID SAW CHECK-IN" }
   if (startedBy && recent.includes("PERSON-ASKS")) return { text: "CHILD ANSWERS PERSON" }
   if (startedBy && recent.includes("CHILD-REPORT-NOW"))

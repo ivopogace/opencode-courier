@@ -1,4 +1,5 @@
 import type { Plugin } from "@opencode/plugin"
+import { obj } from "../platform/json.js"
 import { describeFailure } from "./protocol.js"
 
 export type ToolEditor = Parameters<Parameters<Plugin.Context["tool"]["transform"]>[0]>[0]
@@ -6,5 +7,14 @@ export type ToolEditor = Parameters<Parameters<Plugin.Context["tool"]["transform
 export const rethrow =
   (tool: string) =>
   (error: unknown): never => {
+    throw describeFailure(tool, error)
+  }
+
+export const isDeclined = (error: unknown) => obj(error)._tag === "Permission.DeclinedError"
+
+export const rethrowUnlessDeclined =
+  (tool: string) =>
+  (error: unknown): never => {
+    if (isDeclined(error)) throw error
     throw describeFailure(tool, error)
   }

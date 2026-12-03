@@ -192,6 +192,30 @@ export function variantWithoutModelRefusal(variant: string, agent?: string) {
   return `Not started: variant ${JSON.stringify(variant)} needs a model to apply to, and ${why}. Name a model as provider/model, or leave variant unset.`
 }
 
+export const DIRECTORY_WITH_ISOLATE =
+  "Not started: directory and isolate do not go together. isolate makes the session a worktree of its own, directory starts it in a folder that is already there. Pass one of them."
+
+export const relativeDirectoryRefusal = (given: string) =>
+  `Not started: directory must be an absolute path to an existing folder, not ${JSON.stringify(given)}.`
+
+export const missingDirectoryRefusal = (directory: string) =>
+  `Not started: ${directory} does not exist. directory takes a folder that is already there; courier_spawn makes none.`
+
+export const fileDirectoryRefusal = (directory: string) => `Not started: ${directory} is not a folder.`
+
+export const uncheckedDirectoryRefusal = (directory: string, why: string) =>
+  `Not started: ${directory} could not be checked, so no session is started there: ${why}`
+
+export const ownFolderRefusal = (why: string) =>
+  `Not started: your own folder could not be read, so directory cannot be checked against it: ${why}`
+
+export const outsideDirectoryRefusal = (directory: string, own: string, why: string) =>
+  `Not started: ${directory} is outside your own folder, ${own}, and your external_directory permission does not allow it: ${why}`
+
+export const headRefusal = (directory: string, isolated: boolean) =>
+  `the HEAD of your ${isolated ? "worktree" : "folder"} ${directory} could not be read, so an isolated session cannot start from it; nothing was started. ` +
+  `Start it without isolate, or fix the ${isolated ? "worktree" : "folder"}.`
+
 const strings = (value: unknown) => (Array.isArray(value) ? value.flatMap((item) => (typeof item === "string" ? [item.trim()] : [])) : []).filter(Boolean)
 
 const listed = (name: string, items: readonly string[]) => (items.length ? [`- ${name}: ${items.join(", ")}`] : [])

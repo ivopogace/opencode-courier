@@ -164,6 +164,30 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
 - **A hidden field is not asked**: a condition on an unanswered field is false, and OpenCode's form
   view submits a hidden field's default. The asks inbox does the same. Where: `src/person/tui.tsx`.
 
+## Phone notifications
+
+OpenCode pushes to registered phones from `packages/core/src/push/watcher.ts`, and only while a
+phone is registered (`list.hasDevices()`), a paused one included. `experimental.push.hook("send")`
+lets a plugin change a notification before it goes. A pin bump re-checks each trap below.
+
+- **Courier children are top-level to the host**: their parent is only in
+  `metadata.courier.parentID`. `finished` skips only a session with a `parentID`, so every turn end
+  of a child would be pushed, and `topLevel` stops at the child, so its permission request and
+  question form carry the child's `sessionID` and title. The hook skips a `turn` notification of a
+  session with a roster entry, and puts the top session's title before the child's on a
+  `permission` or `form` one. Where: `src/tree/push.ts`.
+- **The hook cannot change `sessionID`**: only `title`, `body`, `attention`, `data` and `skip` are
+  read back, so a child's notification still opens the child. Courier can drop or reword one, not
+  point it at the top session. Where: `src/tree/push.ts`.
+- **The hook runs in the session's location**, on a fiber of its own: an isolated child's
+  notification goes through the instance in its worktree, which reads the shared roster. A `clear`
+  that comes meanwhile stops the send. The callbacks share one event, in registration order, and a
+  rejected one drops the notification, so `onPush` catches every failure. Where:
+  `src/tree/push.ts`.
+- **A paused phone still runs the hooks**, so the live scenario registers one paused, nothing reaches
+  the relay, and the probe plugin, loaded after courier, logs what the hook left. Where:
+  `e2e/run.sh`, `e2e/probe-plugin/index.js`.
+
 ## Locations
 
 - **A shutdown looks like a dismissal**: a closing location withdraws its forms first, then sends

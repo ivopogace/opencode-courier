@@ -31,6 +31,9 @@ export default {
           }
       }
     })
+    await ctx.experimental?.push?.hook("send", (event) =>
+      write({ type: "probe.push", kind: event.type, sessionID: event.sessionID, title: event.title, skip: event.skip, attention: event.attention }),
+    )
     const following = new AbortController()
     const follow = (options, line) => (async () => {
       while (!following.signal.aborted) {

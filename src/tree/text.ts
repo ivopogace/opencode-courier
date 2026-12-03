@@ -517,3 +517,5 @@ export function silentNotice(title: string, lastText: string | undefined, progre
     "Until it reports, it counts toward your limits on the sessions you run at once, or until you drop it with courier_cleanup.",
   ].join("\n")
 }
+
+export const pushTitle = (top: string, child: string) => `${top} › ${child}`

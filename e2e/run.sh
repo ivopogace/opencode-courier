@@ -265,8 +265,21 @@ spawned_by() {
     sleep 1
   done
 }
+register_phone() {
+  local key
+  key=$(node -e 'const ecdh = require("node:crypto").createECDH("prime256v1"); ecdh.generateKeys(); console.log(ecdh.getPublicKey("base64"))')
+  curl -sf -o /dev/null -u "opencode:$OPENCODE_PASSWORD" -X PUT -H 'content-type: application/json' \
+    --data "{\"callbackURL\":\"https://opencode-notify-relay.anomalyco.workers.dev/v2/notify/courier-e2e\",\"expiresAt\":$(($(now_ms) + 3600000)),\"publicKey\":\"$key\",\"platform\":\"android\",\"name\":\"courier e2e\"}" \
+    "$SERVER/api/experimental/push/device/$PHONE" &&
+    curl -sf -o /dev/null -u "opencode:$OPENCODE_PASSWORD" -X PATCH -H 'content-type: application/json' --data '{"paused":true}' "$SERVER/api/experimental/push/device/$PHONE" &&
+    api experimental/push | jq -r --arg phone "$PHONE" '[.data.devices[] | select(.id == $phone and .paused)] | length == 1' || echo false
+}
+remove_phone() {
+  curl -sf -o /dev/null -u "opencode:$OPENCODE_PASSWORD" -X DELETE "$SERVER/api/experimental/push/device/$PHONE" &&
+    api experimental/push | jq -r '.data.devices | length == 0' || echo false
+}
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:108 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:4 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:127 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:77 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:124 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:4 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:127 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:77 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {
@@ -528,6 +541,26 @@ run_reports() {
     "$(for id in $quick $slow; do [ "$(kv get "report/$id/settled" | jq -r '.by == "report" and .status == "done"')" = true ] || { echo false; exit; }; done; echo true)"
   check "courier_tree lists both children without a group" "$(prompt "COURIER-TREE-OF $parent" | tool_state courier_tree |
     jq -r '.status == "completed" and (.metadata.metadata.sessions | length == 2 and all(has("group") | not))')"
+
+  scenario "with a phone registered, a child's turn ends are not pushed, and its permission request is pushed under the top session's title"
+  PHONE=$(node -e 'console.log(crypto.randomUUID())')
+  check "a phone is registered, and paused, so nothing reaches the relay while OpenCode still runs the push hooks" "$(register_phone)"
+  ask_permission ""
+  check "the person allows the child's request once" \
+    "$([ "$(person "session/$child/permission/$request/reply" '{"decision":"once"}')" = 204 ] && echo true || echo false)"
+  check "the child reported back, which woke the parent" "$([ -n "$(reply_time "$parent" "PARENT WOKE" 45)" ] && echo true || echo false)"
+  turn_ended "$parent"
+  turn_ended "$child"
+  title="$(session_info "$parent" | jq -r '.title') › $(session_info "$child" | jq -r '.title')"
+  pushes=$(jq -sc --arg parent "$parent" --arg child "$child" '[.[] | select(.type == "probe.push" and (.sessionID == $parent or .sessionID == $child))]' <(probe_log))
+  echo "  $pushes"
+  check "the child's request reached the push hooks under the top session's title, then the child's" \
+    "$(jq -r --arg child "$child" --arg title "$title" '[.[] | select(.kind == "permission" and .sessionID == $child)] | length == 1 and all(.title == $title and .attention and (.skip | not))' <<<"$pushes")"
+  check "every turn end of the child is skipped" \
+    "$(jq -r --arg child "$child" '[.[] | select(.kind == "turn" and .sessionID == $child)] | length > 0 and all(.skip)' <<<"$pushes")"
+  check "and the top session's own turn ends are not" \
+    "$(jq -r --arg parent "$parent" '[.[] | select(.kind == "turn" and .sessionID == $parent)] | length > 0 and all(.skip | not)' <<<"$pushes")"
+  check "the phone is removed" "$(remove_phone)"
 }
 
 run_deleted() {

@@ -232,6 +232,12 @@ export interface ForkPorts {
   readonly log: (message: string) => void
 }
 
+export interface PushPorts {
+  readonly storage: RosterStorage
+  readonly session: Pick<Context["session"], "get">
+  readonly log: (message: string) => void
+}
+
 export interface ExecutionError {
   readonly type: string
   readonly message: string

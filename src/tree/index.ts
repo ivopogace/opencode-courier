@@ -4,12 +4,14 @@ export { lineageIn, nameOfSession, readLimits, readRemovedOptions } from "./doma
 export { treeEvents, waitsOn } from "./events.js"
 export { onFork } from "./fork.js"
 export { onIdle } from "./nudge.js"
+export { onPush } from "./push.js"
 export type {
   CleanupPorts,
   CourierPorts,
   ForkPorts,
   Pending,
   PendingPrompt,
+  PushPorts,
   Role,
   RosterEntry,
   RosterStorage,

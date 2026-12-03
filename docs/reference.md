@@ -309,6 +309,14 @@ questions are kept for up to 14 days, at most the 100 newest, and while their se
 A child whose agent may not use the question tool (OpenCode's `general` agent, or a deny rule) can
 still ask with `courier_send`.
 
+## Phone notifications
+
+With a phone registered for OpenCode's notifications, OpenCode treats every child as a top session.
+Courier keeps the phone to the top session's turn ends: a child's turn end is not sent, since its
+parent is told of it. A child's permission request or question is sent titled with the top
+session's title, then the child's, and opens the child's session. Notifications of sessions courier
+did not start go as OpenCode makes them.
+
 ## Seeing and stopping a subtree
 
 **`courier_tree`** lists the sessions under a session, depth first, at most `maxTotal`: the live

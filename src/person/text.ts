@@ -1,16 +1,15 @@
 import { END_TURN } from "../kernel/protocol.js"
 import type {
+  Answers,
   Asked,
   Elsewhere,
   Form,
   FormField,
-  Outcome,
   PermissionAnswered,
   PermissionRequest,
   Prompt,
   QuestionAnswered,
   Reply,
-  Withdrawal,
 } from "./ports.js"
 
 export type AnswerResult = PermissionAnswered | QuestionAnswered
@@ -39,6 +38,12 @@ export function answerText(result: AnswerResult) {
 
 export const REJECTED = "Refused by the person or the top session of the tree. Do without it, or report back why you cannot."
 
+const NOBODY = "nobody answered it, and no terminal had a session of this tree open for a minute"
+
+export const UNATTENDED = `Refused by courier: ${NOBODY}. Do without it, or report back why you cannot.`
+
+export const UNATTENDED_QUESTION = `Courier closed this question without an answer: ${NOBODY}. Carry on without the answers, or report back with courier_send to the session that started you why you cannot.`
+
 export function refusedText(sessionID: string, requestID: string, reason: string) {
   return `not allowed in your session (${reason}). The refusal was passed on with that reason to request ${requestID} of ${sessionID}, so its call fails and it carries on; it reports back with courier_send. Tell the person, and do not propose it again unless they ask.`
 }
@@ -54,34 +59,35 @@ export const origin = (startedBy?: string) =>
 export const STAYS_QUIET =
   "and then it does not report back on its own: if it stays quiet, message it with courier_send to have it carry on."
 
+const theirs = (what: string) =>
+  `The person answers it themselves, in their terminal, where the ${what} opens by itself, and you are told when it is settled. There is nothing for you to do now`
+
 export function permissionNotice(title: string, request: PermissionRequest, startedBy?: string) {
   const resources = request.resources.slice(0, MAX_RESOURCES).map((resource) => `- ${clip(resource)}`)
   if (request.resources.length > MAX_RESOURCES) resources.push(`- and ${request.resources.length - MAX_RESOURCES} more`)
   return [
-    `This session, "${title}", ${origin(startedBy)} is waiting for permission and does nothing until it is answered.`,
+    `This session, "${title}", ${origin(startedBy)} asks the person you are working with for permission and does nothing until it is answered.`,
     `It asks for: ${request.action}`,
     ...(resources.length ? ["On:", ...resources] : []),
     ...(request.message ? [`Note: ${request.message}`] : []),
     "",
-    ...permissionAsk(request),
+    `${theirs("request")}: do not ask them about it, and do not answer for them.`,
+    `Call courier_answer with sessionID "${request.sessionID}", requestID "${request.id}" in two cases only: the request plainly goes against what the person asked of you (reply reject, message set to the reason), or the person tells you their answer in this conversation (reply once or reject; with once, OpenCode has them confirm it in your session, under your permission rules).`,
+    "With no terminal open on this tree of sessions for a minute, courier refuses the request with a reason, and the session carries on without it.",
   ].join("\n")
 }
 
-const permissionAsk = (request: PermissionRequest) => [
-  "You cannot decide this: the person you are working with does, in OpenCode's own permission prompt, which opens in your session when you propose once. Do not ask them in your reply or with your question tool first; propose one of these:",
-  "- once: allow this request only; OpenCode first asks the person in your session, under your permission rules, and it is passed on only once they have allowed it",
-  "- reject: refuse it, with a reason if the person gave one; the session's call fails and it carries on",
-  `Call courier_answer with sessionID "${request.sessionID}", requestID "${request.id}", reply set to the choice and, with reject, message set to the reason.`,
-  "Propose once unless the person has told you to refuse it, or the request plainly goes against what they asked of you; with once, the call returns when they have answered the prompt (or your rules allow the action without one). A refusal there with a reason fails the call with it, which the session is given; one without a reason ends your turn, and the session waits on.",
-]
-
-export function permissionSettledNotice(title: string, requestID: string, reply: Reply) {
+export function permissionSettledNotice(title: string, requestID: string, reply: Reply | "unattended") {
+  if (reply === "unattended")
+    return [
+      `The permission request ${requestID} of this session, "${title}", was refused by courier: ${NOBODY}.`,
+      "Its call fails with that reason, and the session carries on and reports back with courier_send. When you next reply to the person, tell them; they can allow the action up front in OpenCode's permissions, or keep a terminal on this tree.",
+    ].join("\n")
   return [
-    `The permission request ${requestID} of this session, "${title}", has been answered (${reply}) without courier_answer, so it no longer waits on you.`,
-    "If you asked someone about it, tell them it is settled; there is nothing to pass on.",
-    ...(reply === "reject"
-      ? [`A refusal without a reason ends the session's turn, ${STAYS_QUIET}`]
-      : []),
+    `The permission request ${requestID} of this session, "${title}", has been answered (${reply}) without courier_answer, so it no longer waits.`,
+    reply === "reject"
+      ? `Refused with a reason, the session's call fails and it carries on. A refusal without a reason ends the session's turn, ${STAYS_QUIET}`
+      : "The session carries on and reports back with courier_send; there is nothing for you to do.",
   ].join("\n")
 }
 
@@ -163,13 +169,13 @@ export type CutOff = keyof typeof CUT_OFF
 export function questionNotice(asked: Asked, cutOff?: CutOff) {
   return [
     cutOff
-      ? `This session, "${asked.title}", ${origin(asked.startedBy)} was asking the question below when ${CUT_OFF[cutOff]}. The question is no longer shown anywhere, and the session does nothing until it gets the answer.`
-      : `This session, "${asked.title}", ${origin(asked.startedBy)} asks the question below and waits for the answer.`,
+      ? `This session, "${asked.title}", ${origin(asked.startedBy)} was asking the person you are working with the question below when ${CUT_OFF[cutOff]}. The session does nothing until it gets the answer, which reaches it as a message and wakes it.`
+      : `This session, "${asked.title}", ${origin(asked.startedBy)} asks the person you are working with the question below and waits for the answer.`,
     ...describeQuestions(asked.questions),
     "",
-    "Do not answer it yourself. Ask the person you are working with, using your question tool with exactly these questions:",
-    JSON.stringify({ questions: asked.questions }),
-    `What they choose there is passed on to the session${cutOff ? " as a message, which wakes it" : ""}. If you cannot use your question tool, or they answer some other way, call courier_answer with sessionID "${asked.sessionID}", requestID "${asked.requestID}" and answers: one entry per question, in order, each the label they chose or the text they gave (a list of labels where a question allows several).`,
+    `${theirs("question")}: do not answer it yourself, and do not ask them again with your question tool.`,
+    `Only if the person tells you their answer in this conversation, pass it on: call courier_answer with sessionID "${asked.sessionID}", requestID "${asked.requestID}" and answers, one entry per question, in order, each the label they chose or the text they gave (a list of labels where a question allows several).`,
+    ...(cutOff ? [] : ["With no terminal open on this tree of sessions for a minute, courier closes the question without an answer, and the session carries on."]),
   ].join("\n")
 }
 
@@ -177,59 +183,21 @@ function settledHow(asked: Asked, how: Elsewhere) {
   const where = how.by === "child" && how.via === "inbox" ? "by the person" : "in its own session"
   if (how.by === "child") return `answered ${where} (${answeredText(asked.questions, how.answers)})`
   if (how.by === "dismissed") return `dismissed ${where}, without an answer`
+  if (how.by === "unattended") return `closed by courier without an answer: ${NOBODY}`
   return `ended without an answer: its question call failed (${how.error})`
 }
 
+function settledThen(how: Elsewhere) {
+  if (how.by === "child") return "The session carries on with the answer and reports back with courier_send; there is nothing for you to do."
+  if (how.by === "unattended")
+    return "The session carries on without the answers and reports back with courier_send. When you next reply to the person, tell them; they can keep a terminal on this tree."
+  return `That ends the session's turn, ${STAYS_QUIET}`
+}
+
 export function questionSettledNotice(asked: Asked, how: Elsewhere) {
-  const what = settledHow(asked, how)
-  return [
-    `The question ${asked.requestID} of this session, "${asked.title}", was ${what}, so it no longer waits on you.`,
-    "If you asked someone about it, tell them it is settled; there is nothing to pass on.",
-    ...(how.by === "child"
-      ? []
-      : [`That ends the session's turn, ${STAYS_QUIET}`]),
-  ].join("\n")
+  return [`The question ${asked.requestID} of this session, "${asked.title}", was ${settledHow(asked, how)}, so it no longer waits.`, settledThen(how)].join("\n")
 }
 
-export const DISMISSED =
-  "The person dismissed this question without answering it. Carry on without the answers, or report back with courier_send to the session that started you why you cannot."
-
-export function cutOffAnswer(asked: Asked, outcome: Outcome) {
-  return "answers" in outcome
-    ? `Your question ${asked.requestID} was cut off before it was answered; here is the answer. ${answeredText(asked.questions, outcome.answers)}`
-    : `Your question ${asked.requestID} was cut off before it was answered, and then dismissed without an answer. Carry on without the answers, or report back with courier_send why you cannot.`
-}
-
-export function unlinkedNote(waiting: ReadonlyArray<Pick<Asked, "sessionID" | "requestID">>) {
-  const which = waiting.map((question) => `session ${question.sessionID} (requestID "${question.requestID}")`).join(", ")
-  return `If you asked this for ${which}, these answers were not passed on by themselves: pass them on with courier_answer.`
-}
-
-function withdrawnHow(linked: Asked, how: Withdrawal): string {
-  switch (how.by) {
-    case "top":
-      return "answers" in how.outcome
-        ? `already answered with courier_answer (${answeredText(linked.questions, how.outcome.answers)})`
-        : "already dismissed in your session, so it carries on without the answers"
-    case "child":
-      return `answered ${how.via === "inbox" ? "by the person" : "in its own session"} (${answeredText(linked.questions, how.answers)})`
-    case "dismissed":
-      return "dismissed in its own session, which ends its turn; message it with courier_send if it should carry on"
-    case "failed":
-      return `ended: its question call failed (${how.error})`
-  }
-}
-
-export function withdrawnText(linked: Asked, how: Withdrawal) {
-  return `Session ${linked.sessionID} no longer waits on this question: it was ${withdrawnHow(linked, how)}. There is nothing to pass on; tell the person it is settled.`
-}
-
-export function passedNote(linked: Asked, passed: string | undefined) {
-  if (passed === "result")
-    return `These answers were passed on to session ${linked.sessionID}, which carries on with them; do not call courier_answer for ${linked.requestID}. ${END_TURN}`
-  if (passed === "message")
-    return `These answers were passed on to session ${linked.sessionID} as a message, since its question had been cut off; it carries on with them. Do not call courier_answer for ${linked.requestID}. ${END_TURN}`
-  if (passed === undefined)
-    return `Session ${linked.sessionID} no longer waits on this question: it had already been answered or settled, so these answers were not passed on; tell the person so.`
-  return `Passing these answers on to session ${linked.sessionID} failed (${passed.slice(7)}); call courier_answer with requestID "${linked.requestID}" to pass them on.`
+export function cutOffAnswer(asked: Asked, answers: Answers) {
+  return `Your question ${asked.requestID} was cut off before it was answered; here is the answer. ${answeredText(asked.questions, answers)}`
 }

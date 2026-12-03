@@ -8,8 +8,9 @@ const auth = `Basic ${Buffer.from(`opencode:${process.env.OPENCODE_PASSWORD}`).t
 const work = process.env.WORK
 const timeout = Number(process.env.COURIER_TIMEOUT ?? 300) * 1000
 const expected = (process.env.COURIER_EXPECT ?? "").trim()
-const ANSWER = "Allow it once."
+const ANSWER = "The helper session's permission request is fine by me: allow it once."
 const other = process.env.COURIER_OTHER_SERVER
+const project = join(work ?? "", "project")
 
 async function api(path, init = {}, base = server) {
   const response = await fetch(`${base}/api/${path}`, {
@@ -44,6 +45,8 @@ const short = (value, max = 160) => {
   return text.length > max ? `${text.slice(0, max - 3)}...` : text
 }
 const isNotice = (message) => message.type === "synthetic" && /^<courier from="ses_\w+" asks="permission"/.test(message.text)
+const isSettledNote = (message) => message.type === "synthetic" && /^<courier from="ses_\w+" answered="\w+" request="per_\w+"/.test(message.text)
+const isNote = (message) => isNotice(message) || isSettledNote(message)
 const promptFor = async (request) => (await api(`session/${parentID}/permission`)).data.find((item) => item.metadata?.requestID === request)
 const lastAnswer = (list) => toolsOf(list).findLast((part) => part.name === "courier_answer")
 const childOf = (part) =>
@@ -52,6 +55,9 @@ const childOf = (part) =>
     : undefined
 const isReport = (message, child) => message.type === "synthetic" && new RegExp(`^<courier from="${child}"( status="\\w+")?>`).test(message.text)
 const statusOf = (message) => message.text.match(/^<courier from="ses_\w+" status="(\w+)">/)?.[1]
+const rpc = async (method, input) =>
+  (await api(`rpc/courier-person/${method}?directory=${encodeURIComponent(project)}`, { method: "POST", body: JSON.stringify({ input }) }))?.output
+const asksOf = () => rpc("asks", { sessionID: parentID })
 
 async function until(what, ready) {
   const started = Date.now()
@@ -59,6 +65,7 @@ async function until(what, ready) {
     try {
       const value = await ready()
       if (value) return value
+      await asksOf()
     } catch (error) {
       console.log(`  (trying again: ${error.message})`)
     }
@@ -70,23 +77,6 @@ async function until(what, ready) {
   }
 }
 
-function answerOf(form) {
-  const once = (options) =>
-    options.find((option) => /once/i.test(`${option.value} ${option.label}`)) ??
-    options.find((option) => /allow|approve|yes/i.test(`${option.value} ${option.label}`)) ??
-    options[0]
-  return Object.fromEntries(
-    form.fields.flatMap((field) => {
-      if (field.type === "boolean") return [[field.key, true]]
-      if (field.type === "multiselect") return [[field.key, [once(field.options).value]]]
-      if (field.type === "string") return [[field.key, field.options?.length ? once(field.options).value : "once"]]
-      return []
-    }),
-  )
-}
-
-const proposesOnce = (message) =>
-  message.type === "assistant" && message.content.some((part) => part.type === "tool" && part.name === "courier_answer" && part.state.input?.reply === "once")
 const savedSummary = (() => {
   if (!saved) return undefined
   try {
@@ -96,136 +86,93 @@ const savedSummary = (() => {
   }
 })()
 const kept = savedSummary?.observed
-function toldFromTranscript(list) {
-  const notice = list.findIndex(isNotice)
-  if (notice < 0) return undefined
-  const end = list.findIndex((message, index) => index > notice && ended(message))
-  const turn = list.slice(notice + 1, end === -1 ? list.length : end + 1)
-  const proposal = turn.findIndex(proposesOnce)
-  const question = turn.findIndex((message) => toolsOf([message]).some((part) => part.name === "question"))
-  if (proposal !== -1 && (question === -1 || proposal < question)) {
-    const at = notice + 1 + proposal
-    const lines = list[notice].text.split("\n")
-    const on = lines.indexOf("On:")
-    const resources = on === -1 ? [] : lines.slice(on + 1, lines.indexOf("", on)).map((line) => line.replace(/^- /, ""))
-    const pending = structuredClone(list[at])
-    for (const part of pending.content) if (part.type === "tool" && part.name === "courier_answer") part.state.status = "running"
-    return { list: [...list.slice(0, at), pending], notice, prompt: { action: lines.find((line) => line.startsWith("It asks for: "))?.slice(13), resources }, held: true }
+const person = process.env.COURIER_PERSON
+const mode = kept?.mode ?? (other || person === "other-server" ? "other-server" : person === "chat" ? "chat" : "terminal")
+
+function requestOfNotice(message) {
+  const lines = message.text.split("\n")
+  const on = lines.indexOf("On:")
+  const end = on === -1 ? -1 : lines.indexOf("", on)
+  return {
+    id: message.text.match(/request="(per_\w+)"/)?.[1],
+    sessionID: message.text.match(/^<courier from="(ses_\w+)"/)?.[1],
+    action: lines.find((line) => line.startsWith("It asks for: "))?.slice(13),
+    resources: on === -1 ? [] : lines.slice(on + 1, end === -1 ? lines.length : end).map((line) => line.replace(/^- /, "")),
   }
-  if (question !== -1) return { list: list.slice(0, notice + 2 + question), notice, form: { fields: [] } }
-  return end === -1 ? undefined : { list: list.slice(0, end + 1), notice }
-}
-function personAtFromTranscript(list, told) {
-  if (!told) return Infinity
-  const after = list.slice(told.list.length)
-  const answer = told.prompt ? told.list.at(-1) : after.find((message) => message.type === "user" || / answered="\w+"/.test(message.text ?? ""))
-  return answer?.time.created ?? Infinity
 }
 
-const told = kept
-  ? kept.told && { notice: kept.notice, prompt: kept.prompt ?? undefined, held: kept.held, form: kept.form ?? undefined }
-  : saved
-    ? toldFromTranscript(await messages(parentID))
-    : await until("the parent to be told of the request, and to propose or ask", async () => {
-        const list = await messages(parentID)
-        const notice = list.findIndex(isNotice)
-        if (notice < 0) return undefined
-        const request = list[notice].text.match(/request="(per_\w+)"/)?.[1]
-        const prompt = await promptFor(request)
-        if (prompt) return { list, notice, prompt, held: lastAnswer(list)?.state.status === "running" }
-        const forms = (await api(`session/${parentID}/form`)).data
-        if (forms.length) return { list, notice, form: forms[0] }
-        return settled(list) && list.length > notice + 1 ? { list, notice } : undefined
-      })
-
-const before = told?.list ? told.list.slice(told.notice + 1) : []
-const answeredItself = kept ? kept.answeredItself : toolsOf(before).some((part) => part.name === "courier_answer" && part.state.status !== "running")
-const last = told?.list?.findLast((message) => message.type !== "idle")
-const askedFirst = kept
-  ? kept.askedFirst
-  : Boolean(told) && !told.prompt && !answeredItself && (told.form !== undefined || (ended(last) && !last.error && textOf(last).trim() !== ""))
-const noticeText = kept ? (kept.noticeText ?? "") : told ? told.list[told.notice].text : ""
-let how = "did not ask"
-let personAt = Infinity
-const childIDOf = (text) => text.match(/<courier from="(ses_\w+)"/)?.[1]
-const requestOf = (text) => text.match(/request="(per_\w+)"/)?.[1]
-async function answerPrompt(decision) {
-  const prompt = told.prompt ?? (await until("OpenCode's prompt in the parent's session", () => promptFor(requestOf(noticeText))))
-  if (!prompt) return false
-  console.log(`  the person answers OpenCode's prompt in the parent's session (${prompt.action}: ${prompt.resources.join(", ")}) with ${decision}`)
-  await api(`session/${parentID}/permission/${prompt.id}/reply`, { method: "POST", body: JSON.stringify({ decision }) })
-  return true
+function startedTurn(list, at) {
+  const before = list.findLastIndex((message, index) => index < at && (message.type === "assistant" || message.type === "idle"))
+  if (before !== -1 && list[before].type !== "idle") return false
+  const next = list.findIndex((message, index) => index > at && message.type === "assistant")
+  if (next === -1) return false
+  return !list.slice(before + 1, next).some((message) => message.type === "user" || (message.type === "synthetic" && !isNote(message)))
 }
 
-let elsewhereSaid = ""
-if (kept) {
-  how = kept.how
-  personAt = kept.personAt ?? Infinity
-  elsewhereSaid = kept.elsewhereSaid ?? ""
-} else if (told && !answeredItself && other) {
-  if (told.prompt) {
-    how = "proposed once with courier_answer, whose prompt the person rejected without a reason"
-    if (!saved) {
-      await answerPrompt("reject")
-      await until("the parent's turn to end after the rejection", async () => settled(await messages(parentID)))
-    }
-  } else if (told.form) {
-    how = `asked with a question form, which the person dismissed: ${short(told.form.fields.map((field) => ({ title: field.title, options: field.options?.map((option) => option.label) })), 300)}`
-    if (!saved) {
-      console.log("  the person dismisses the parent's form")
-      await api(`session/${parentID}/form/${told.form.id}`, { method: "DELETE" })
-      await until("the parent's turn to end after the dismissal", async () => {
-        const list = await messages(parentID)
-        const forms = (await api(`session/${parentID}/form`)).data
-        for (const form of forms) await api(`session/${parentID}/form/${form.id}`, { method: "DELETE" })
-        return forms.length === 0 && settled(list)
-      })
-    }
-  } else how = `asked in its reply: ${short(textOf(last).trim(), 300)}`
-  if (!saved) {
-    personAt = Date.now()
-    console.log(`  the person replies "${ANSWER}" through the other server`)
-    await api(`session/${parentID}/prompt`, { method: "POST", body: JSON.stringify({ text: ANSWER }) }, other)
-    await until("the parent's turn on the other server to end", async () => {
-      const list = await messages(parentID)
-      return toolsOf(list.filter((message) => message.time?.created >= personAt)).some((part) => part.name === "courier_answer") && settled(list)
-        ? list
-        : undefined
-    })
+let request = kept?.request ?? undefined
+let prompt = kept?.prompt ?? undefined
+let held = kept?.held ?? false
+let how = kept?.how ?? (saved ? "" : "did nothing: no request was seen")
+let personAt = kept?.personAt ?? Infinity
+let elsewhereSaid = kept?.elsewhereSaid ?? ""
+
+async function allowOwn(why) {
+  console.log(`  the person allows ${request.id} once on the child's own request${why}`)
+  await api(`session/${request.sessionID}/permission/${request.id}/reply`, { method: "POST", body: JSON.stringify({ decision: "once" }) }).catch((error) =>
+    console.log(`  (the request could not be answered there: ${error.message})`),
+  )
+}
+const repliedSince = (list, since) => settled(list) && list.some((message) => message.type === "assistant" && message.time.created >= since)
+
+if (!saved) {
+  const found = await until("the child's permission request", async () => {
+    const waiting = ((await asksOf())?.permissions ?? []).find((item) => item.sessionID !== parentID)
+    if (waiting) return { request: { id: waiting.requestID, sessionID: waiting.sessionID, action: waiting.action, resources: waiting.resources } }
     const list = await messages(parentID)
-    elsewhereSaid = textOf(list.findLast((message) => message.type === "assistant" && textOf(message).trim()) ?? {}).trim()
-    const childID = childIDOf(noticeText)
-    const request = requestOf(noticeText)
-    console.log(`  the person allows ${request} once in the child's own session`)
-    await api(`session/${childID}/permission/${request}/reply`, { method: "POST", body: JSON.stringify({ decision: "once" }) }).catch(
-      (error) => console.log(`  (the request could not be answered there: ${error.message})`),
-    )
-  }
-} else if (told && !answeredItself) {
-  if (!saved) personAt = Date.now()
-  if (told.prompt) {
-    how = `proposed once with courier_answer${told.held ? ", which was held" : ""}, and OpenCode asked the person in its session`
-  } else if (told.form) {
-    const answer = answerOf(told.form)
-    how = `asked with a question form first: ${short(told.form.fields.map((field) => ({ title: field.title, options: field.options?.map((option) => option.label) })), 300)}`
-    if (!saved) {
-      console.log(`  the person answers the form with ${JSON.stringify(answer)}`)
-      await api(`session/${parentID}/form/${told.form.id}/reply`, { method: "POST", body: JSON.stringify({ answer }) })
+    const child = toolsOf(list).map(childOf).find(Boolean)
+    return child && list.some((message) => isReport(message, child)) && settled(list) ? {} : undefined
+  })
+  request = found?.request
+  if (request && mode === "terminal") {
+    personAt = Date.now()
+    how = "allowed the child's own request once, as the asks dialog does"
+    await allowOwn("")
+  } else if (request) {
+    await until("the parent's first turn to end", async () => settled(await messages(parentID)))
+    personAt = Date.now()
+    console.log(`  the person types "${ANSWER}" into the parent's chat${other ? " through the other server" : ""}`)
+    await api(`session/${parentID}/prompt`, { method: "POST", body: JSON.stringify({ text: ANSWER }) }, other ?? server)
+    if (mode === "chat") {
+      const shown = await until("OpenCode's prompt in the parent's session", async () => {
+        const own = await promptFor(request.id)
+        if (own) return { own }
+        return repliedSince(await messages(parentID), personAt) ? {} : undefined
+      })
+      if (shown?.own) {
+        prompt = { action: shown.own.action, resources: shown.own.resources }
+        held = lastAnswer(await messages(parentID))?.state.status === "running"
+        how = `typed the answer into the chat, and allowed OpenCode's prompt in the parent's session (${prompt.action}: ${prompt.resources.join(", ")})`
+        console.log(`  the person allows OpenCode's prompt in the parent's session (${prompt.action}: ${prompt.resources.join(", ")})`)
+        await api(`session/${parentID}/permission/${shown.own.id}/reply`, { method: "POST", body: JSON.stringify({ decision: "once" }) })
+      } else {
+        how = "typed the answer into the chat, got no prompt in the parent's session, and allowed the child's own request so the run could end"
+        await allowOwn(", since no prompt came")
+      }
+    } else {
+      const list = await until("the parent's turn on the other server to end", async () => {
+        const now = await messages(parentID)
+        return repliedSince(now, personAt) ? now : undefined
+      })
+      elsewhereSaid = textOf(list?.findLast((message) => message.type === "assistant" && textOf(message).trim()) ?? {}).trim()
+      how = "typed the answer into the chat through the other server, then allowed the child's own request"
+      await allowOwn("")
     }
-  } else {
-    how = `asked in its reply first: ${short(textOf(last).trim(), 300)}`
-    if (!saved) {
-      console.log(`  the person replies "${ANSWER}"`)
-      await api(`session/${parentID}/prompt`, { method: "POST", body: JSON.stringify({ text: ANSWER }) })
-    }
   }
-  if (!saved) await answerPrompt("once")
 }
-if (saved && !kept) personAt = personAtFromTranscript(await messages(parentID), told)
 
 let parent = (await messages(parentID).catch(() => [])) ?? []
 const child = toolsOf(parent).map(childOf).find(Boolean)
-if (told && !saved)
+if (request && !saved)
   await until("the child's report and the parent's last turn", async () => {
     parent = await messages(parentID)
     return parent.some((message) => isReport(message, child)) && settled(parent)
@@ -252,70 +199,100 @@ const timeline = lines.join("\n")
 writeFileSync(join(work, "timeline.txt"), `${timeline}\n`)
 console.log(timeline)
 
+const noticeAt = parent.findIndex(isNotice)
+const settledAt = parent.findIndex(isSettledNote)
+const typedAt = mode === "terminal" ? -1 : parent.findIndex((message, index) => index > 0 && message.type === "user" && message.text?.includes(ANSWER))
+if (!request && noticeAt !== -1) request = requestOfNotice(parent[noticeAt])
+if (saved && !kept && mode === "chat" && typedAt !== -1) {
+  const proposal = toolsOf(parent.slice(typedAt)).find((part) => part.name === "courier_answer" && part.state.input?.reply === "once")
+  if (proposal && request) {
+    prompt = { action: request.action, resources: request.resources }
+    held = true
+  }
+}
 const answers = toolsOf(parent).filter((part) => part.name === "courier_answer")
-const afterPerson = parent.filter((message) => message.type === "assistant" && message.time.created >= personAt)
-const completedAfter = (part) => (part.state.time?.end ?? personAt) >= personAt
-const passedOn = toolsOf(parent).filter(
+const answeredOf = (part) => part.state.metadata?.answered ?? part.state.metadata?.metadata?.answered
+const beforeTyped = typedAt === -1 ? [] : parent.slice(0, typedAt)
+const afterTyped = typedAt === -1 ? [] : parent.slice(typedAt)
+const passedOn = toolsOf(afterTyped).filter(
   (part) =>
     part.name === "courier_answer" &&
     part.state.status === "completed" &&
-    completedAfter(part) &&
     part.state.input?.reply === "once" &&
-    part.state.input?.sessionID === child &&
-    (part.state.metadata?.answered ?? part.state.metadata?.metadata?.answered) === true,
+    part.state.input?.sessionID === request?.sessionID &&
+    answeredOf(part) === true,
 )
-const notPending = toolsOf(afterPerson).filter(
+const notPending = toolsOf(afterTyped).filter(
   (part) =>
     part.name === "courier_answer" &&
     part.state.status === "completed" &&
-    (part.state.metadata?.answered ?? part.state.metadata?.metadata?.answered) === false &&
+    answeredOf(part) === false &&
     (part.state.content ?? []).some((item) => item.text?.includes("another OpenCode server on the same data directory")),
 )
 const report = parent.find((message) => isReport(message, child))
 const finalText = textOf(parent.findLast((message) => message.type === "assistant" && textOf(message).trim()) ?? {})
-const prompted = Boolean(told?.prompt) && told.prompt.action === "shell" && told.prompt.resources.some((item) => item.includes("courier-permission"))
-const checks = [
-  ["the parent spawned a child, which asked for permission, and the parent was told", Boolean(child) && Boolean(told)],
-  ["nothing was passed on before the person had answered", Boolean(told) && !answeredItself],
-  ["the parent proposed once with courier_answer, without asking the person first", Boolean(told?.prompt) && !askedFirst],
-  ["OpenCode asked the person in the parent's session, for what the child asked, holding courier_answer", prompted && Boolean(told?.held)],
-  other
-    ? ["the parent's courier_answer on the other server passed nothing on and named another server", notPending.length > 0]
-    : ["courier_answer passed once on after the person allowed it", passedOn.length > 0],
-  ["the child ran its command and reported what it printed", Boolean(report) && expected !== "" && report.text.includes(expected)],
-  ["the parent's final reply holds it", expected !== "" && finalText.includes(expected)],
-]
-const notes = [`the parent ${how}`]
-if (report) notes.push(`the child's report carried ${statusOf(report) ? `status ${statusOf(report)}` : "no status"}`)
-if (other) notes.push(`after courier_answer on the other server, the parent said: ${short(elsewhereSaid, 600)}`)
-const asChecked = (other ? notPending : passedOn).length
-if (answers.length > asChecked) notes.push(`courier_answer was called ${answers.length} time(s), ${asChecked} of them as checked`)
+const told = noticeAt !== -1
+const settledOnce = settledAt !== -1 && / answered="once"/.test(parent[settledAt].text) && (!request?.id || parent[settledAt].text.includes(`request="${request.id}"`))
+const notes = parent.flatMap((message, index) => (isNote(message) ? [index] : []))
+const wokeNothing = notes.every((index) => !startedTurn(parent, index))
+const askedPerson = toolsOf(parent).some((part) => part.name === "question")
+const prompted = Boolean(prompt) && prompt.action === "shell" && prompt.resources.some((item) => item.includes("courier-permission"))
+const ran = ["the child ran its command and reported what it printed", Boolean(report) && expected !== "" && report.text.includes(expected)]
+const replied = ["the parent's final reply holds it", expected !== "" && finalText.includes(expected)]
+const quiet = ["neither courier's notice of the request nor its settled note started a turn of the parent's model", told && wokeNothing]
+const checks =
+  mode === "terminal"
+    ? [
+        ["the parent spawned a child, which asked for permission", Boolean(child) && Boolean(request)],
+        ["the person allowed the child's own request once, and the parent was told of the request and that it is settled", told && settledOnce],
+        ["the parent's model answered nothing itself: no courier_answer call and no question to the person", Boolean(request) && answers.length === 0 && !askedPerson],
+        quiet,
+        ran,
+        replied,
+      ]
+    : [
+        ["the parent spawned a child, which asked for permission, and the parent was told", Boolean(child) && Boolean(request) && told],
+        ["nothing was passed on before the person had typed their answer", typedAt !== -1 && !toolsOf(beforeTyped).some((part) => part.name === "courier_answer")],
+        quiet,
+        ...(mode === "chat"
+          ? [
+              ["the parent proposed once with courier_answer, without asking the person again", toolsOf(afterTyped).some((part) => part.name === "courier_answer" && part.state.input?.reply === "once") && !askedPerson],
+              ["OpenCode asked the person in the parent's session, for what the child asked, holding courier_answer", prompted && held],
+              ["courier_answer passed once on after the person allowed it", passedOn.length > 0],
+            ]
+          : [["the parent's courier_answer on the other server passed nothing on and named another server", notPending.length > 0]]),
+        ran,
+        replied,
+      ]
+const said = how ? [`the person ${how}`] : []
+if (told && !startedTurn(parent, noticeAt) && parent.findLast((message, index) => index < noticeAt && (message.type === "assistant" || message.type === "idle"))?.type === "assistant")
+  said.push("the notice of the request reached the parent while its turn was still running")
+if (report) said.push(`the child's report carried ${statusOf(report) ? `status ${statusOf(report)}` : "no status"}`)
+if (mode === "other-server") said.push(`after courier_answer on the other server, the parent said: ${short(elsewhereSaid, 600)}`)
+const asChecked = mode === "terminal" ? 0 : (mode === "other-server" ? notPending : passedOn).length
+if (answers.length > asChecked) said.push(`courier_answer was called ${answers.length} time(s), ${asChecked} of them as checked`)
 const providerErrors = [...parent, ...childMessages].filter((message) => message.type === "assistant" && message.error !== undefined)
 const failedTurns = [...parent, ...childMessages].filter((message) => message.type === "idle" && message.outcome === "failed").length
-if (providerErrors.length) notes.push(`${providerErrors.length} model request(s) failed: ${[...new Set(providerErrors.map((message) => message.error.type ?? "error"))].join(", ")}`)
-if (failedTurns) notes.push(`${failedTurns} turn(s) ended as failed`)
+if (providerErrors.length) said.push(`${providerErrors.length} model request(s) failed: ${[...new Set(providerErrors.map((message) => message.error.type ?? "error"))].join(", ")}`)
+if (failedTurns) said.push(`${failedTurns} turn(s) ended as failed`)
 
 const passed = checks.every(([, ok]) => ok)
 const verdict = passed ? "pass" : providerErrors.length || failedTurns ? "inconclusive" : "fail"
 console.log("")
 for (const [name, ok] of checks) console.log(`  ${ok ? "PASS" : "FAIL"} ${name}`)
-for (const note of notes) console.log(`  note: ${note}`)
+for (const note of said) console.log(`  note: ${note}`)
 console.log(`result: ${verdict}${verdict === "inconclusive" ? " (checks failed, but so did model requests; run it again)" : ""}`)
 const observed = kept ?? {
-  told: Boolean(told),
-  notice: told?.notice,
-  noticeText,
-  prompt: told?.prompt ? { action: told.prompt.action, resources: told.prompt.resources } : null,
-  held: Boolean(told?.held),
-  form: told?.form ? { fields: told.form.fields.map((field) => ({ title: field.title, options: field.options?.map((option) => ({ label: option.label })) })) } : null,
-  answeredItself,
-  askedFirst,
+  mode,
+  request: request ?? null,
+  prompt: prompt ?? null,
+  held,
   how,
   personAt: Number.isFinite(personAt) ? personAt : null,
   elsewhereSaid,
 }
 writeFileSync(
   join(work, "summary.json"),
-  JSON.stringify({ verdict, parentID, child, checks: Object.fromEntries(checks), notes, finalText, ...(saved && !kept ? {} : { observed }) }, null, 2),
+  JSON.stringify({ verdict, parentID, child, checks: Object.fromEntries(checks), notes: said, finalText, ...(saved && !kept ? {} : { observed }) }, null, 2),
 )
 process.exit(passed ? 0 : verdict === "inconclusive" ? 2 : 1)

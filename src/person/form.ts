@@ -1,6 +1,6 @@
 import { envelope } from "../kernel/protocol.js"
 import { claim, SEEN_MAX, setBounded } from "../platform/bounded.js"
-import { lineage, type ShownForm } from "../tree/index.js"
+import { lineage, nameOfSession, type ShownForm } from "../tree/index.js"
 import { topOf, type Form, type FormsShown, type PersonPorts, type PersonState } from "./ports.js"
 import { formNotice, formSettledNotice, kindOf } from "./text.js"
 
@@ -33,7 +33,7 @@ export async function reportForm(ports: PersonPorts, state: PersonState, event: 
       form: form.id,
       ...(kind ? { kind } : {}),
     }),
-    description: `Session ${form.sessionID} shows a form`,
+    description: `${nameOfSession(chain[0]!.title, form.sessionID)} shows a form`,
     metadata: { source: "courier", from: form.sessionID, asks: "form", formID: form.id, ...(kind ? { kind } : {}) },
     delivery: "steer",
   })
@@ -58,7 +58,7 @@ export async function reportFormSettled(ports: PersonPorts, state: PersonState, 
   await ports.session.synthetic({
     sessionID: topOf(chain),
     text: envelope(sessionID, formSettledNotice(chain[0]!.title, id, settled), { settled, form: id }),
-    description: `Session ${sessionID} no longer shows a form`,
+    description: `${nameOfSession(chain[0]!.title, sessionID)} no longer shows a form`,
     metadata: { source: "courier", from: sessionID, settled, formID: id },
     delivery: "steer",
   })

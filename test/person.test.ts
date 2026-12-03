@@ -1,16 +1,18 @@
 import { describe, expect, test } from "bun:test"
 import { envelope } from "../src/kernel/protocol.js"
-import { formNotice, formSettledNotice, permissionNotice, permissionSettledNotice as settledNotice } from "../src/person/text.js"
+import { formNotice, formSettledNotice, permissionNotice, permissionSettledNotice as settledNotice, UNATTENDED } from "../src/person/text.js"
+import { terminalSeen, UNATTENDED_MS } from "../src/person/presence.js"
 import { personEvents } from "../src/person/events.js"
 import type { FormCreated } from "../src/person/form.js"
 import { relayPending, reportAsked, reportReplied } from "../src/person/events.js"
 import { formsShown, reportForm, reportFormSettled } from "../src/person/form.js"
 import { forgetChild } from "../src/tree/forget.js"
 import { childStore } from "../src/tree/store.js"
+import { fakeClock } from "./fixtures/clock.js"
 import { asked, child, fakePorts, fresh, replied, request, settled, shown, webForm } from "./fixtures/events.js"
 
 describe("reportAsked", () => {
-  test("tells the parent what the child asks for and how to answer, waking it", async () => {
+  test("tells the parent what the child asks the person for, without waking it", async () => {
     const { ports, sent } = fakePorts()
     await childStore(ports.storage).record(child())
     const state = fresh()
@@ -22,12 +24,24 @@ describe("reportAsked", () => {
       {
         sessionID: "ses_parent",
         text: envelope("ses_child", permissionNotice("Fix the bug", request), { asks: "permission", request: "per_1" }),
-        description: "Session ses_child asks for permission",
-        metadata: { source: "courier", from: "ses_child", asks: "permission", requestID: "per_1" },
+        description: "Fix the bug asks for permission",
+        metadata: { source: "courier", from: "ses_child", asks: "permission", requestID: "per_1", resume: false },
         delivery: "steer",
+        resume: false,
       },
     ])
     expect(state.waiting).toEqual(new Set(["per_1"]))
+  })
+
+  test("names a child without a title by its id", async () => {
+    const { ports, sent } = fakePorts()
+    await childStore(ports.storage).record({ ...child(), title: "" })
+    const state = fresh()
+
+    await reportAsked(ports, state, asked())
+    await reportReplied(ports, state, replied())
+
+    expect(sent.map((notice: any) => notice.description)).toEqual(["ses_child asks for permission", "ses_child no longer asks for permission"])
   })
 
   test("tells the session at the top, where the person is, about a request of a child's child", async () => {
@@ -44,7 +58,7 @@ describe("reportAsked", () => {
     expect(sent[0].text).toContain('This session, "Fix the bug", which ses_parent started with courier_spawn, a session started from yours,')
   })
 
-  test("a roster entry with native: true, as 1.1.0 wrote it, is asked for like any child: the top proposes an answer, whatever is above it", async () => {
+  test("a roster entry with native: true, as 1.1.0 wrote it, is asked for like any child: the top is told the person answers it, whatever is above it", async () => {
     const cases = [
       [{ ...child(), native: true as const }],
       [{ ...child(), native: true as const }, { ...child("ses_root"), sessionID: "ses_parent", title: "Lead", native: true as const }],
@@ -61,8 +75,8 @@ describe("reportAsked", () => {
       expect(sent[0].text).toBe(
         envelope("ses_child", permissionNotice("Fix the bug", request, entries.length > 1 ? "ses_parent" : undefined), { asks: "permission", request: "per_1" }),
       )
-      expect(sent[0].text).toContain("You cannot decide this: the person you are working with does, in OpenCode's own permission prompt")
-      expect(sent[0].metadata).toEqual({ source: "courier", from: "ses_child", asks: "permission", requestID: "per_1" })
+      expect(sent[0].text).toContain("The person answers it themselves, in their terminal, where the request opens by itself")
+      expect(sent[0].metadata).toEqual({ source: "courier", from: "ses_child", asks: "permission", requestID: "per_1", resume: false })
     }
   })
 
@@ -103,7 +117,7 @@ describe("reportReplied", () => {
     expect(sent[1]).toEqual({
       sessionID: "ses_parent",
       text: envelope("ses_child", settledNotice("Fix the bug", "per_1", "once"), { answered: "once", request: "per_1" }),
-      description: "Session ses_child no longer asks for permission",
+      description: "Fix the bug no longer asks for permission",
       metadata: { source: "courier", from: "ses_child", answered: "once", requestID: "per_1", resume: false },
       delivery: "steer",
       resume: false,
@@ -111,15 +125,17 @@ describe("reportReplied", () => {
     expect(state.waiting.size).toBe(0)
   })
 
-  test("sends the settled notice without a wake, and the asked one with it", async () => {
+  test("sends the asked notice and the settled one without a wake, each marked so that no missed wake is watched for it", async () => {
     const { ports, sent } = fakePorts()
     await childStore(ports.storage).record(child())
     const state = fresh()
     await reportAsked(ports, state, asked())
     await reportReplied(ports, state, replied())
 
-    expect(sent[0].resume).toBeUndefined()
-    expect(sent[1].resume).toBe(false)
+    expect(sent.map((notice: any) => [notice.delivery, notice.resume, notice.metadata.resume])).toEqual([
+      ["steer", false, false],
+      ["steer", false, false],
+    ])
   })
 
   test("says nothing about a request the parent was not told about or has answered itself", async () => {
@@ -128,6 +144,169 @@ describe("reportReplied", () => {
 
     expect(await reportReplied(ports, fresh(), replied())).toEqual([])
     expect(sent).toEqual([])
+  })
+})
+
+describe("a request nobody answers", () => {
+  async function waiting(pending = [{ ...request }]) {
+    const time = fakeClock()
+    const fake = fakePorts([], pending)
+    fake.time.now = time.now
+    await childStore(fake.ports.storage).record(child())
+    const state = fresh(time.clock)
+    const flush = async () => {
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+    }
+    return { ...fake, state, clock: time, flush }
+  }
+
+  test("is refused after a minute with no terminal seen on its tree, where it is pending, and the top is told so without a wake", async () => {
+    const { ports, state, sent, replies, clock, flush } = await waiting()
+    await reportAsked(ports, state, asked())
+
+    clock.advance(UNATTENDED_MS - 1)
+    await flush()
+    expect(replies).toEqual([])
+    clock.advance(1)
+    await flush()
+
+    expect(replies).toEqual([{ sessionID: "ses_child", requestID: "per_1", decision: "reject", message: UNATTENDED }])
+    expect(state.presence.refused).toEqual(new Set(["per_1"]))
+    expect(await reportReplied(ports, state, replied("evt_r", "reject"))).toEqual(["ses_parent"])
+    expect(sent[1]).toEqual({
+      sessionID: "ses_parent",
+      text: envelope("ses_child", settledNotice("Fix the bug", "per_1", "unattended"), { answered: "reject", request: "per_1", unattended: "true" }),
+      description: "Fix the bug no longer asks for permission",
+      metadata: { source: "courier", from: "ses_child", answered: "reject", requestID: "per_1", unattended: true, resume: false },
+      delivery: "steer",
+      resume: false,
+    })
+    expect(sent[1].text).toStartWith('<courier from="ses_child" answered="reject" request="per_1" unattended="true">')
+    expect(sent[1].text).toContain("was refused by courier: nobody answered it, and no terminal had a session of this tree open for a minute")
+    expect(state.presence.refused.size).toBe(0)
+    expect(state.presence.watches.size).toBe(0)
+    expect(state.waiting.size).toBe(0)
+  })
+
+  test("waits as long as a terminal is seen on its tree, and is refused a minute after the last time one was", async () => {
+    const { ports, state, replies, clock, flush } = await waiting()
+    await reportAsked(ports, state, asked())
+
+    for (let seen = 0; seen < 40; seen++) {
+      clock.advance(15_000)
+      terminalSeen(state.presence, "ses_parent", clock.now())
+      await flush()
+    }
+    expect(replies).toEqual([])
+    expect(state.presence.watches.size).toBe(1)
+
+    clock.advance(UNATTENDED_MS - 1)
+    await flush()
+    expect(replies).toEqual([])
+    clock.advance(1)
+    await flush()
+    expect(replies.map((reply: any) => reply.message)).toEqual([UNATTENDED])
+  })
+
+  test("a terminal on another tree does not keep it waiting, and one on the top keeps a request of a child's child", async () => {
+    const { ports, state, replies, clock, flush } = await waiting()
+    await childStore(ports.storage).record({ ...child("ses_root"), sessionID: "ses_parent", title: "Lead" })
+    await reportAsked(ports, state, asked())
+
+    clock.advance(50_000)
+    terminalSeen(state.presence, "ses_parent", clock.now())
+    terminalSeen(state.presence, "ses_elsewhere", clock.now())
+    clock.advance(10_000)
+    await flush()
+    expect(replies).toHaveLength(1)
+
+    const again = await waiting()
+    await childStore(again.ports.storage).record({ ...child("ses_root"), sessionID: "ses_parent", title: "Lead" })
+    await reportAsked(again.ports, again.state, asked())
+    again.clock.advance(50_000)
+    terminalSeen(again.state.presence, "ses_root", again.clock.now())
+    again.clock.advance(59_999)
+    await again.flush()
+    expect(again.replies).toEqual([])
+  })
+
+  test("answered before the minute, it is never refused, and its settled note says who answered", async () => {
+    const { ports, state, sent, replies, clock, flush } = await waiting()
+    await reportAsked(ports, state, asked())
+    expect(clock.waiting()).toBe(1)
+
+    clock.advance(30_000)
+    await reportReplied(ports, state, replied())
+    expect(clock.waiting()).toBe(0)
+    expect(state.presence.watches.size).toBe(0)
+    clock.advance(10 * UNATTENDED_MS)
+    await flush()
+
+    expect(replies).toEqual([])
+    expect(sent[1].text).toBe(envelope("ses_child", settledNotice("Fix the bug", "per_1", "once"), { answered: "once", request: "per_1" }))
+    expect(sent[1].metadata).not.toHaveProperty("unattended")
+  })
+
+  test("a relay of the requests that already wait adds no second watch, and starts one for a request this copy was not watching", async () => {
+    const { ports, state, sent, replies, clock, flush } = await waiting()
+    await reportAsked(ports, state, asked())
+    clock.advance(20_000)
+
+    await relayPending(ports, state)
+    await relayPending(ports, state)
+    expect(clock.waiting()).toBe(1)
+    expect(sent).toHaveLength(1)
+    clock.advance(40_000)
+    await flush()
+    expect(replies).toHaveLength(1)
+
+    const other = await waiting()
+    other.state.waiting.add("per_1")
+    await relayPending(other.ports, other.state)
+    expect(other.sent).toEqual([])
+    expect(other.clock.waiting()).toBe(1)
+    other.clock.advance(UNATTENDED_MS)
+    await other.flush()
+    expect(other.replies).toHaveLength(1)
+  })
+
+  test("a request that no longer waits when the minute is up is left alone", async () => {
+    const { ports, state, replies, clock, flush, logged } = await waiting([])
+    await reportAsked(ports, state, asked())
+
+    clock.advance(UNATTENDED_MS)
+    await flush()
+
+    expect(replies).toEqual([])
+    expect(logged).toEqual([])
+    expect(state.presence.refused.size).toBe(0)
+    expect(state.presence.watches.size).toBe(0)
+  })
+
+  test("a refusal that fails is logged, and a later answer is not taken for courier's refusal", async () => {
+    const { ports, state, sent, clock, flush, logged } = await waiting()
+    const domain = [...ports.permissions()][0]!
+    ;(domain as any).reply = async () => {
+      throw new Error("database is locked")
+    }
+    ;(ports as any).permissions = () => [domain]
+    await reportAsked(ports, state, asked())
+
+    clock.advance(UNATTENDED_MS)
+    await flush()
+
+    expect(logged).toEqual(["courier watch: could not refuse per_1, which nobody answered: Error: database is locked"])
+    expect(state.presence.refused.size).toBe(0)
+    await reportReplied(ports, state, replied())
+    expect(sent[1].text).toStartWith('<courier from="ses_child" answered="once" request="per_1">')
+  })
+
+  test("a request of a session courier_spawn did not start is not watched", async () => {
+    const { ports, state, clock } = await waiting()
+
+    await reportAsked(ports, state, asked("evt_a", { ...request, sessionID: "ses_other" }))
+
+    expect(clock.waiting()).toBe(0)
   })
 })
 
@@ -143,7 +322,7 @@ describe("reportForm", () => {
       {
         sessionID: "ses_parent",
         text: envelope("ses_child", formNotice("Fix the bug", webForm), { asks: "form", form: "frm_1", kind: "websearch.provider" }),
-        description: "Session ses_child shows a form",
+        description: "Fix the bug shows a form",
         metadata: { source: "courier", from: "ses_child", asks: "form", formID: "frm_1", kind: "websearch.provider" },
         delivery: "steer",
       },
@@ -155,6 +334,17 @@ describe("reportForm", () => {
     expect(text).toContain("once it is made, in any session, no session is asked again")
     expect(text).toContain("only the person you are working with can, in session ses_child itself")
     expect([...state.forms.told.keys()]).toEqual(["frm_1"])
+  })
+
+  test("names a child without a title by its id on both form lines", async () => {
+    const { ports, sent } = fakePorts()
+    await childStore(ports.storage).record({ ...child(), title: "" })
+    const state = fresh()
+
+    await reportForm(ports, state, shown())
+    await reportFormSettled(ports, state, settled())
+
+    expect(sent.map((notice: any) => notice.description)).toEqual(["ses_child shows a form", "ses_child no longer shows a form"])
   })
 
   test("sends the person to the session that shows the form, for a roster entry with native: true, as 1.1.0 wrote it, too", async () => {
@@ -282,7 +472,7 @@ describe("reportFormSettled", () => {
     expect(sent[2]).toEqual({
       sessionID: "ses_parent",
       text: envelope("ses_child", formSettledNotice("Fix the bug", "frm_1", "answered"), { settled: "answered", form: "frm_1" }),
-      description: "Session ses_child no longer shows a form",
+      description: "Fix the bug no longer shows a form",
       metadata: { source: "courier", from: "ses_child", settled: "answered", formID: "frm_1" },
       delivery: "steer",
     })

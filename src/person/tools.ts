@@ -10,8 +10,9 @@ export const AnswerInput = Schema.Struct({
   reply: Schema.optional(
     Schema.Literals(PROPOSALS).annotate({
       description:
-        "For a permission request: the answer you propose, once or reject. With once, OpenCode first asks the person in " +
-        "your session, and it is passed on only once they have allowed it; always is not granted through this tool.",
+        "For a permission request: reject, or once when the person told you to allow it. With once, OpenCode has the " +
+        "person confirm it in your session, and it is passed on only once they have allowed it; always is not granted " +
+        "through this tool.",
     }),
   ),
   message: Schema.optional(
@@ -59,16 +60,17 @@ export function addPersonTools(tools: ToolEditor, ports: PersonToolPorts) {
     name: ANSWER_TOOL,
     options: { codemode: false },
     description:
-      "Pass on the answer to a permission request or a question that a session you started with courier_spawn (or " +
-      "one started from it) waits on, after a notice from it named the request. Only the top session of a tree gets " +
-      "those notices and can answer. For a permission request, reply is " +
-      "the answer you propose, once or reject: proposing is not deciding. With once, OpenCode asks the person you are " +
-      "working with in your session, as its own permission prompt for what that session asked, under your permission " +
-      "rules, and the call returns once they have answered; what they allow is passed on, and a refusal with a reason " +
-      "fails this call and is passed on with the reason. Do not ask them in your reply or with your question tool first. " +
-      "For a question, the question tool call the notice asks for passes the person's answer on by itself; use answers " +
-      "only when they answered some other way, or the notice or that call's result tells you to, and never answer for " +
-      "them. The session carries on once it has the answer.",
+      "Refuse a permission request, or pass on what the person you are working with told you in your conversation as " +
+      "their answer to a permission request or a question, of a session you started with courier_spawn (or one started " +
+      "from it), after a notice from it named the request. The person answers these themselves in their terminal, where " +
+      "each opens by itself, so most need no call from you. Only the top session of a tree gets those notices and can " +
+      "answer. For a permission request, reply is reject, with the reason in message, when the request plainly goes " +
+      "against what the person asked of you, or the answer they told you, once or reject: you cannot allow it yourself. " +
+      "With once, OpenCode asks the person in your session, as its own permission prompt for what that session asked, " +
+      "under your permission rules, and the call returns once they have answered; what they allow is passed on, and a " +
+      "refusal with a reason fails this call and is passed on with the reason. For a question, answers is what the " +
+      "person told you, one entry per question; never answer for them, and do not ask them again with your question " +
+      "tool. The session carries on once it has the answer.",
     input: AnswerInput,
     execute: async (input, context) => {
       const call: AnswerCall = { messageID: context.messageID, callID: context.id }

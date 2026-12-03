@@ -24,8 +24,8 @@ export const SKILL_CONTENT = [
   "",
   "- Reply without calling more tools; reports and notices wake you. After one, while sessions are still out, end your " +
     "turn again.",
-  "- At the root, a permission request or question from below arrives with its own instructions: follow them, and never " +
-    "answer for the person.",
+  "- At the root, a permission request or question from below is the person's to answer, in their terminal: its notice " +
+    "does not wake you and says what little is yours to do. Never answer for the person.",
   "- When a message changes what other sessions need (a wrong assumption in their tasks, a shared file or API that behaves " +
     "otherwise, a decision of the person's), courier_send it at once, only to the sessions it affects, and, below " +
     "the root, also to the session that started you when it reaches past your task, as your brief says; a session " +

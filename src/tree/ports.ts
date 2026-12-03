@@ -222,6 +222,7 @@ export interface CleanupPorts {
 export interface StopPorts {
   readonly courier: CourierPorts
   readonly cancelScheduled: (sessionID: string) => Promise<ReadonlyArray<string>>
+  readonly scheduledFor: (sessionID: string) => Promise<ReadonlyArray<string>>
   readonly cleanup: CleanupPorts
 }
 
@@ -242,7 +243,7 @@ export interface WatchPorts {
   readonly storage: RosterStorage
   readonly session: Pick<Context["session"], "synthetic" | "context" | "get"> & Instructions
   readonly event: Pick<Context["event"], "subscribe">
-  readonly permissions: () => Iterable<Pick<Context["permission"], "list">>
+  readonly permissions: () => Iterable<Pick<Context["permission"], "list" | "reply">>
   readonly now: () => number
   readonly log: (message: string) => void
 }

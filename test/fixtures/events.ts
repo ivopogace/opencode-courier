@@ -1,6 +1,8 @@
 import type { FormCreated } from "../../src/person/form.js"
 import type { FormField } from "../../src/person/ports.js"
 import type { PermissionAsked, PermissionReplied } from "../../src/person/permission.js"
+import { createPresence, type Clock } from "../../src/person/presence.js"
+import { fakeClock } from "./clock.js"
 import type { WatchPorts } from "../../src/tree/ports.js"
 
 export const request = { id: "per_1", sessionID: "ses_child", action: "shell", resources: ["git push"], save: ["git push*"] }
@@ -17,11 +19,13 @@ export const replied = (id = "evt_r", reply: PermissionReplied["data"]["reply"] 
   data: { sessionID: "ses_child", requestID: "per_1", reply },
 })
 
-export const fresh = () => ({ seen: new Set<string>(), waiting: new Set<string>(), answered: new Set<string>(), forms: { told: new Map<string, Promise<unknown>>(), settled: new Set<string>() }, shown: new Map<string, { sessionID: string; title: string }>(), inbox: new Map<string, string>() })
+export const fresh = (clock: Clock = fakeClock().clock) => ({ seen: new Set<string>(), waiting: new Set<string>(), answered: new Set<string>(), forms: { told: new Map<string, Promise<unknown>>(), settled: new Set<string>() }, shown: new Map<string, { sessionID: string; title: string }>(), inbox: new Map<string, string>(), presence: createPresence(clock, new Map()) })
 
 export function fakePorts(streams: unknown[][] = [], pending: PermissionAsked["data"][] = [], store = new Map<string, unknown>()) {
   const sent: any[] = []
   const logged: string[] = []
+  const replies: any[] = []
+  const time = { now: (): number => 1_000_000 }
   const scanned: string[] = []
   const options: { types?: readonly string[] }[] = []
   const times = new Map<string, Record<string, unknown>>()
@@ -62,12 +66,19 @@ export function fakePorts(streams: unknown[][] = [], pending: PermissionAsked["d
       },
     },
     permissions: () => [
-      { list: async ({ sessionID }: { sessionID: string }) => pending.filter((item) => item.sessionID === sessionID) },
+      {
+        list: async ({ sessionID }: { sessionID: string }) => pending.filter((item) => item.sessionID === sessionID),
+        reply: async (input: { requestID: string }) => {
+          replies.push(input)
+          const at = pending.findIndex((item) => item.id === input.requestID)
+          if (at >= 0) pending.splice(at, 1)
+        },
+      },
     ],
-    now: () => 1_000_000,
+    now: () => time.now(),
     log: (message: string) => void logged.push(message),
   } as unknown as WatchPorts
-  return { ports, sent, logged, store, scanned, times, transcripts, subscriptions: () => subscriptions, options }
+  return { ports, sent, logged, replies, time, store, scanned, times, transcripts, subscriptions: () => subscriptions, options }
 }
 
 export const child = (parentID = "ses_parent") => ({

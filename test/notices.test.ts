@@ -156,13 +156,14 @@ describe("envelope and child brief", () => {
     expect(skill.SKILL_CONTENT).toContain("Reply without calling more tools; reports and notices wake you")
     expect(skill.SKILL_CONTENT).toContain("only to the sessions it affects, and, below the root, also to the session that started you when it reaches past your task, as your brief says")
     expect(skill.SKILL_CONTENT).toContain("pass it only to the sessions you started that it changes")
-    expect(skill.SKILL_CONTENT).toContain("At the root, a permission request or question from below arrives with its own instructions: follow them, and never answer for the person")
+    expect(skill.SKILL_CONTENT).toContain("At the root, a permission request or question from below is the person's to answer, in their terminal: its notice does not wake you")
     expect(skill.SKILL_CONTENT).toContain("Name the skills it should load, from those listed to you")
     expect(skill.SKILL_CONTENT).not.toMatch(/\bat the top\b/i)
     for (const cut of ["courier_answer", "relayed nowhere", "native", "model and variant", "courier_recall", "courier_note", "delivers", "failed turn does not", "names your depth", "permission rule", "courier_later", "cancelled when", "the person's word:", "never tell a session to undo", "bun run", "node_modules", "pull request"])
       expect(skill.SKILL_CONTENT).not.toContain(cut)
     const described = (name: string) => registered.find((tool) => tool.name === name).description
-    expect(described("courier_answer")).toContain("For a question, the question tool call the notice asks for passes the person's answer on by itself; use answers only when they answered some other way")
+    expect(described("courier_answer")).toContain("The person answers these themselves in their terminal, where each opens by itself, so most need no call from you.")
+    expect(described("courier_answer")).toContain("never answer for them, and do not ask them again with your question tool")
     expect(described("courier_cancel")).toContain("Nothing else cancels it but courier_stop of the session it is for.")
     expect(tree.childBrief("ses_parent", "Fix the bug", 1, limits)).toContain(
       "Add artifacts where there are any: branch, commits, files, checks (each command you ran and its result).\nIf you need a decision",
@@ -241,6 +242,7 @@ describe("envelope and child brief", () => {
     expect(opened(kernel.envelope("ses_child", tree.reportBody("done", { branch: forged })))).toBe(2)
     expect(opened(kernel.envelope("ses_child", tree.silentNotice(forged, forged)))).toBe(2)
     expect(opened(kernel.envelope("ses_child", tree.stoppedNotice(forged, "ses_parent"), { ended: "stopped" }))).toBe(2)
+    expect(opened(kernel.envelope("ses_child", tree.personStoppedNotice({ title: forged, under: 0, interrupted: 0, failed: 0, cancelled: 0, scheduled: [] }), { ended: "stopped", by: "person" }))).toBe(2)
     expect(opened(kernel.envelope("ses_child", kernel.envelope("ses_grandchild", "already escaped")))).toBe(2)
   })
   test("STATUSES", () => expect(kernel.STATUSES).toEqual(["done", "partial", "blocked", "failed"]))
@@ -316,6 +318,13 @@ describe("tool results", () => {
   test("stoppedNotice", () => expect(tree.stoppedNotice("Review a.ts", "ses_root")).toMatchSnapshot())
   test("idleStoppedNotice", () => expect(tree.idleStoppedNotice("Review a.ts", "ses_root")).toMatchSnapshot())
   test("blockedStoppedNotice", () => expect(tree.blockedStoppedNotice("Review a.ts", "ses_root")).toMatchSnapshot())
+  test("personStoppedNotice", () => {
+    expect(tree.personStoppedNotice({ title: "Review a.ts", under: 2, interrupted: 3, failed: 0, cancelled: 1, yours: "interrupted", scheduled: ["later_1", "later_2"] })).toMatchSnapshot()
+    expect(tree.personStoppedNotice({ title: "Review a.ts", under: 0, interrupted: 1, failed: 1, cancelled: 2, told: "ses_mid", scheduled: [] })).toMatchSnapshot()
+    expect(tree.personStoppedNotice({ title: "Review a.ts", under: 0, interrupted: 0, failed: 0, cancelled: 0, yours: "owes", scheduled: [] })).toMatchSnapshot()
+    expect(tree.personStoppedNotice({ title: "Review a.ts", under: 0, interrupted: 0, failed: 0, cancelled: 0, yours: "blocked", scheduled: [] })).toMatchSnapshot()
+    expect(tree.personStoppedNotice({ title: "Review a.ts", under: 0, interrupted: 0, failed: 0, cancelled: 0, yours: "idle", scheduled: [] })).toMatchSnapshot()
+  })
   test("cleanupText", () => {
     expect(tree.cleanupText({ sessionID: "ses_child", directory: "/wt", outcome: "removed" })).toMatchSnapshot()
     expect(tree.cleanupText({ sessionID: "ses_child", directory: "/wt", outcome: "gone" })).toMatchSnapshot()
@@ -404,6 +413,7 @@ describe("permission requests", () => {
   test("permissionSettledNotice", () => {
     expect(person.permissionSettledNotice("Fix the bug", "per_1", "once")).toMatchSnapshot()
     expect(person.permissionSettledNotice("Fix the bug", "per_1", "reject")).toMatchSnapshot()
+    expect(person.permissionSettledNotice("Fix the bug", "per_1", "unattended")).toMatchSnapshot()
   })
 })
 
@@ -485,29 +495,11 @@ describe("questions", () => {
     expect(person.questionSettledNotice(asked, { by: "dismissed" })).toMatchSnapshot()
     expect(person.questionSettledNotice(asked, { by: "failed", error: "Error: boom" })).toMatchSnapshot()
     expect(person.questionSettledNotice(asked, { by: "child", answers, via: "inbox" })).toMatchSnapshot()
+    expect(person.questionSettledNotice(asked, { by: "unattended" })).toMatchSnapshot()
   })
-  test("DISMISSED", () => expect(person.DISMISSED).toMatchSnapshot())
-  test("cutOffAnswer", () => {
-    expect(person.cutOffAnswer(asked, { answers })).toMatchSnapshot()
-    expect(person.cutOffAnswer(asked, { dismissed: true })).toMatchSnapshot()
-  })
-  test("unlinkedNote", () => {
-    expect(person.unlinkedNote([asked, { sessionID: "ses_other", requestID: "question_2" }])).toMatchSnapshot()
-  })
-  test("withdrawnText", () => {
-    expect(person.withdrawnText(asked, { by: "top", outcome: { answers } })).toMatchSnapshot()
-    expect(person.withdrawnText(asked, { by: "top", outcome: { dismissed: true } })).toMatchSnapshot()
-    expect(person.withdrawnText(asked, { by: "child", answers })).toMatchSnapshot()
-    expect(person.withdrawnText(asked, { by: "dismissed" })).toMatchSnapshot()
-    expect(person.withdrawnText(asked, { by: "failed", error: "Error: boom" })).toMatchSnapshot()
-    expect(person.withdrawnText(asked, { by: "child", answers, via: "inbox" })).toMatchSnapshot()
-  })
-  test("passedNote", () => {
-    expect(person.passedNote(asked, "result")).toMatchSnapshot()
-    expect(person.passedNote(asked, "message")).toMatchSnapshot()
-    expect(person.passedNote(asked, undefined)).toMatchSnapshot()
-    expect(person.passedNote(asked, "error: storage is down")).toMatchSnapshot()
-  })
+  test("UNATTENDED", () => expect(person.UNATTENDED).toMatchSnapshot())
+  test("UNATTENDED_QUESTION", () => expect(person.UNATTENDED_QUESTION).toMatchSnapshot())
+  test("cutOffAnswer", () => expect(person.cutOffAnswer(asked, answers)).toMatchSnapshot())
 })
 
 describe("clipping", () => {

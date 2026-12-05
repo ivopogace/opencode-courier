@@ -5,6 +5,7 @@ import type { RosterStorage } from "../src/tree/ports.js"
 import { pruneExpired } from "../src/tree/roster.js"
 import { standingRows } from "../src/tree/standing.js"
 import { childStore, wakeStore } from "../src/tree/store.js"
+import { withInstructions } from "./fixtures/instructions.js"
 
 function loggingStorage() {
   const store = new Map<string, string>()
@@ -50,6 +51,8 @@ test("the stores write a child's roster entry, reverse key and report state unde
   await children.nudged("ses_child", 55)
   await children.nudged("ses_child", 55, "msg_n")
   await children.settled("ses_child", "failed", 60, undefined, 600_060)
+  await children.restarted("ses_child", 70)
+  await children.restarted("ses_child", 70, "msg_s")
 
   expect(writes).toEqual([
     'set roster/ses_parent/ses_child {"sessionID":"ses_child","parentID":"ses_parent","title":"Child","directory":"/repo","isolated":false,"createdAt":1,"reports":"status","model":"mock/small#high"}',
@@ -62,11 +65,23 @@ test("the stores write a child's roster entry, reverse key and report state unde
     'set report/ses_child/nudged {"at":55}',
     'set report/ses_child/nudged {"at":55,"inboxID":"msg_n"}',
     'set report/ses_child/settled {"at":60,"by":"failed","resumesAt":600060}',
+    'set report/ses_child/restarted {"at":70}',
+    'set report/ses_child/restarted {"at":70,"inboxID":"msg_s"}',
   ])
   expect(await children.nudgeOf("ses_child")).toEqual({ at: 55, inboxID: "msg_n" })
+  expect(await children.restartOf("ses_child")).toEqual({ at: 70, inboxID: "msg_s" })
   expect(await children.reported()).toEqual(
-    new Map([["ses_child", ["report/ses_child/nudged", "report/ses_child/progress", "report/ses_child/prompt", "report/ses_child/settled", "report/ses_child/stopped", "report/ses_child/told"]]]),
+    new Map([["ses_child", ["report/ses_child/nudged", "report/ses_child/progress", "report/ses_child/prompt", "report/ses_child/restarted", "report/ses_child/settled", "report/ses_child/stopped", "report/ses_child/told"]]]),
   )
+  const notes = await children.allNotes()
+  expect([...notes.keys()]).toEqual(["ses_child"])
+  expect(notes.get("ses_child")).toEqual(await children.notes("ses_child", ["prompt", "settled", "progress", "told", "stopped", "nudged", "restarted"]))
+  await children.unrestarted("ses_child", 69)
+  expect((await children.restartOf("ses_child")).at).toBe(70)
+  writes.length = 0
+  await children.unrestarted("ses_child", 70)
+  expect(writes).toEqual(["remove report/ses_child/restarted"])
+  await children.restarted("ses_child", 70, "msg_s")
 
   writes.length = 0
   await forgetChild(storage, "ses_parent", "ses_child")
@@ -79,6 +94,7 @@ test("the stores write a child's roster entry, reverse key and report state unde
     "remove report/ses_child/told",
     "remove report/ses_child/stopped",
     "remove report/ses_child/nudged",
+    "remove report/ses_child/restarted",
   ])
   expect([...store.keys()]).toEqual([])
 })
@@ -105,7 +121,7 @@ test("a group/ entry in storage is not read and not removed", async () => {
 
   expect(await standingRows(watched, "ses_parent", Date.now())).toHaveLength(2)
   await pruneExpired(watched, Date.now(), () => false)
-  const ports = { storage: watched, worktree: { remove: async () => {} }, projectID: "prj", inspect: async () => undefined, now: Date.now }
+  const ports = { session: withInstructions(), storage: watched, worktree: { remove: async () => {} }, projectID: "prj", inspect: async () => undefined, now: Date.now }
   expect(await cleanup(ports, "ses_parent", { sessionID: "ses_other" })).toEqual({ sessionID: "ses_other", directory: "/repo", outcome: "forgotten" })
   await forgetChild(watched, "ses_parent", "ses_child")
 

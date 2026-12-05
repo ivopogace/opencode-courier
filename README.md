@@ -61,10 +61,10 @@ The message lands in the parent's inbox and starts a new turn if the parent is i
 Each report wakes the parent as it comes. A child that fails is reported to its parent, with when a
 rate or quota limit lifts. One about to end its turn without reporting is reminded once, and its
 parent is told only if it still does not report. A message that does not wake its session is shown
-as `stalled`. Children and scheduled messages survive a restart. The `courier-orchestrate` skill,
-listed in every session, tells a model how the tools work. A model starts a session only when you
-ask for one: when to divide a task, and how, is left to you and your own skills. Every detail:
-[the reference](docs/reference.md).
+as `stalled`. Children and scheduled messages survive a restart, and a child it cut off in the
+middle of a turn is started again. The `courier-orchestrate` skill, listed in every session, tells
+a model how the tools work. A model starts a session only when you ask for one: when to divide a
+task, and how, is left to you and your own skills. Every detail: [the reference](docs/reference.md).
 
 ## Install
 

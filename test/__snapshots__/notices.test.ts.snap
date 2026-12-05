@@ -976,6 +976,14 @@ If you are finished, send your report now: call courier_send with sessionID "ses
 This reminder comes once: if you end your turn without a report, the session that started you is told."
 `;
 
+exports[`turn failures cutOffNotice 1`] = `
+"<courier from="courier" cutoff="restart">
+A server restart cut your turn off in the middle of a step, so the call that was running may or may not have taken effect.
+Check what it did before you repeat it, then carry on from where you left off.
+You still owe session ses_parent, which started you, your report: send it with courier_send when you finish.
+</courier>"
+`;
+
 exports[`turn failures forkNotice 1`] = `
 "<courier from="courier" notice="fork" of="ses_orig">
 Courier did not start this fork. What courier gave session ses_orig stays with it:

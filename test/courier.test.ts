@@ -7,6 +7,7 @@ import { DEFAULT_LIMITS } from "../src/tree/domain.js"
 import { describeFailure, envelope } from "../src/kernel/protocol.js"
 import { childBrief, modelFormatRefusal, reportBody, spawnText, variantWithoutModelRefusal } from "../src/tree/text.js"
 import { childStore, progressKey, rosterKey, settledKey } from "../src/tree/store.js"
+import { withInstructions } from "./fixtures/instructions.js"
 
 const CHILD_RULES = [
   { action: "automation_*", resource: "*", effect: "deny" },
@@ -46,6 +47,7 @@ function fakePorts(
       }),
     },
     session: {
+      ...withInstructions(),
       create: record("session.create", { id: "ses_child", location: { directory: "/repo" } }),
       prompt: record("session.prompt", { id: "msg_1" }),
       synthetic: record("session.synthetic", { id: "msg_2" }),

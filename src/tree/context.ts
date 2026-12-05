@@ -51,7 +51,6 @@ async function roleOf(ports: ContextPorts, sessionID: string, below: ReadonlySet
 }
 
 async function hasEntry(ports: ContextPorts, sessionID: string) {
-  if (!ports.instructions) return false
   try {
     return (await ports.instructions.entry.list({ sessionID })).some((entry) => entry.key === ROLE_KEY)
   } catch (error) {

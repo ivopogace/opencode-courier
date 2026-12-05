@@ -11,6 +11,7 @@ import { SKILL_ID } from "../src/kernel/protocol.js"
 import { childBrief, depthRefusal, childrenRefusal, ROLE_KEY, ROLE_PREFIX, rolePart, STANDING_KEY, standingEntry, totalRefusal } from "../src/tree/text.js"
 import { reportOf } from "../src/tree/report.js"
 import { childStore, wakeStore } from "../src/tree/store.js"
+import { fakeInstructions as sharedInstructions, withInstructions } from "./fixtures/instructions.js"
 
 const owesReport = async (storage: Parameters<typeof childStore>[0], sessionID: string) => (await reportOf(childStore(storage), sessionID))?.owes
 
@@ -30,24 +31,7 @@ function fakeStorage() {
 const RUNNING = { created: 1, updated: 5 }
 const FINISHED = { created: 1, updated: 5, idle: 5 }
 
-function fakeInstructions(entries: Map<string, Map<string, unknown>>, calls: string[]) {
-  return {
-    entry: {
-      put: async ({ sessionID, key, value }: { sessionID: string; key: string; value: unknown }) => {
-        calls.push(`put ${sessionID} ${key}: ${String(value)}`)
-        entries.set(sessionID, new Map(entries.get(sessionID)).set(key, value))
-      },
-      list: async ({ sessionID }: { sessionID: string }) => {
-        calls.push(`list ${sessionID}`)
-        return [...(entries.get(sessionID) ?? [])].map(([key, value]) => ({ key, value }))
-      },
-      remove: async ({ sessionID, key }: { sessionID: string; key: string }) => {
-        calls.push(`remove ${sessionID} ${key}`)
-        entries.get(sessionID)?.delete(key)
-      },
-    },
-  }
-}
+const fakeInstructions = (entries: Map<string, Map<string, unknown>>, calls: string[]) => sharedInstructions(entries, calls, true).instructions
 
 const standingCalls = (parentID: string, ...children: Array<[string, string]>) => [
   `list ${parentID}`,
@@ -635,7 +619,7 @@ describe("admit, with children that owe a report", () => {
       admitted.push((await admit(ports, "ses_root")).depth)
       return { id: "msg_report" }
     }
-    const sending = { ...ports, now: () => 200, log: () => undefined, session: { ...ports.session, synthetic } }
+    const sending = { ...ports, now: () => 200, log: () => undefined, session: { ...ports.session, synthetic, ...withInstructions() } }
 
     await send(sending as unknown as CourierPorts, "ses_a", { sessionID: "ses_root", message: "done", status: "done" })
 
@@ -882,7 +866,7 @@ describe("spawn", () => {
           return { id: `ses_new${++next}`, location: { directory: "/repo" } }
         },
         prompt: async (input: { text: string }) => void calls.push(input.text),
-        ...(entries ? { instructions: fakeInstructions(entries, calls) } : {}),
+        instructions: fakeInstructions(entries ?? new Map(), entries ? calls : []),
       },
     } as unknown as CourierPorts
     return { courier, storage, gate, roles, calls, logged, child }
@@ -898,7 +882,7 @@ describe("spawn", () => {
     expect(gate.reserved.size).toBe(0)
   })
 
-  test("briefs the child with its depth and the limits, frees its place, and forgets the parent's role", async () => {
+  test("briefs the child with its depth and the limits, frees its place, and marks the parent's role as named", async () => {
     const { courier, calls, gate, roles, child } = spawnPorts()
     await child("ses_root", "ses_a")
 
@@ -907,7 +891,7 @@ describe("spawn", () => {
     expect(calls).toEqual(["session.create", childBrief("ses_a", "t", 2, DEFAULT_LIMITS)])
     expect(gate.reserved.size).toBe(0)
     await spawn(courier, "ses_root", { task: "t" })
-    expect(roles.has("ses_root")).toBe(false)
+    expect(roles.get("ses_root")).toEqual({ depth: 0, entry: true })
   })
 
   test("writes the child's role entry before its prompt, and the root's own at its first spawn, once", async () => {
@@ -977,15 +961,6 @@ describe("spawn", () => {
     expect(roles.get("ses_root")).toEqual({ depth: 0, entry: true })
   })
 
-  test("on a host without keyed instructions writes no entry: the context hook adds the part", async () => {
-    const { courier, calls, roles } = spawnPorts()
-
-    await spawn(courier, "ses_root", { task: "t" })
-
-    expect(calls).toEqual(["session.create", childBrief("ses_root", "t", 1, DEFAULT_LIMITS)])
-    expect(roles.has("ses_root")).toBe(false)
-  })
-
   test("a failed put is logged, the child still gets its task, and the root's role is forgotten rather than marked", async () => {
     const entries = new Map<string, Map<string, unknown>>()
     const { courier, calls, roles, logged } = spawnPorts(DEFAULT_LIMITS, entries)
@@ -1017,12 +992,6 @@ describe("spawn", () => {
       ...standingCalls("ses_root", ["ses_new1", "t"]),
     ])
     expect([...entries.values()].flatMap((held) => [...held.keys()]).toSorted()).toEqual([ROLE_KEY, ROLE_KEY, STANDING_KEY].toSorted())
-  })
-
-  test("without keyed instructions a spawn writes no entry", async () => {
-    const { courier, calls } = spawnPorts()
-    await spawn(courier, "ses_root", { task: "t" })
-    expect(calls).toEqual(["session.create", childBrief("ses_root", "t", 1, DEFAULT_LIMITS)])
   })
 
   test("the standing is not put again when the entry already holds it", async () => {
@@ -1095,7 +1064,7 @@ describe("the context hook", () => {
       roles: new Map(),
       hiddenFromLeaf: ["courier_answer"],
       session: { get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID, ...(parents.has(sessionID) ? { parentID: parents.get(sessionID) } : {}) }) } as any,
-      ...(entries ? { instructions: fakeInstructions(entries, calls) as unknown as ContextPorts["instructions"] } : {}),
+      instructions: fakeInstructions(entries ?? new Map(), entries ? calls : []) as unknown as ContextPorts["instructions"],
       log: (message) => void logged.push(message),
     }
     const shape = async (sessionID: string, base = "base", offered: () => Record<string, unknown> = tools) => {

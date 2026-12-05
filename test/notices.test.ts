@@ -371,6 +371,9 @@ describe("turn failures", () => {
   test("reportReminder", () => {
     expect(tree.reportReminder("ses_parent")).toMatchSnapshot()
   })
+  test("cutOffNotice", () => {
+    expect(kernel.envelope("courier", tree.cutOffNotice("ses_parent"), { cutoff: "restart" })).toMatchSnapshot()
+  })
   test("forkNotice", () => {
     expect(kernel.envelope("courier", tree.forkNotice("ses_orig", "ses_parent", false), { notice: "fork", of: "ses_orig" })).toMatchSnapshot()
     expect(tree.forkNotice("ses_orig", undefined, true)).toMatchSnapshot()

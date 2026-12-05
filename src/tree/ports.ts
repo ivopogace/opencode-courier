@@ -11,7 +11,14 @@ export type RosterStorage = Storage
 
 export type Settled = "report" | "failed" | "interrupted"
 
-export type ReportField = "prompt" | "settled" | "progress" | "told" | "stopped" | "nudged"
+export type ReportField = "prompt" | "settled" | "progress" | "told" | "stopped" | "nudged" | "restarted"
+
+export type ReportNotes = { readonly [K in ReportField]: ReportNote }
+
+export interface Marked {
+  readonly at: number | undefined
+  readonly inboxID?: string
+}
 
 export interface ReportNote {
   readonly at: number | undefined
@@ -56,7 +63,11 @@ export interface ChildStore {
   untold(sessionID: string, at: number): Promise<void>
   stopped(sessionID: string, at: number): Promise<void>
   nudged(sessionID: string, at: number, inboxID?: string): Promise<void>
-  nudgeOf(sessionID: string): Promise<{ readonly at: number | undefined; readonly inboxID?: string }>
+  nudgeOf(sessionID: string): Promise<Marked>
+  restarted(sessionID: string, at: number, inboxID?: string): Promise<void>
+  unrestarted(sessionID: string, at: number): Promise<void>
+  restartOf(sessionID: string): Promise<Marked>
+  allNotes(): Promise<ReadonlyMap<string, ReportNotes>>
   peek(sessionID: string, field: "settled" | "progress"): Promise<Stored | undefined>
   restore(sessionID: string, field: "settled" | "progress", value: Stored | undefined): Promise<void>
   forgetReport(sessionID: string): Promise<void>
@@ -104,14 +115,14 @@ export interface Role {
   readonly subagent?: true
 }
 
-export type Instructions = Partial<Pick<Context["session"], "instructions">>
+export type Instructions = Pick<Context["session"], "instructions">
 
 export type Lister = Partial<Pick<Context["session"], "list">>
 
 export interface StandingPorts {
   readonly storage: RosterStorage
   readonly now: () => number
-  readonly session?: Instructions
+  readonly session: Instructions
   readonly log?: (message: string) => void
 }
 
@@ -215,7 +226,7 @@ export interface CleanupPorts {
   readonly projectID: string
   readonly inspect: (directory: string, base?: string) => Promise<WorktreeState | undefined>
   readonly now: () => number
-  readonly session?: Instructions
+  readonly session: Instructions
   readonly log?: (message: string) => void
 }
 
@@ -267,6 +278,6 @@ export interface ContextPorts {
   readonly roles: Map<string, Role>
   readonly hiddenFromLeaf: ReadonlyArray<string>
   readonly session: Pick<Context["session"], "get">
-  readonly instructions?: Context["session"]["instructions"]
+  readonly instructions: Context["session"]["instructions"]
   readonly log: (message: string) => void
 }

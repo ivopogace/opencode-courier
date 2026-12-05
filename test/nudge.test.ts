@@ -12,6 +12,7 @@ import { reportReminder } from "../src/tree/text.js"
 import { watchWake } from "../src/tree/wake.js"
 import type { CourierPorts, WatchPorts } from "../src/tree/ports.js"
 import { child, fakePorts, request } from "./fixtures/events.js"
+import { withInstructions } from "./fixtures/instructions.js"
 
 const outside = waitsOn(asksPermission, asksQuestion, isScheduled)
 
@@ -34,7 +35,7 @@ async function prompted(pending: Parameters<typeof fakePorts>[1] = []) {
 }
 
 function reportFrom(ports: WatchPorts, now: number) {
-  const courier = { session: { synthetic: async () => ({ id: "msg_r" }) }, storage: ports.storage, now: () => now } as unknown as CourierPorts
+  const courier = { session: { synthetic: async () => ({ id: "msg_r" }), ...withInstructions() }, storage: ports.storage, now: () => now } as unknown as CourierPorts
   return send(courier, "ses_child", { sessionID: "ses_parent", message: "done", status: "done" })
 }
 
@@ -129,7 +130,7 @@ describe("nudgeSilent", () => {
       await children.record({ ...child("ses_child"), sessionID: "ses_grandchild" })
       await notePrompt(fake.ports, delivered("evt_g", 110, undefined, "ses_grandchild"))
       await reportFrom(fake.ports, 150)
-      const courier = { session: { synthetic: async () => ({ id: "msg_g" }) }, storage: fake.ports.storage, now: () => 190 } as unknown as CourierPorts
+      const courier = { session: { synthetic: async () => ({ id: "msg_g" }), ...withInstructions() }, storage: fake.ports.storage, now: () => 190 } as unknown as CourierPorts
       await send(courier, "ses_grandchild", { sessionID: "ses_child", message: status, status })
       const inbox = new Map<string, string>()
       await noteEnqueued(fake.ports, inbox, { data: { sessionID: "ses_child", inboxID: "inb_1", item: { type: "synthetic", payload: { metadata: { source: "courier", from: "ses_grandchild", status } } } } })

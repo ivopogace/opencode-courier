@@ -9,30 +9,16 @@ import { stop } from "../src/tree/stop.js"
 import { childStore } from "../src/tree/store.js"
 import { STANDING_KEY, STANDING_MAX, STANDING_PREFIX, standingEntry, type StandingRow } from "../src/tree/text.js"
 import { child, fakePorts } from "./fixtures/events.js"
+import { fakeInstructions } from "./fixtures/instructions.js"
 
-function fakeInstructions(entries = new Map<string, Map<string, unknown>>(), calls: string[] = []) {
-  const instructions = {
-    entry: {
-      put: async ({ sessionID, key, value }: { sessionID: string; key: string; value: unknown }) => {
-        calls.push(`put ${sessionID} ${key}`)
-        entries.set(sessionID, new Map(entries.get(sessionID)).set(key, value))
-      },
-      list: async ({ sessionID }: { sessionID: string }) => {
-        calls.push(`list ${sessionID}`)
-        return [...(entries.get(sessionID) ?? [])].map(([key, value]) => ({ key, value }))
-      },
-      remove: async ({ sessionID, key }: { sessionID: string; key: string }) => {
-        calls.push(`remove ${sessionID} ${key}`)
-        entries.get(sessionID)?.delete(key)
-      },
-    },
-  }
-  return { instructions, entries, calls, standingOf: (sessionID: string) => entries.get(sessionID)?.get(STANDING_KEY) as string | undefined }
+function hostInstructions() {
+  const host = fakeInstructions()
+  return { ...host, standingOf: (sessionID: string) => host.entries.get(sessionID)?.get(STANDING_KEY) as string | undefined }
 }
 
 function watchPorts() {
   const made = fakePorts()
-  const host = fakeInstructions()
+  const host = hostInstructions()
   ;(made.ports.session as any).instructions = host.instructions
   return { ...made, ...host }
 }
@@ -144,13 +130,6 @@ describe("standingRows and syncStanding", () => {
     expect(await syncStanding(ports, "ses_parent")).toBe("removed")
     expect(standingOf("ses_parent")).toBeUndefined()
     expect(calls).toEqual(["list ses_parent", "list ses_parent", `put ses_parent ${STANDING_KEY}`, "list ses_parent", "list ses_parent", `put ses_parent ${STANDING_KEY}`, "list ses_parent", `remove ses_parent ${STANDING_KEY}`])
-  })
-
-  test("is skipped without keyed instructions, as through an older copy's watch ports or on a host before 2.2.0", async () => {
-    const { ports } = fakePorts()
-    await childStore(ports.storage).record(child())
-    expect(await syncStanding(ports, "ses_parent")).toBe("skipped")
-    expect(await syncStanding({ ...ports, session: {} }, "ses_parent")).toBe("skipped")
   })
 
   test("logs a failed put or read and never throws, so the notice or tool result it follows is the one reported", async () => {

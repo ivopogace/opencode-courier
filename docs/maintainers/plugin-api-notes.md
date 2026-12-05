@@ -161,11 +161,11 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
 
 - **`tool.transform` replaces any tool**, OpenCode's `question` included; a later plugin that
   replaces it too drops the relay. Where: `src/person/question/relay.ts`.
-- **The relay withdraws a question by interrupting it**: it does not use `ctx.session.form` (since
-  2.4.5), which can answer and cancel a form; issue #721 tracks that. So the default export is an
-  Effect plugin that runs the promise plugin through `fromPromise` and wraps `question` with the
-  Effect API, whose `execute` can be interrupted. The relay finds its ports by
-  the `location` object the adapter passes through unchanged. Where: `src/index.ts`,
+- **The relay withdraws a question by interrupting it**: it does not use `ctx.session.form`, which
+  can answer and cancel a form; issue #721 tracks that. So the default export is an Effect plugin
+  that runs the promise plugin through `fromPromise` and wraps `question` with the Effect API, whose
+  `execute` can be interrupted. The relay finds its ports by the `location` object the adapter
+  passes through unchanged. Where: `src/index.ts`,
   `src/person/question/relay.ts`.
 - **Forms live in memory**: a restart drops them, and a dismissal kills the call with
   `QuestionTool.CancelledError`, ending the turn as a plain decline does. Where:
@@ -355,7 +355,7 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
   model. Where: `src/tree/model.ts`.
 - **A wrong model fails the first turn**, so `courier_spawn` checks against `model.list()`;
   `"default"` is no variant. Where: `src/tree/model.ts`.
-- **A session may name no model** (since 2.4.5): it then runs on its agent's model, else on the model
+- **A session may name no model**: it then runs on its agent's model, else on the model
   its latest assistant message ran on, else on `model.default()` (`select` in
   `packages/core/src/session/runner/model.ts`). With no configured default, `model.default()` follows
   the latest unarchived top-level session of any project (`packages/core/src/model.ts`), and courier

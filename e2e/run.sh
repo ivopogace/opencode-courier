@@ -279,7 +279,7 @@ remove_phone() {
     api experimental/push | jq -r '.data.devices | length == 0' || echo false
 }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 restart:24 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 restart:85 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {

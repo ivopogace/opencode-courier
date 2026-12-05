@@ -233,9 +233,14 @@ start of the child's last reply, and can tell the child to carry on or report, o
 replacement.
 
 The parent is not told while the child waits on its own children's reports, a permission request
-or question, a scheduled message, or its own background work (a shell, a subagent). A turn stopped
-by a server shutdown is not told: OpenCode's background service resumes it, `opencode serve` waits
-for the child's next message. A plain permission decline or dismissed question is an interrupt.
+or question, a scheduled message, or its own background work (a shell, a subagent). A plain
+permission decline or dismissed question is an interrupt.
+
+**After a restart.** OpenCode's background service resumes a turn a server shutdown stopped. Under
+`opencode serve`, a minute after the server started, courier sends a child that owes its report one
+message that starts it again and says its interrupted call may or may not have taken effect. A
+child cut off again in that turn is not started again: its parent is told it ended without a
+report. A child you stopped, one that owes no report and the top session are left as they are.
 
 ## A missed wake
 
@@ -244,6 +249,9 @@ courier watches every message it sends to wake a session, and sends one that is 
 about half a minute once more. If the session still has not taken it, it is **stalled**: the footer
 counts it and the tree panel marks its row. Prompting the session delivers the message and ends the
 stall.
+
+A message a turn had yet to take when a server shutdown stopped it is sent once more too, a minute
+after the server started, in the top session as in any other.
 
 ## A child that asks for permission
 

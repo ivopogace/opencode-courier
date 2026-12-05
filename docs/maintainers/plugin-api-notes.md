@@ -120,17 +120,21 @@ code handles it.
   `--service` sweeps at boot (`installRestartContinuity` in `packages/server/src/process.ts`, given a
   `lifecycle` in `packages/cli/src/server-process.ts`), adds a `synthetic` restart notice after the
   interrupted step and starts the execution again, which stamps `busy`; after ten resumes of one
-  turn it fails it instead (`packages/core/src/session/execution/restart.ts`). A plain `opencode serve`
-  never sweeps: the session stays as the shutdown left it, `busy` after `idle` and no terminal
-  event, until its next prompt. A plugin cannot tell which server it runs in. So a session whose
-  transcript ends on the `aborted` message reads as at rest, its report still owed and its parent
-  not told, and a courier message waiting in it counts as waiting in an idle session: the
-  missed-wake check sends it again unless a later `busy` shows the turn resumed. A closing location
-  unloads its plugins before its executions settle, so an instance sees no `interrupted` event for
-  a shutdown of its own location's sessions; a watch the turn had as `running` then stays so until
-  the session's next turn takes the message. A pin bump re-checks these with the `restart` group of
-  `e2e/run.sh`. Where: `turnEnd` in `src/tree/domain.ts`, `noteInterrupted` in `src/tree/events.ts`,
-  `wakeEnded` and `runsNow` in `src/tree/wake.ts`.
+  turn it fails it instead (`packages/core/src/session/execution/restart.ts`). The sweep is forked
+  before the server answers and waits on no timer: it gets to a session within a second of the
+  process's start, later the more jobs and locations it has to recover first. A plain
+  `opencode serve` never sweeps: the session stays as the shutdown left it, `busy` after `idle` and
+  no terminal event, until its next prompt. A plugin cannot tell which server it runs in, and a
+  closing location unloads its plugins before its executions settle, so an instance sees no
+  `interrupted` event for a shutdown of its own location's sessions. So courier reads the state: a
+  transcript that ends on the `aborted` message, with no `busy` later than that step, is a turn cut
+  off and not resumed, at rest with its report still owed. `RESTART_GRACE_MS` after the process
+  started (`performance.timeOrigin`), the sweep's time, the missed-wake job takes such a session
+  for one nobody resumes
+  ([architecture.md](architecture.md#missed-wakes-and-session-state)). A pin bump re-checks these
+  with the `restart` group of `e2e/run.sh`, and the sweep's timing against `RESTART_GRACE_MS`.
+  Where: `cutOffAt` in `src/tree/domain.ts`, `src/tree/restart.ts`, `noteInterrupted` in
+  `src/tree/events.ts`, `restCutOff` and `runsNow` in `src/tree/wake.ts`.
 - **A delivered item stamps nothing until its first step**, so a session about to run can read at
   rest. Where: `src/tree/running.ts`.
 

@@ -131,7 +131,10 @@ code handles it.
   off and not resumed, at rest with its report still owed. `RESTART_GRACE_MS` after the process
   started (`performance.timeOrigin`), the sweep's time, the missed-wake job takes such a session
   for one nobody resumes
-  ([architecture.md](architecture.md#missed-wakes-and-session-state)). A pin bump re-checks these
+  ([architecture.md](architecture.md#missed-wakes-and-session-state)). The job runs only once a
+  location has [loaded courier](#locations) again, which a plain server does at the first request
+  that boots one, a session's own routes not among them: where that comes later than the grace,
+  the first tick acts. A pin bump re-checks these
   with the `restart` group of `e2e/run.sh`, and the sweep's timing against `RESTART_GRACE_MS`.
   Where: `cutOffAt` in `src/tree/domain.ts`, `src/tree/restart.ts`, `noteInterrupted` in
   `src/tree/events.ts`, `restCutOff` and `runsNow` in `src/tree/wake.ts`.

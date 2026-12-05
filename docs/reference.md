@@ -237,10 +237,11 @@ or question, a scheduled message, or its own background work (a shell, a subagen
 permission decline or dismissed question is an interrupt.
 
 **After a restart.** OpenCode's background service resumes a turn a server shutdown stopped. Under
-`opencode serve`, a minute after the server started, courier sends a child that owes its report one
-message that starts it again and says its interrupted call may or may not have taken effect. A
-child cut off again in that turn is not started again: its parent is told it ended without a
-report. A child you stopped, one that owes no report and the top session are left as they are.
+`opencode serve` courier starts a child that owes its report again: a minute after the server
+started, or once OpenCode loads the plugin if later, it sends the child one message that says its
+interrupted call may or may not have taken effect. A child cut off again in that turn is not
+started again: its parent is told it ended without a report. A child you stopped, one that owes no
+report and the top session are left alone.
 
 ## A missed wake
 
@@ -250,8 +251,8 @@ about half a minute once more. If the session still has not taken it, it is **st
 counts it and the tree panel marks its row. Prompting the session delivers the message and ends the
 stall.
 
-A message a turn had yet to take when a server shutdown stopped it is sent once more too, a minute
-after the server started, in the top session as in any other.
+A message a turn had yet to take when a server shutdown stopped it is sent once more too,
+[after the restart](#a-child-that-ends-without-a-report), in the top session as in any other.
 
 ## A child that asks for permission
 

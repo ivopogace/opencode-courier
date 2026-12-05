@@ -17,6 +17,7 @@ const Permission = Schema.Struct({
   resources: Schema.Array(Schema.String),
   save: Schema.optionalKey(Schema.Array(Schema.String)),
   passesOn: Schema.optionalKey(Schema.Struct({ sessionID: Schema.String, requestID: Schema.String })),
+  mirrored: Schema.optionalKey(Schema.Boolean),
 })
 
 const Prompt = Schema.Struct({
@@ -31,6 +32,7 @@ const Question = Schema.Struct({
   requestID: Schema.String,
   questions: Schema.Array(Prompt),
   stopped: Schema.optionalKey(Schema.Boolean),
+  mirrored: Schema.optionalKey(Schema.Boolean),
 })
 
 const Asks = Schema.Struct({

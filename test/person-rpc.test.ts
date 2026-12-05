@@ -3,6 +3,7 @@ import { answer, asks, registerPersonRpc, type PersonRpcPorts } from "../src/per
 import { personRpc } from "../src/person/rpc.js"
 import { reportAsked, reportReplied } from "../src/person/events.js"
 import { reportForm, reportFormSettled } from "../src/person/form.js"
+import { showMirror, withdrawMirror } from "../src/person/mirror.js"
 import { shared as relayState } from "../src/person/question/shared.js"
 import { stopRelay } from "../src/person/question/runtime.js"
 import { createPresence, terminalSeen } from "../src/person/presence.js"
@@ -81,6 +82,22 @@ describe("the asks method", () => {
     }
 
     for (const sessionID of ["ses_root", "ses_a", "ses_b"]) expect(await asks(ports, sessionID)).toEqual(expected)
+  })
+
+  test("marks an ask that has, or had, a form in the top session, so a terminal on the top leaves it to OpenCode's prompt", async () => {
+    const { ports } = await setUp()
+    const forms = { create: async () => ({ id: "frm_1" }), get: async () => ({ state: { status: "pending" } }), cancel: async () => undefined }
+    const through = { session: { form: forms as never }, log: () => undefined }
+    const ask = { top: "ses_root", title: "t", fields: [] as never }
+    await showMirror(through, { ...ask, id: "per_1", asks: "permission", sessionID: "ses_b" })
+    await showMirror(through, { ...ask, id: "question_1", asks: "question", sessionID: "ses_a" })
+
+    const listed = await asks(ports, "ses_root")
+    expect(listed.permissions).toEqual([{ sessionID: "ses_b", requestID: "per_1", action: "bash", resources: ["bun test"], save: ["bun *"], mirrored: true }])
+    expect(listed.questions).toEqual([{ sessionID: "ses_a", requestID: "question_1", questions: greeting, stopped: true, mirrored: true }])
+
+    await withdrawMirror(through, "per_1")
+    expect((await asks(ports, "ses_root")).permissions[0]).not.toHaveProperty("mirrored")
   })
 
   test("lists the top session's own requests first, a courier_answer prompt with the request it passes on", async () => {

@@ -1,5 +1,6 @@
 import { hub, sharedState } from "../../src/platform/hub.js"
 import type { SpawnGate } from "../../src/tree/ports.js"
+import { mirrors } from "../../src/person/mirror.js"
 import { shared as questions } from "../../src/person/question/shared.js"
 
 export function resetHub() {
@@ -20,4 +21,6 @@ export function resetHub() {
   questions.passing.clear()
   questions.answered.clear()
   questions.loaded.clear()
+  mirrors.asks.clear()
+  mirrors.forms.clear()
 }

@@ -234,7 +234,7 @@ export interface ForkPorts {
 
 export interface PushPorts {
   readonly storage: RosterStorage
-  readonly session: Pick<Context["session"], "get" | "context">
+  readonly session: Pick<Context["session"], "get" | "context"> & { readonly form: Pick<Context["session"]["form"], "get"> }
   readonly log: (message: string) => void
 }
 

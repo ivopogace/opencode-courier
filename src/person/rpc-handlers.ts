@@ -1,5 +1,6 @@
 import type { Plugin } from "@opencode/plugin"
 import { lineage, subtree } from "../tree/index.js"
+import { isMirrored } from "./mirror.js"
 import { ownRequests, pendingOf, type Permissions } from "./permission.js"
 import { terminalSeen } from "./presence.js"
 import { answerForPerson, pendingQuestions, type QuestionPorts } from "./question/index.js"
@@ -51,6 +52,7 @@ export async function asks(ports: PersonRpcPorts, sessionID: string): Promise<As
                   action: pending.action,
                   resources: pending.resources,
                   ...(pending.save ? { save: pending.save } : {}),
+                  ...(isMirrored(pending.requestID) ? { mirrored: true } : {}),
                 },
               ]
             : [],
@@ -63,6 +65,7 @@ export async function asks(ports: PersonRpcPorts, sessionID: string): Promise<As
         requestID,
         questions,
         ...(stopped ? { stopped } : {}),
+        ...(isMirrored(requestID) ? { mirrored: true } : {}),
       })),
     ),
   }

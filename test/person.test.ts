@@ -1,6 +1,8 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { envelope } from "../src/kernel/protocol.js"
-import { formNotice, formSettledNotice, permissionNotice, permissionSettledNotice as settledNotice, UNATTENDED } from "../src/person/text.js"
+import { isMirrored, permissionFields, WITHDRAWN } from "../src/person/mirror.js"
+import { stopRelay } from "../src/person/question/runtime.js"
+import { formNotice, formSettledNotice, permissionNotice, permissionSettledNotice as settledNotice, REJECTED, UNATTENDED } from "../src/person/text.js"
 import { terminalSeen, UNATTENDED_MS } from "../src/person/presence.js"
 import { personEvents } from "../src/person/events.js"
 import type { FormCreated } from "../src/person/form.js"
@@ -10,6 +12,8 @@ import { forgetChild } from "../src/tree/forget.js"
 import { childStore } from "../src/tree/store.js"
 import { fakeClock } from "./fixtures/clock.js"
 import { asked, child, fakePorts, fresh, replied, request, settled, shown, webForm } from "./fixtures/events.js"
+import { topForms, type FormHost } from "./fixtures/forms.js"
+import { resetHub } from "./fixtures/reset.js"
 
 describe("reportAsked", () => {
   test("tells the parent what the child asks the person for, without waking it", async () => {
@@ -75,7 +79,7 @@ describe("reportAsked", () => {
       expect(sent[0].text).toBe(
         envelope("ses_child", permissionNotice("Fix the bug", request, entries.length > 1 ? "ses_parent" : undefined), { asks: "permission", request: "per_1" }),
       )
-      expect(sent[0].text).toContain("The person answers it themselves, in their terminal, where the request opens by itself")
+      expect(sent[0].text).toContain("The person answers it themselves: the request opens by itself in their terminal, and OpenCode shows it to them as a form in your session")
       expect(sent[0].metadata).toEqual({ source: "courier", from: "ses_child", asks: "permission", requestID: "per_1", resume: false })
     }
   })
@@ -160,7 +164,7 @@ describe("a request nobody answers", () => {
     return { ...fake, state, clock: time, flush }
   }
 
-  test("is refused after a minute with no terminal seen on its tree, where it is pending, and the top is told so without a wake", async () => {
+  test("is refused after ten minutes with no terminal seen on its tree, where it is pending, and the top is told so without a wake", async () => {
     const { ports, state, sent, replies, clock, flush } = await waiting()
     await reportAsked(ports, state, asked())
 
@@ -182,13 +186,13 @@ describe("a request nobody answers", () => {
       resume: false,
     })
     expect(sent[1].text).toStartWith('<courier from="ses_child" answered="reject" request="per_1" unattended="true">')
-    expect(sent[1].text).toContain("was refused by courier: nobody answered it, and no terminal had a session of this tree open for a minute")
+    expect(sent[1].text).toContain("was refused by courier: nobody answered it in ten minutes, and no terminal had a session of this tree open")
     expect(state.presence.refused.size).toBe(0)
     expect(state.presence.watches.size).toBe(0)
     expect(state.waiting.size).toBe(0)
   })
 
-  test("waits as long as a terminal is seen on its tree, and is refused a minute after the last time one was", async () => {
+  test("waits as long as a terminal is seen on its tree, and is refused ten minutes after the last time one was", async () => {
     const { ports, state, replies, clock, flush } = await waiting()
     await reportAsked(ports, state, asked())
 
@@ -213,7 +217,7 @@ describe("a request nobody answers", () => {
     await childStore(ports.storage).record({ ...child("ses_root"), sessionID: "ses_parent", title: "Lead" })
     await reportAsked(ports, state, asked())
 
-    clock.advance(50_000)
+    clock.advance(UNATTENDED_MS - 10_000)
     terminalSeen(state.presence, "ses_parent", clock.now())
     terminalSeen(state.presence, "ses_elsewhere", clock.now())
     clock.advance(10_000)
@@ -223,14 +227,14 @@ describe("a request nobody answers", () => {
     const again = await waiting()
     await childStore(again.ports.storage).record({ ...child("ses_root"), sessionID: "ses_parent", title: "Lead" })
     await reportAsked(again.ports, again.state, asked())
-    again.clock.advance(50_000)
+    again.clock.advance(UNATTENDED_MS - 10_000)
     terminalSeen(again.state.presence, "ses_root", again.clock.now())
-    again.clock.advance(59_999)
+    again.clock.advance(UNATTENDED_MS - 1)
     await again.flush()
     expect(again.replies).toEqual([])
   })
 
-  test("answered before the minute, it is never refused, and its settled note says who answered", async () => {
+  test("answered before the ten minutes are up, it is never refused, and its settled note says who answered", async () => {
     const { ports, state, sent, replies, clock, flush } = await waiting()
     await reportAsked(ports, state, asked())
     expect(clock.waiting()).toBe(1)
@@ -256,7 +260,7 @@ describe("a request nobody answers", () => {
     await relayPending(ports, state)
     expect(clock.waiting()).toBe(1)
     expect(sent).toHaveLength(1)
-    clock.advance(40_000)
+    clock.advance(UNATTENDED_MS - 20_000)
     await flush()
     expect(replies).toHaveLength(1)
 
@@ -270,7 +274,7 @@ describe("a request nobody answers", () => {
     expect(other.replies).toHaveLength(1)
   })
 
-  test("a request that no longer waits when the minute is up is left alone", async () => {
+  test("a request that no longer waits when the ten minutes are up is left alone", async () => {
     const { ports, state, replies, clock, flush, logged } = await waiting([])
     await reportAsked(ports, state, asked())
 
@@ -612,5 +616,284 @@ describe("relayPending, concurrency", () => {
     await relayPending(ports, fresh())
 
     expect(sent.map((notice: any) => notice.metadata.requestID)).toEqual(["per_2", "per_1"])
+  })
+})
+
+describe("a request shown as a form in the top session", () => {
+  afterEach(async () => {
+    await stopRelay()
+    resetHub()
+  })
+
+  const mirror = (host: FormHost, top = "ses_parent") => host.waitingIn(top)[0]!
+  const answer = (host: FormHost, decision: string, top = "ses_parent") => host.form.reply({ sessionID: top, formID: mirror(host, top).id, answer: { decision } })
+
+  test("every request courier relays becomes one form there, named after the child and marked as courier's, and that form is not relayed as a child's", async () => {
+    const { handle, host, sent, flush, state } = await topForms()
+
+    await handle(asked())
+    await handle(asked("evt_again"))
+    await flush()
+
+    expect(host.waitingIn("ses_parent")).toEqual([
+      {
+        id: "frm_1",
+        sessionID: "ses_parent",
+        title: "courier · Fix the bug asks permission",
+        metadata: { kind: "question", source: "courier", asks: "permission", from: "ses_child", requestID: "per_1" },
+        fields: permissionFields({ title: "Fix the bug", sessionID: "ses_child" }, request),
+      },
+    ])
+    expect(isMirrored("per_1")).toBe(true)
+    expect(sent.map((notice: any) => notice.description)).toEqual(["Fix the bug asks for permission"])
+    expect(state.shown.size).toBe(0)
+    expect(state.forms.told.size).toBe(0)
+  })
+
+  test("a request of a child's child is shown in the session at the top", async () => {
+    const { handle, host, ports, flush } = await topForms()
+    await childStore(ports.storage).record({ ...child("ses_root"), sessionID: "ses_parent", title: "Lead" })
+
+    await handle(asked())
+    await flush()
+
+    expect(host.waitingIn("ses_parent")).toEqual([])
+    expect(mirror(host, "ses_root").metadata).toMatchObject({ from: "ses_child", requestID: "per_1" })
+  })
+
+  test("Allow once in the form allows the child's own request once, Reject refuses it with courier's reason, and the person's own text with theirs", async () => {
+    const cases = [
+      ["once", { sessionID: "ses_child", requestID: "per_1", decision: "once" }],
+      ["reject", { sessionID: "ses_child", requestID: "per_1", decision: "reject", message: REJECTED }],
+      ["  not on main  ", { sessionID: "ses_child", requestID: "per_1", decision: "reject", message: "not on main" }],
+    ] as const
+    for (const [decision, passed] of cases) {
+      const { handle, host, replies, flush, logged, leave } = await topForms()
+      await handle(asked())
+      await flush()
+
+      await answer(host, decision)
+      await flush()
+
+      expect(replies).toEqual([passed])
+      expect(logged).toEqual([])
+      leave()
+      resetHub()
+    }
+  })
+
+  test("the reply settles the request like any answer: the top is told once, and no form is left", async () => {
+    const { handle, host, sent, flush } = await topForms()
+    await handle(asked())
+    await flush()
+    await answer(host, "once")
+    await flush()
+
+    await handle(replied())
+    await flush()
+
+    expect(host.waitingIn("ses_parent")).toEqual([])
+    expect(isMirrored("per_1")).toBe(false)
+    expect(sent.map((notice: any) => notice.description)).toEqual(["Fix the bug asks for permission", "Fix the bug no longer asks for permission"])
+    expect(sent[1].text).toBe(envelope("ses_child", settledNotice("Fix the bug", "per_1", "once"), { answered: "once", request: "per_1" }))
+  })
+
+  test("a request answered elsewhere withdraws the form, with a message that says so", async () => {
+    const { handle, host, flush, state } = await topForms()
+    await handle(asked())
+    await flush()
+
+    await handle(replied("evt_r", "always"))
+    await flush()
+
+    expect(host.stateOf("frm_1")).toEqual({ status: "cancelled", message: WITHDRAWN })
+    expect(isMirrored("per_1")).toBe(false)
+    expect(state.presence.watches.size).toBe(0)
+  })
+
+  test("a dismissal of the form leaves the request waiting and watched, answers nothing, and the form is not shown again", async () => {
+    const { handle, host, replies, flush, state, events, ports, clock } = await topForms()
+    await handle(asked())
+    await flush()
+
+    await host.form.cancel({ sessionID: "ses_parent", formID: "frm_1" })
+    await flush()
+    await events.subscribed!(ports)
+
+    expect(replies).toEqual([])
+    expect(host.waitingIn("ses_parent")).toEqual([])
+    expect(host.calls).toEqual(["create ses_parent", "cancel frm_1"])
+    expect(isMirrored("per_1")).toBe(true)
+    expect(state.presence.watches.size).toBe(1)
+    expect(clock.waiting()).toBe(1)
+  })
+
+  test("nobody answering the form for ten minutes with no terminal refuses the request, and the form goes with it", async () => {
+    const { handle, host, replies, flush, clock } = await topForms()
+    await handle(asked())
+    await flush()
+
+    clock.advance(UNATTENDED_MS - 1)
+    await flush()
+    expect(replies).toEqual([])
+    expect(host.waitingIn("ses_parent")).toHaveLength(1)
+    clock.advance(1)
+    await flush()
+    await handle(replied("evt_r", "reject"))
+    await flush()
+
+    expect(replies).toEqual([{ sessionID: "ses_child", requestID: "per_1", decision: "reject", message: UNATTENDED }])
+    expect(host.stateOf("frm_1")).toEqual({ status: "cancelled", message: WITHDRAWN })
+  })
+
+  test("a request gone when the ten minutes are up takes its form with it", async () => {
+    const pending = [{ ...request }]
+    const { handle, host, replies, flush, clock } = await topForms(pending)
+    await handle(asked())
+    await flush()
+    pending.length = 0
+
+    clock.advance(UNATTENDED_MS)
+    await flush()
+
+    expect(replies).toEqual([])
+    expect(host.stateOf("frm_1")).toEqual({ status: "cancelled", message: WITHDRAWN })
+  })
+
+  test("the end of the child's turn withdraws the form of a request that no longer waits, as a stop leaves it, and keeps one that does", async () => {
+    for (const type of ["session.execution.interrupted", "session.execution.failed", "session.execution.succeeded"]) {
+      const pending = [{ ...request }]
+      const { handle, host, flush, state, leave } = await topForms(pending)
+      await handle(asked())
+      await flush()
+
+      await handle({ id: "evt_end", type, data: { sessionID: "ses_child" } })
+      await flush()
+      expect(host.waitingIn("ses_parent")).toHaveLength(1)
+      expect(state.presence.watches.size).toBe(1)
+
+      pending.length = 0
+      await handle({ id: "evt_other", type, data: { sessionID: "ses_other" } })
+      await flush()
+      expect(host.waitingIn("ses_parent")).toHaveLength(1)
+      await handle({ id: "evt_end_2", type, data: { sessionID: "ses_child" } })
+      await flush()
+
+      expect(host.stateOf("frm_1")).toEqual({ status: "cancelled", message: WITHDRAWN })
+      expect(state.presence.watches.size).toBe(0)
+      expect(state.waiting.size).toBe(0)
+      leave()
+      resetHub()
+    }
+  })
+
+  test("a request list that cannot be read at the end of a turn keeps the form", async () => {
+    const { handle, host, flush, ports } = await topForms()
+    await handle(asked())
+    await flush()
+    ;(ports as any).permissions = () => [
+      {
+        list: async () => {
+          throw new Error("location busy")
+        },
+      },
+    ]
+
+    await handle({ id: "evt_end", type: "session.execution.interrupted", data: { sessionID: "ses_child" } })
+    await flush()
+
+    expect(host.waitingIn("ses_parent")).toHaveLength(1)
+  })
+
+  test("deleting the child withdraws its form, and deleting the top session forgets it", async () => {
+    const { handle, host, flush, state, leave } = await topForms()
+    await handle(asked())
+    await flush()
+
+    await handle({ id: "evt_del", type: "session.deleted", data: { sessionID: "ses_child" } })
+    await flush()
+
+    expect(host.stateOf("frm_1")).toEqual({ status: "cancelled", message: WITHDRAWN })
+    expect(state.presence.watches.size).toBe(0)
+    leave()
+    resetHub()
+
+    const other = await topForms()
+    await other.handle(asked())
+    await other.flush()
+    other.host.settleQuietly("frm_1", { status: "cancelled" })
+    await other.handle({ id: "evt_del", type: "session.deleted", data: { sessionID: "ses_parent" } })
+    await other.flush()
+    expect(isMirrored("per_1")).toBe(false)
+    expect(other.logged).toEqual([])
+  })
+
+  test("an answer in the form to a request that is gone passes nothing on and drops the form", async () => {
+    const pending = [{ ...request }]
+    const { handle, host, replies, flush, logged } = await topForms(pending)
+    await handle(asked())
+    await flush()
+    pending.length = 0
+
+    await answer(host, "once")
+    await flush()
+
+    expect(replies).toEqual([])
+    expect(logged).toEqual([])
+    expect(isMirrored("per_1")).toBe(false)
+  })
+
+  test("an answer that cannot be passed on is logged and the form is shown again, since the request still waits", async () => {
+    const { handle, host, flush, logged, ports } = await topForms()
+    await handle(asked())
+    await flush()
+    const domain = [...ports.permissions()][0]!
+    ;(domain as any).reply = async () => {
+      throw new Error("database is locked")
+    }
+    ;(ports as any).permissions = () => [domain]
+
+    await answer(host, "once")
+    await flush()
+
+    expect(logged).toEqual(["courier form: could not pass on the answer to per_1 of ses_child, so its form is shown again: Error: database is locked"])
+    expect(host.waitingIn("ses_parent").map((form) => form.id)).toEqual(["frm_2"])
+  })
+
+  test("a new subscription shows again a form that went away unseen, as a closing location takes it, and passes on an answer it missed", async () => {
+    const lost = await topForms()
+    await lost.handle(asked())
+    await lost.flush()
+    lost.host.lose("frm_1")
+
+    await lost.events.subscribed!(lost.ports)
+    await lost.flush()
+
+    expect(lost.host.waitingIn("ses_parent").map((form) => form.id)).toEqual(["frm_2"])
+    lost.leave()
+    resetHub()
+
+    const missed = await topForms()
+    await missed.handle(asked())
+    await missed.flush()
+    missed.host.settleQuietly("frm_1", { status: "answered", answer: { decision: "once" } })
+
+    await missed.events.subscribed!(missed.ports)
+    await missed.flush()
+
+    expect(missed.replies).toEqual([{ sessionID: "ses_child", requestID: "per_1", decision: "once" }])
+    expect(missed.host.waitingIn("ses_parent")).toEqual([])
+  })
+
+  test("with no courier instance to show it through, the request is relayed as before, without a form", async () => {
+    const { handle, host, sent, flush, leave } = await topForms()
+    leave()
+
+    await handle(asked())
+    await flush()
+
+    expect(host.calls).toEqual([])
+    expect(sent).toHaveLength(1)
+    expect(isMirrored("per_1")).toBe(false)
   })
 })

@@ -38,7 +38,7 @@ export function answerText(result: AnswerResult) {
 
 export const REJECTED = "Refused by the person or the top session of the tree. Do without it, or report back why you cannot."
 
-const NOBODY = "nobody answered it, and no terminal had a session of this tree open for a minute"
+const NOBODY = "nobody answered it in ten minutes, and no terminal had a session of this tree open"
 
 export const UNATTENDED = `Refused by courier: ${NOBODY}. Do without it, or report back why you cannot.`
 
@@ -60,7 +60,7 @@ export const STAYS_QUIET =
   "and then it does not report back on its own: if it stays quiet, message it with courier_send to have it carry on."
 
 const theirs = (what: string) =>
-  `The person answers it themselves, in their terminal, where the ${what} opens by itself, and you are told when it is settled. There is nothing for you to do now`
+  `The person answers it themselves: the ${what} opens by itself in their terminal, and OpenCode shows it to them as a form in your session. You are told when it is settled. There is nothing for you to do now`
 
 export function permissionNotice(title: string, request: PermissionRequest, startedBy?: string) {
   const resources = request.resources.slice(0, MAX_RESOURCES).map((resource) => `- ${clip(resource)}`)
@@ -73,7 +73,7 @@ export function permissionNotice(title: string, request: PermissionRequest, star
     "",
     `${theirs("request")}: do not ask them about it, and do not answer for them.`,
     `Call courier_answer with sessionID "${request.sessionID}", requestID "${request.id}" in two cases only: the request plainly goes against what the person asked of you (reply reject, message set to the reason), or the person tells you their answer in this conversation (reply once or reject; with once, OpenCode has them confirm it in your session, under your permission rules).`,
-    "With no terminal open on this tree of sessions for a minute, courier refuses the request with a reason, and the session carries on without it.",
+    "If nobody answers it in ten minutes while no terminal has this tree of sessions open, courier refuses the request with a reason, and the session carries on without it.",
   ].join("\n")
 }
 
@@ -175,7 +175,7 @@ export function questionNotice(asked: Asked, cutOff?: CutOff) {
     "",
     `${theirs("question")}: do not answer it yourself, and do not ask them again with your question tool.`,
     `Only if the person tells you their answer in this conversation, pass it on: call courier_answer with sessionID "${asked.sessionID}", requestID "${asked.requestID}" and answers, one entry per question, in order, each the label they chose or the text they gave (a list of labels where a question allows several).`,
-    ...(cutOff ? [] : ["With no terminal open on this tree of sessions for a minute, courier closes the question without an answer, and the session carries on."]),
+    ...(cutOff ? [] : ["If nobody answers it in ten minutes while no terminal has this tree of sessions open, courier closes the question without an answer, and the session carries on."]),
   ].join("\n")
 }
 

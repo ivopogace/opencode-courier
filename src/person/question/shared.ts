@@ -1,6 +1,7 @@
 import { addBounded } from "../../platform/bounded.js"
 import { hub, sharedState } from "../../platform/hub.js"
 import type { Registry } from "../../platform/storage.js"
+import { withdrawMirror } from "../mirror.js"
 import type { Asked, Question, QuestionPorts, QuestionState } from "./types.js"
 
 export const QUESTION_FORM = "question"
@@ -68,6 +69,7 @@ export function drop(question: Question) {
   if (question.tool !== undefined && shared.calls.get(callKey(question.sessionID, question.tool)) === question.requestID)
     shared.calls.delete(callKey(question.sessionID, question.tool))
   if (shared.questions.get(question.requestID) === question) shared.questions.delete(question.requestID)
+  void withdrawMirror(anyLoaded(), question.requestID)
 }
 
 const REMEMBERED = 1_000

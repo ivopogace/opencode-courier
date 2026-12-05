@@ -36,8 +36,10 @@ function announcesAsk(details: { readonly type: string; readonly data?: unknown 
   return metadata?.source === "courier" && typeof metadata.asks === "string"
 }
 
-export const opensByItself = (ask: Ask, openSessionID: string) =>
-  ask.kind !== "form" && ask.session.depth > 0 && ask.session.sessionID !== openSessionID
+const mirrored = (ask: Ask) => (ask.kind === "permission" ? ask.request.mirrored : ask.kind === "question" ? ask.question.mirrored : false) === true
+
+export const opensByItself = (ask: Ask, openSessionID: string, top?: string) =>
+  ask.kind !== "form" && ask.session.depth > 0 && ask.session.sessionID !== openSessionID && !(openSessionID === top && mirrored(ask))
 
 export const topSession = (asks: Asks): TreeSession => ({ sessionID: asks.top, title: "", parentID: "", depth: 0 })
 
@@ -118,6 +120,7 @@ export function askFooter(ask: Ask) {
     top ? "top session" : `depth ${ask.session.depth}`,
     ask.kind === "permission" && ask.prompted ? "the top's prompt asks" : "",
     ask.kind === "question" && ask.question.stopped ? "cut off, answered by message" : "",
+    mirrored(ask) ? "also a form in the top session" : "",
   ]
     .filter(Boolean)
     .join(" · ")
@@ -561,7 +564,7 @@ export function addAsksInbox(ctx: Context, follows: ReadonlySet<string>, watchin
       return
     }
     if (opened) return
-    const next = found.listed.find((ask) => opensByItself(ask, sessionID) && !offered.has(ask.key))
+    const next = found.listed.find((ask) => opensByItself(ask, sessionID, found.asks.top) && !offered.has(ask.key))
     if (!next) return
     if (atRest()) return show(next)
     lookAgain = true

@@ -62,8 +62,9 @@ export function addPersonTools(tools: ToolEditor, ports: PersonToolPorts) {
     description:
       "Refuse a permission request, or pass on what the person you are working with told you in your conversation as " +
       "their answer to a permission request or a question, of a session you started with courier_spawn (or one started " +
-      "from it), after a notice from it named the request. The person answers these themselves in their terminal, where " +
-      "each opens by itself, so most need no call from you. Only the top session of a tree gets those notices and can " +
+      "from it), after a notice from it named the request. The person answers these themselves, in their terminal, " +
+      "where each opens by itself, or in the form OpenCode shows them in the top session, so most need no call from " +
+      "you. Only the top session of a tree gets those notices and can " +
       "answer. For a permission request, reply is reject, with the reason in message, when the request plainly goes " +
       "against what the person asked of you, or the answer they told you, once or reject: you cannot allow it yourself. " +
       "With once, OpenCode asks the person in your session, as its own permission prompt for what that session asked, " +

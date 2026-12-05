@@ -170,6 +170,18 @@ export async function refuseUnattended(ports: Pick<AnswerPorts, "permissions">, 
   return true
 }
 
+export async function replyForPerson(
+  ports: Pick<AnswerPorts, "permissions">,
+  request: { readonly id: string; readonly sessionID: string },
+  reply: { readonly decision: "once" } | { readonly decision: "reject"; readonly message?: string },
+) {
+  const found = await locate(ports, request.sessionID, request.id)
+  if (!found) return false
+  const message = reply.decision === "reject" ? reply.message || REJECTED : undefined
+  await found.domain.reply({ sessionID: request.sessionID, requestID: request.id, decision: reply.decision, ...(message ? { message } : {}) })
+  return true
+}
+
 export function passedOn(metadata: Readonly<Record<string, unknown>> | undefined) {
   const { source, asks, from, requestID } = metadata ?? {}
   if (source !== "courier" || asks !== "permission" || typeof from !== "string" || typeof requestID !== "string") return undefined

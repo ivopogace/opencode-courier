@@ -2,9 +2,8 @@ import { envelope } from "../kernel/protocol.js"
 import { claim, SEEN_MAX, setBounded } from "../platform/bounded.js"
 import { lineage, nameOfSession, type ShownForm } from "../tree/index.js"
 import { topOf, type Form, type FormsShown, type PersonPorts, type PersonState } from "./ports.js"
+import { isQuestionForm } from "./question/index.js"
 import { formNotice, formSettledNotice, kindOf } from "./text.js"
-
-export const QUESTION_FORM = "question"
 
 export interface FormCreated {
   readonly id: string
@@ -20,7 +19,7 @@ export interface FormSettled {
 export async function reportForm(ports: PersonPorts, state: PersonState, event: FormCreated) {
   if (!claim(state.seen, event.id)) return []
   const form = event.data.form
-  if (kindOf(form) === QUESTION_FORM) return []
+  if (isQuestionForm(form)) return []
   if (!state.forms.settled.has(form.id)) setBounded(state.shown, form.id, { sessionID: form.sessionID, title: form.title }, SEEN_MAX)
   const chain = await lineage(ports.storage, form.sessionID)
   if (!chain.length || state.forms.settled.has(form.id) || state.forms.told.has(form.id)) return []

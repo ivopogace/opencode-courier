@@ -1,6 +1,6 @@
 export { checkoutOf, dirtyOf, headOf, inspectWorktree } from "./cleanup.js"
 export { shapeContext } from "./context.js"
-export { lineageIn, nameOfSession, readLimits, readRemovedOptions } from "./domain.js"
+export { busy, lineageIn, nameOfSession, readLimits, readRemovedOptions } from "./domain.js"
 export { treeEvents, waitsOn } from "./events.js"
 export { onFork } from "./fork.js"
 export { onIdle } from "./nudge.js"

@@ -27,12 +27,7 @@ const event = (type: string, sessionID = "ses_a"): HostEvent => ({ type, data: {
 function recording(name: string, seen: string[], overrides: Partial<EventModule<EventPorts>> = {}): EventModule<EventPorts> {
   return {
     handle: async (_ports, { type }) => void seen.push(`${name} handle ${type}`),
-    followed: () => {
-      seen.push(`${name} followed`)
-      return () => void seen.push(`${name} first`)
-    },
     subscribed: async () => void seen.push(`${name} subscribed`),
-    left: () => void seen.push(`${name} left`),
     ...overrides,
   }
 }
@@ -46,18 +41,12 @@ describe("follow", () => {
     await follow(eventPorts, [recording("a", seen), recording("b", seen)], stop.signal, 1)
 
     expect(seen).toEqual([
-      "a followed",
-      "b followed",
       "a subscribed",
       "b subscribed",
-      "a first",
-      "b first",
       "a handle one",
       "b handle one",
       "a handle two",
       "b handle two",
-      "a left",
-      "b left",
     ])
   })
 
@@ -96,7 +85,7 @@ describe("follow", () => {
     expect(seen).toEqual(["second"])
   })
 
-  test("subscribes again after the stream ends: followed, subscribed and left each time, first only once connected", async () => {
+  test("subscribes again after the stream ends, and tells each module every time", async () => {
     const stop = new AbortController()
     const { ports: eventPorts, subscriptions } = ports([[event("one")], []], stop)
     const seen: string[] = []
@@ -104,7 +93,7 @@ describe("follow", () => {
     await follow(eventPorts, [recording("a", seen)], stop.signal, 1)
 
     expect(subscriptions()).toBe(2)
-    expect(seen).toEqual(["a followed", "a subscribed", "a first", "a handle one", "a left", "a followed", "a subscribed", "a left"])
+    expect(seen).toEqual(["a subscribed", "a handle one", "a subscribed"])
   })
 
   test("its end waits for what subscribed started, and logs a failure of it", async () => {
@@ -169,47 +158,6 @@ describe("the event types a subscription asks for", () => {
     ])
   })
 
-  test("a module's connected hook runs at the first event, even one outside the union", async () => {
-    const stop = new AbortController()
-    const { ports: eventPorts } = ports([[event("session.text.delta"), event("form.created")]], stop)
-    const seen: string[] = []
-
-    await follow(eventPorts, [declaring("a", seen, ["form.created"])], stop.signal, 1, 60_000)
-
-    expect(seen).toEqual(["a followed", "a subscribed", "a first", "a handle form.created", "a left"])
-  })
-
-  test("a module's connected hook runs, once, a while after subscribing on a stream that sends nothing, as a plugin's reports no connection", async () => {
-    const stop = new AbortController()
-    const seen: string[] = []
-    const eventPorts = {
-      event: {
-        subscribe: async function* () {
-          await Bun.sleep(30)
-          seen.push("event")
-          yield event("form.created")
-          stop.abort()
-        },
-      },
-      log: () => {},
-    } as unknown as EventPorts
-
-    await follow(eventPorts, [declaring("a", seen, ["form.created"])], stop.signal, 1, 5)
-
-    expect(seen).toEqual(["a followed", "a subscribed", "a first", "event", "a handle form.created", "a left"])
-  })
-
-  test("a module's connected hook does not run once its subscription has ended", async () => {
-    const stop = new AbortController()
-    const { ports: eventPorts } = ports([[]], stop)
-    const seen: string[] = []
-
-    await follow(eventPorts, [declaring("a", seen, ["form.created"])], stop.signal, 1, 5)
-    await Bun.sleep(20)
-
-    expect(seen).toEqual(["a followed", "a subscribed", "a left"])
-  })
-
   test("the plugin's modules ask for what they dispatch on, the turn's start and its inbox for the missed wake included", async () => {
     const stopping = new AbortController()
     const { ports: watchPorts, options } = fakePorts([[]])
@@ -223,7 +171,6 @@ describe("the event types a subscription asks for", () => {
       "form.cancelled",
       "form.created",
       "form.replied",
-      "location.shutdown",
       "permission.asked",
       "permission.replied",
       "session.deleted",
@@ -235,6 +182,7 @@ describe("the event types a subscription asks for", () => {
       "session.inbox.delivered",
       "session.inbox.enqueued",
       "session.revert.committed",
+      "session.tool.failed",
     ])
     const live = (await Bun.file(new URL("../e2e/run.sh", import.meta.url)).text()).match(/^COURIER_TYPES='(.*)'$/m)?.[1]
     expect(JSON.parse(live ?? "null")).toEqual(options[0]?.types)

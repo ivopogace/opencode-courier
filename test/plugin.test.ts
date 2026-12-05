@@ -350,6 +350,38 @@ test("its push send hook puts the top session's title before a courier child's o
   expect(permission.title).toBe("Ship the release › Fix the parser")
 })
 
+test("its push send hook drops the notification of courier's own form in the top session, which the child's own request already sent, and names the child on the form of a cut-off question", async () => {
+  const { hooks, session } = await setUp(pushTree)
+  titled(session, { ses_top: "Ship the release" })
+  const courier = { kind: "question", source: "courier" }
+  const forms: Record<string, unknown> = {
+    frm_live: { metadata: { ...courier, asks: "permission", from: "ses_child", requestID: "per_1" } },
+    frm_cut: { metadata: { ...courier, asks: "question", from: "ses_grandchild", requestID: "question_1", stopped: true } },
+    frm_unnamed: { metadata: { ...courier, asks: "question", from: "ses_forgotten", requestID: "question_2", stopped: true } },
+    frm_own: { metadata: { kind: "question", tool: { messageID: "msg", id: "call" } } },
+  }
+  const read: unknown[] = []
+  ;(session as any).form = {
+    get: async (input: { sessionID: string; formID: string }) => {
+      read.push(input)
+      if (!(input.formID in forms)) throw Object.assign(new Error("Form not found"), { _tag: "Form.NotFoundError" })
+      return forms[input.formID]
+    },
+  }
+  const send = hooks.get("push.send")!
+  const of = (formID: string) => ({ ...notification("form", "ses_top", "Ship the release"), data: { formID, replySessionID: "ses_top" } })
+  const sent = Object.fromEntries(["frm_live", "frm_cut", "frm_unnamed", "frm_own", "frm_gone"].map((formID) => [formID, of(formID)]))
+
+  for (const event of Object.values(sent)) await send(event)
+
+  expect(sent.frm_live).toEqual({ ...of("frm_live"), skip: true })
+  expect(sent.frm_cut).toEqual({ ...of("frm_cut"), title: "Ship the release › Run the tests" })
+  expect(sent.frm_unnamed).toEqual({ ...of("frm_unnamed"), title: "Ship the release › ses_forgotten" })
+  expect(sent.frm_own).toEqual(of("frm_own"))
+  expect(sent.frm_gone).toEqual(of("frm_gone"))
+  expect(read[0]).toEqual({ sessionID: "ses_top", formID: "frm_live" })
+})
+
 test("its push send hook leaves alone every notification of a session courier did not spawn, and a plugin's own notification", async () => {
   const { hooks, session } = await setUp(pushTree)
   titled(session, { ses_top: "Ship the release", ses_plain: "Plain work" })

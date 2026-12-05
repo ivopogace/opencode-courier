@@ -156,13 +156,13 @@ describe("envelope and child brief", () => {
     expect(skill.SKILL_CONTENT).toContain("Reply without calling more tools; reports and notices wake you")
     expect(skill.SKILL_CONTENT).toContain("only to the sessions it affects, and, below the root, also to the session that started you when it reaches past your task, as your brief says")
     expect(skill.SKILL_CONTENT).toContain("pass it only to the sessions you started that it changes")
-    expect(skill.SKILL_CONTENT).toContain("At the root, a permission request or question from below is the person's to answer, in their terminal: its notice does not wake you")
+    expect(skill.SKILL_CONTENT).toContain("At the root, a permission request or question from below is the person's to answer, in their terminal or in the form OpenCode shows them in your session: its notice does not wake you")
     expect(skill.SKILL_CONTENT).toContain("Name the skills it should load, from those listed to you")
     expect(skill.SKILL_CONTENT).not.toMatch(/\bat the top\b/i)
     for (const cut of ["courier_answer", "relayed nowhere", "native", "model and variant", "courier_recall", "courier_note", "delivers", "failed turn does not", "names your depth", "permission rule", "courier_later", "cancelled when", "the person's word:", "never tell a session to undo", "bun run", "node_modules", "pull request"])
       expect(skill.SKILL_CONTENT).not.toContain(cut)
     const described = (name: string) => registered.find((tool) => tool.name === name).description
-    expect(described("courier_answer")).toContain("The person answers these themselves in their terminal, where each opens by itself, so most need no call from you.")
+    expect(described("courier_answer")).toContain("The person answers these themselves, in their terminal, where each opens by itself, or in the form OpenCode shows them in the top session, so most need no call from you.")
     expect(described("courier_answer")).toContain("never answer for them, and do not ask them again with your question tool")
     expect(described("courier_cancel")).toContain("Nothing else cancels it but courier_stop of the session it is for.")
     expect(tree.childBrief("ses_parent", "Fix the bug", 1, limits)).toContain(

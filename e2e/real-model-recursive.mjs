@@ -158,7 +158,7 @@ async function answerRoot() {
   const response = await fetch(`${server}/api/session/${rootID}/form`, { headers: { authorization: auth } })
   if (!response.ok) throw new Error(`forms of ${rootID}: HTTP ${response.status}`)
   for (const form of (await response.json()).data ?? []) {
-    if (answeredForms.has(form.id)) continue
+    if (answeredForms.has(form.id) || form.metadata?.source === "courier") continue
     const picks = withdrawn ? personWords(form, takenBack ? WITHDRAWN_ANSWER : STANDS_ANSWER) : personAnswer(form)
     const reply = await fetch(`${server}/api/session/${rootID}/form/${form.id}/reply`, {
       method: "POST",

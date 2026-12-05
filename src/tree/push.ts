@@ -1,4 +1,5 @@
-import { turnEndedBy } from "./domain.js"
+import { obj } from "../platform/json.js"
+import { nameOfSession, turnEndedBy } from "./domain.js"
 import type { ChildStore, PushPorts } from "./ports.js"
 import { stateOf } from "./standing.js"
 import { lastReply } from "./status.js"
@@ -8,7 +9,7 @@ import { pushTitle } from "./text.js"
 export interface Pushed {
   readonly type: string
   readonly sessionID: string
-  readonly data: { readonly outcome?: string; readonly idleMessageID?: string; readonly text?: string }
+  readonly data: { readonly outcome?: string; readonly idleMessageID?: string; readonly text?: string; readonly formID?: string }
   title: string
   skip: boolean
 }
@@ -38,6 +39,14 @@ async function held(ports: PushPorts, children: ChildStore, event: Pushed) {
   return turn !== undefined && !ASKS.test(lastReply(turn) ?? "")
 }
 
+async function ownForm(ports: PushPorts, event: Pushed) {
+  const { formID } = event.data
+  if (typeof formID !== "string") return undefined
+  const form = await ports.session.form.get({ sessionID: event.sessionID, formID }).catch(() => undefined)
+  const { source, from, stopped } = obj(form?.metadata)
+  return source === "courier" && typeof from === "string" ? { from, stopped: stopped === true } : undefined
+}
+
 async function shape(ports: PushPorts, event: Pushed) {
   if (event.type === "turn") {
     const children = childStore(ports.storage)
@@ -46,7 +55,18 @@ async function shape(ports: PushPorts, event: Pushed) {
   }
   if (event.type !== "permission" && event.type !== "form") return
   const top = await topTitle(ports, event.sessionID)
-  if (top !== undefined) event.title = pushTitle(top, event.title)
+  if (top !== undefined) {
+    event.title = pushTitle(top, event.title)
+    return
+  }
+  const form = event.type === "form" ? await ownForm(ports, event) : undefined
+  if (!form) return
+  if (!form.stopped) {
+    event.skip = true
+    return
+  }
+  const asker = await childStore(ports.storage).indexedEntry(form.from)
+  event.title = pushTitle(event.title, nameOfSession(asker?.title ?? "", form.from))
 }
 
 export async function onPush(ports: PushPorts, event: Pushed) {

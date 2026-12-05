@@ -232,6 +232,40 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
 - **A hidden field is not asked**: a condition on an unanswered field is false, and OpenCode's form
   view submits a hidden field's default. The asks inbox does the same. Where: `src/person/tui.tsx`.
 
+## A plugin's own form
+
+`ctx.session.form.create` puts a form into any session. Courier shows each relayed ask that way in
+the tree's top session. A pin bump re-checks each trap below with the `unattended` group of
+`e2e/run.sh` and `e2e/tui.sh`.
+
+- **A form is memory and an event, nothing else** (`packages/core/src/form.ts`): `create` caches it
+  and publishes `form.created`. It admits no inbox item, starts no execution and stamps none of the
+  session's times, `session.wait` still returns at once, and `/goal`'s idle hook reads only host
+  jobs. A cancel without a message is a dismissal only to the `question` tool, which awaits its own
+  form; behind a plugin's form no call waits, so a dismissal ends nobody's turn.
+- **Only three kinds are shown everywhere.** The desktop and web app render a session's form only
+  when `metadata.kind` is `question`, `websearch.provider` or `mcp-elicitation`
+  (`packages/app/src/session/requests/session-request-tree.ts`), and the question dock reads only
+  `string` and `multiselect` fields, shows each field's `description` and neither the form's title
+  nor `when` conditions. The TUI's form prompt renders any form, with its title
+  (`packages/tui/src/routes/session/form.tsx`), in place of the session's composer. So courier's
+  form is of kind `question`, of question-shaped fields, and names the child in each description.
+- **`opencode run` cancels the forms of its session**, those pending when it is admitted and each
+  created while it is attached (`packages/cli/src/run/noninteractive.ts`): one of kind `question`
+  with a message, any other without, and then the run fails ("Cancelled a request for input this
+  run cannot answer"). An ACP client that cannot show a form does the same
+  (`packages/cli/src/acp/elicitation.ts`). So the kind must be `question`, and a cancel with a
+  message is no dismissal. Where: `mirrorCancelled` in `src/person/mirror.ts`.
+- **The phone is told of a `question` form** in its own session (`question` in
+  `packages/core/src/push/watcher.ts`), so courier's form would be a second notification of an ask
+  the child's own request or form already sent. The push hook reads the form (`data.formID`) and
+  skips courier's, except one marked `stopped`, whose child shows nothing. Where: `ownForm` in
+  `src/tree/push.ts`.
+- **An interrupted permission request is deleted without an event** (`assert` in
+  `packages/core/src/permission.ts`): no `permission.replied` follows a stop of the asking turn. So
+  the end of a child's turn lists its requests again and withdraws the form of one that is gone.
+  Where: `requestsGone` in `src/person/events.ts`.
+
 ## Phone notifications
 
 OpenCode pushes to registered phones from `packages/core/src/push/watcher.ts`, and only while a
@@ -243,7 +277,8 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
   of a child would be pushed, and `topLevel` stops at the child, so its permission request and
   question form carry the child's `sessionID` and title. The hook skips a `turn` notification of a
   session with a roster entry, and puts the top session's title before the child's on a
-  `permission` or `form` one. Where: `src/tree/push.ts`.
+  `permission` or `form` one, also on [courier's own form](#a-plugins-own-form) of a cut-off
+  question. Where: `src/tree/push.ts`.
 - **`finished` holds a turn only for the host's own subagents**: it sends nothing while a `subagent`
   job of the session is outstanding, since its report starts another turn. A courier child is no
   host job, so every turn of the top session would be pushed while its children work. The hook

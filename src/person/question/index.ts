@@ -1,4 +1,4 @@
-export { answerForPerson, answerQuestion, asksQuestion, noticeCutOff, pendingQuestions } from "./answer.js"
+export { answerForPerson, answerFromForm, answerQuestion, asksQuestion, noticeCutOff, pendingQuestions } from "./answer.js"
 export type { QuestionAnswerInput } from "./pure.js"
 export { isQuestionForm, questionAsked, questionCallFailed, questionCancelled, questionReplied, relayOpenQuestions } from "./relay.js"
 export { isQuestion, joinRelay, MAX_STORED, portsThrough } from "./shared.js"

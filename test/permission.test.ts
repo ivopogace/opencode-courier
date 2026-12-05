@@ -75,14 +75,14 @@ describe("permissionNotice", () => {
 
     expect(notice).toContain('This session, "Fix the bug", which you started with courier_spawn, asks the person you are working with for permission')
     expect(notice).toContain("It asks for: shell\nOn:\n- git push\n")
-    expect(notice).toContain("The person answers it themselves, in their terminal, where the request opens by itself, and you are told when it is settled.")
+    expect(notice).toContain("The person answers it themselves: the request opens by itself in their terminal, and OpenCode shows it to them as a form in your session. You are told when it is settled.")
     expect(notice).toContain("There is nothing for you to do now: do not ask them about it, and do not answer for them.")
     expect(notice).not.toContain("- always")
     expect(notice).not.toContain("Propose once")
     expect(notice).toContain('Call courier_answer with sessionID "ses_child", requestID "per_1" in two cases only')
     expect(notice).toContain("the request plainly goes against what the person asked of you (reply reject, message set to the reason)")
     expect(notice).toContain("or the person tells you their answer in this conversation (reply once or reject; with once, OpenCode has them confirm it in your session")
-    expect(notice).toContain("With no terminal open on this tree of sessions for a minute, courier refuses the request with a reason")
+    expect(notice).toContain("If nobody answers it in ten minutes while no terminal has this tree of sessions open, courier refuses the request with a reason")
   })
 
   test("names the session that started a child's child", () => {
@@ -119,7 +119,7 @@ describe("settledNotice", () => {
   test("says when courier refused it because nobody answered and no terminal was seen, and that the session carries on", () => {
     const notice = settledNotice("t", "per_1", "unattended")
 
-    expect(notice).toContain('The permission request per_1 of this session, "t", was refused by courier: nobody answered it, and no terminal had a session of this tree open for a minute.')
+    expect(notice).toContain('The permission request per_1 of this session, "t", was refused by courier: nobody answered it in ten minutes, and no terminal had a session of this tree open.')
     expect(notice).toContain("Its call fails with that reason, and the session carries on and reports back with courier_send.")
     expect(notice).toContain("keep a terminal on this tree")
     expect(notice).not.toContain("without courier_answer")
@@ -372,7 +372,7 @@ describe("refuseUnattended", () => {
     expect(worktree.replies).toEqual([{ sessionID: "ses_child", requestID: "per_1", decision: "reject", message: UNATTENDED }])
     expect(own.replies).toEqual([])
     expect(UNATTENDED).toBe(
-      "Refused by courier: nobody answered it, and no terminal had a session of this tree open for a minute. Do without it, or report back why you cannot.",
+      "Refused by courier: nobody answered it in ten minutes, and no terminal had a session of this tree open. Do without it, or report back why you cannot.",
     )
   })
 

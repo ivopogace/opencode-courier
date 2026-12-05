@@ -11,6 +11,7 @@ import {
   SETTLE_MS,
   WATCH_MS,
   active,
+  opensByItself,
   type Ask,
   type Watching,
 } from "../src/person/tui.js"
@@ -187,6 +188,8 @@ describe("what the inbox lists", () => {
     expect(pathOf(empty, "ses_b", "Root")).toBe("Root › Fix the bug › Write tests")
     expect(listed.map(askFooter)).toEqual(["depth 1", "depth 1", "depth 2"])
     expect(askFooter({ ...listed[0]!, question: { ...greeting, stopped: true } } as Ask)).toBe("depth 1 · cut off, answered by message")
+    expect(askFooter({ ...listed[0]!, question: { ...greeting, mirrored: true } } as Ask)).toBe("depth 1 · also a form in the top session")
+    expect(askFooter({ ...listed[2]!, request: { ...bash, mirrored: true } } as Ask)).toBe("depth 2 · also a form in the top session")
   })
 
   test("a form field applies unless its conditions on earlier answers fail", () => {
@@ -404,6 +407,21 @@ describe("an ask's dialog opens by itself", () => {
     expect(fake.replies()).toEqual([
       { method: "answer", input: { sessionID: "ses_a", requestID: "question_1", answers: [["Hi"]] }, options: { location: { directory: "/workspace" } } },
     ])
+  })
+
+  test("not for an ask the top session shows as a form while the top session is the one on screen: OpenCode's own prompt asks it there, and the list still has it", async () => {
+    const mirrored: Asks = { ...empty, permissions: [{ ...bash, mirrored: true }], questions: [{ ...greeting, mirrored: true }] }
+    const fake = fakeContext(mirrored)
+    addAsksInbox(fake.context, FOLLOWS, fake.watching)
+    await fake.glance()
+
+    expect(fake.dialogs).toEqual([])
+    const [question, permission] = asksOf(mirrored, new Map())
+    expect(opensByItself(permission!, "ses_root", "ses_root")).toBe(false)
+    expect(opensByItself(question!, "ses_root", "ses_root")).toBe(false)
+    expect(opensByItself(permission!, "ses_a", "ses_root")).toBe(true)
+    expect(opensByItself(question!, "ses_b", "ses_root")).toBe(true)
+    expect(opensByItself(permission!, "ses_root")).toBe(true)
   })
 
   test("names the child by its current title", async () => {

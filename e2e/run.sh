@@ -182,6 +182,32 @@ form_of() {
   done
 }
 forms_of() { api "session/$1/form" | jq -r '.data | length'; }
+own_forms() { api "session/$1/form" | jq -r '[.data[] | select(.metadata.source != "courier")] | length'; }
+top_form() {
+  for _ in $(seq 1 "${3:-15}"); do
+    local id
+    id=$(api "session/$1/form" | jq -r --arg from "$2" '[.data[] | select(.metadata.source == "courier" and .metadata.kind == "question" and .metadata.from == $from) | .id] | first // empty')
+    if [ -n "$id" ]; then echo "$id"; return; fi
+    sleep 1
+  done
+}
+no_forms() {
+  for _ in $(seq 1 "${2:-15}"); do
+    [ "$(forms_of "$1")" = 0 ] && { echo true; return; }
+    sleep 1
+  done
+  echo false
+}
+form_state() { api "session/$1/form/$2" | jq -c '.data.state'; }
+WITHDRAWN='{"status":"cancelled","message":"Courier withdrew this form: what it asked is settled."}'
+withdrawn() {
+  for _ in $(seq 1 "${3:-15}"); do
+    [ "$(form_state "$1" "$2")" = "$WITHDRAWN" ] && { echo true; return; }
+    sleep 1
+  done
+  echo false
+}
+answer_top() { [ "$(person "session/$1/form/$2/reply" "{\"answer\":$3}")" = 204 ] && echo true || echo false; }
 fields_of() { api "session/$1/form" | jq -c '.data[0].fields'; }
 person() {
   local body=${2:-'{}'}
@@ -204,8 +230,8 @@ ask_question() {
   child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
   asked_requests=$(model_requests "$parent")
   child_form=$(form_of "$child" "" 45)
-  check "the child asks, and woke nothing: the parent's turn had ended, its model is not called and it asks the person nothing itself" \
-    "$([ -n "$child_form" ] && [ "$(unwoken "$parent" "$asked_requests")" = true ] && [ "$(forms_of "$parent")" = 0 ] && echo true || echo false)"
+  check "the child asks, and woke nothing: the parent's turn had ended, its model is not called and it asks the person nothing itself, showing only courier's form of the child's question" \
+    "$([ -n "$child_form" ] && [ "$(unwoken "$parent" "$asked_requests")" = true ] && [ -n "$(top_form "$parent" "$child")" ] && [ "$(own_forms "$parent")" = 0 ] && echo true || echo false)"
 }
 answer_question() { inbox answer "{\"sessionID\":\"$1\",\"requestID\":\"$2\",\"answers\":$3}" | jq -c '.output'; }
 finished() {
@@ -280,7 +306,7 @@ remove_phone() {
     api experimental/push | jq -r '.data.devices | length == 0' || echo false
 }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 restart:85 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 restart:85 nest:6 directory:21 stall:84 inbox:27 unattended:630 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {
@@ -565,6 +591,8 @@ run_reports() {
   echo "  $pushes"
   check "the child's request reached the push hooks under the top session's title, then the child's" \
     "$(jq -r --arg child "$child" --arg title "$title" '[.[] | select(.kind == "permission" and .sessionID == $child)] | length == 1 and all(.title == $title and .attention and (.skip | not))' <<<"$pushes")"
+  check "courier's own form of that request, in the top session, reached the push hooks too and was dropped: the phone is told of the request once" \
+    "$(jq -r --arg parent "$parent" '[.[] | select(.kind == "form" and .sessionID == $parent)] | length > 0 and all(.skip)' <<<"$pushes")"
   check "every turn end of the child is skipped" \
     "$(jq -r --arg child "$child" '[.[] | select(.kind == "turn" and .sessionID == $child)] | length > 0 and all(.skip)' <<<"$pushes")"
   top_turns=$(jq -c --arg parent "$parent" '[.[] | select(.kind == "turn" and .sessionID == $parent) | .skip]' <<<"$pushes")
@@ -948,9 +976,9 @@ run_permission() {
     check "the parent was told of the request once: what it asks for, that the person answers it, and when to call courier_answer" \
       "$(jq -r --arg child "$child" --arg request "$request" 'length == 1 and (.[0] |
         contains("<courier from=\"" + $child + "\" asks=\"permission\" request=\"" + $request + "\">") and contains("It asks for: shell") and
-        contains("echo courier-asks") and contains("The person answers it themselves, in their terminal") and
+        contains("echo courier-asks") and contains("The person answers it themselves: the request opens by itself in their terminal, and OpenCode shows it to them as a form in your session") and
         contains("Call courier_answer with sessionID \"" + $child + "\", requestID \"" + $request + "\" in two cases only") and
-        contains("With no terminal open on this tree of sessions for a minute") and (contains("- once:") | not))' <<<"$notice")"
+        contains("If nobody answers it in ten minutes while no terminal has this tree of sessions open") and (contains("- once:") | not))' <<<"$notice")"
     check "and that it is settled, once, naming the request and the answer" \
       "$(notices_with "$parent" answered | jq -r --arg request "$request" --arg reply "$([ "$mode" = isolate ] && echo reject || echo once)" \
         'length == 1 and (.[0] | contains("request=\"" + $request + "\"") and contains("answered=\"" + $reply + "\"") and contains("without courier_answer"))')"
@@ -1321,7 +1349,7 @@ question_notes() {
   local asked settled
   asked=$(notices_with "$1" asks | jq -r --arg child "$2" --arg request "$3" 'length == 1 and (.[0] |
     contains("<courier from=\"" + $child + "\" asks=\"question\" request=\"" + $request + "\">") and contains("Which greeting?") and contains("- Hi: Say Hi") and
-    contains("The person answers it themselves, in their terminal") and contains("do not ask them again with your question tool") and
+    contains("The person answers it themselves: the question opens by itself in their terminal, and OpenCode shows it to them as a form in your session") and contains("do not ask them again with your question tool") and
     contains("requestID \"" + $request + "\" and answers") and (contains("{\"questions\"") | not))')
   settled=$(notices_with "$1" answered | jq -r --arg request "$3" --arg how "$4" 'length == 1 and (.[0] | contains("request=\"" + $request + "\"") and contains($how))')
   [ "$asked" = true ] && [ "$settled" = true ] && echo true || echo false
@@ -1441,9 +1469,13 @@ run_restart_question() {
   api "plugin?directory=$(node -p 'encodeURIComponent(process.argv[1])' "$WORK/project")" >/dev/null
   check "the asks still list it, as cut off" \
     "$(for _ in $(seq 1 60); do [ "$(inbox asks "{\"sessionID\":\"$parent\"}" | jq -r --arg request "$request" '[.output.questions[]? | select(.requestID == $request) | .stopped] == [true]')" = true ] && { echo true; exit; }; sleep 1; done; echo false)"
-  check "the person answers it, and the answer goes as a message" \
-    "$([ "$(answer_question "$child" "$request" '[["Hello"]]')" = '{"answered":true,"by":"message"}' ] && echo true || echo false)"
-  check "the child woke with the answer and carried on" "$(has_text "$parent" 'CHILD GOT [["Hello"]]' 45)"
+  again=$(top_form "$parent" "$child" 60)
+  check "the top session shows the question as a form again, marked as cut off, which costs its model no call" \
+    "$([ -n "$again" ] && [ "$(api "session/$parent/form" | jq -r --arg request "$request" '[.data[] | .metadata | select(.source == "courier") | [.asks, .requestID, .stopped]] == [["question", $request, true]]')" = true ] &&
+      [ "$(unwoken "$parent" "$asked_requests")" = true ] && echo true || echo false)"
+  check "the person answers it in that form" "$(answer_top "$parent" "$again" '{"q0":"Hello"}')"
+  check "the answer went as a message: the child woke with it and carried on" "$(has_text "$parent" 'CHILD GOT [["Hello"]]' 45)"
+  check "no form is left in the top session" "$(no_forms "$parent")"
   check "the parent was told the question was cut off by the restart, with the report" \
     "$(reply_time "$parent" "PARENT WOKE" 45 >/dev/null; notices_with "$parent" restarted | jq -r --arg request "$request" 'length == 1 and (.[0] | contains("request=\"" + $request + "\"") and contains("OpenCode restarted"))')"
   check "and not as stopped or dismissed: the shutdown's cancel of its form was told from both" \
@@ -2586,7 +2618,7 @@ run_inbox() {
   answered=$(answer_question "$child" "$question" '[["Hi"]]')
   check "the answer went to the child's waiting call" "$([ "$answered" = '{"answered":true,"by":"result"}' ] && echo true || echo false)"
   check "the child got it and reported" "$(has_text "$parent" 'CHILD GOT [["Hi"]]' 45)"
-  check "the child's form is gone, and the parent showed none" "$([ "$(forms_of "$parent")" = 0 ] && [ "$(forms_of "$child")" = 0 ] && echo true || echo false)"
+  check "the child's form is gone, and so is the one the parent showed for it" "$([ "$(no_forms "$parent")" = true ] && [ "$(forms_of "$child")" = 0 ] && echo true || echo false)"
   check "the parent was told once that the person answered it, not its own session" \
     "$(turn_ended "$parent"; end_handled "$parent" "$parent" && notices_with "$parent" answered | jq -r --arg question "$question" 'length == 1 and (.[0] | contains("request=\"" + $question + "\"") and contains("was answered by the person (") and (contains("in its own session") | not))' || echo false)"
   check "answering it again passes nothing on" \
@@ -2595,13 +2627,13 @@ run_inbox() {
 }
 
 run_unattended() {
-  scenario "with no terminal on its tree, a child's permission request is refused after a minute and its question closed, each with a reason; one a terminal reads is not"
+  scenario "a child's ask is also a form of courier's in its tree's top session, which wakes nothing"
   child_delay 1000
   out=$(prompt "COURIER-ASK")
-  parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
-  child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
-  asked_requests=$(model_requests "$parent")
-  request=$(request_of "$child" 45)
+  left=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
+  left_child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
+  left_requests=$(model_requests "$left")
+  left_request=$(request_of "$left_child" 45)
   asked_at=$SECONDS
   out=$(prompt "COURIER-QUESTION")
   asker=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
@@ -2614,42 +2646,140 @@ run_unattended() {
   watched_child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
   watched_request=$(request_of "$watched_child" 45)
   watched_at=$SECONDS
+  terminal_reads() { inbox asks "{\"sessionID\":\"$watched\"}" >/dev/null; }
   check "two children ask for permission and one asks a question, each in a tree of its own" \
-    "$([ -n "$request" ] && [ -n "$question_form" ] && [ -n "$watched_request" ] && echo true || echo false)"
+    "$([ -n "$left_request" ] && [ -n "$question_form" ] && [ -n "$watched_request" ] && echo true || echo false)"
+  left_form=$(top_form "$left" "$left_child")
+  asker_form=$(top_form "$asker" "$questioner")
+  check "the request is a form in its top session: named after the child, marked as courier's with the request it stands for, offering allow once, reject and a reason of the person's own, never always" \
+    "$(api "session/$left/form" | jq -r --arg child "$left_child" --arg request "$left_request" '.data | length == 1 and (.[0] |
+      .title == "courier · CHILD-ASKS asks permission" and .metadata == {kind: "question", source: "courier", asks: "permission", from: $child, requestID: $request} and
+      (.fields | length == 1 and (.[0] | .key == "decision" and .type == "string" and .custom and .required and ([.options[].value] == ["once", "reject"]) and
+        (.description | startswith("CHILD-ASKS asks permission: shell echo courier-asks")))))')"
+  check "the question is one too, with the fields of the child's own form" \
+    "$(jq -r --arg child "$questioner" --argjson own "$(api "session/$questioner/form" | jq -c '[.data[0].fields[] | {key, type, title, options, custom}]')" '.data | length == 1 and (.[0] |
+      .title == "courier · CHILD-QUESTION asks" and (.metadata | .kind == "question" and .source == "courier" and .asks == "question" and .from == $child and (.requestID | startswith("question_"))) and
+      ([.fields[] | {key, type, title, options, custom}] == $own) and (.fields[0].description == "CHILD-QUESTION asks: Which greeting?"))' <(api "session/$asker/form"))"
+  check "neither form woke its top session, whose model was not called and whose turn stays ended" \
+    "$([ "$(unwoken "$left" "$left_requests")" = true ] && [ "$(unwoken "$asker" "$asker_requests")" = true ] && echo true || echo false)"
+
+  scenario "with no terminal seen, the person allows a child's permission request once in the top session's form"
+  terminal_reads
+  ask_permission ""
+  form=$(top_form "$parent" "$child")
+  check "the person picks Allow once in the top session's form" "$([ -n "$form" ] && answer_top "$parent" "$form" '{"decision":"once"}' || echo false)"
+  check "the child's own request was allowed: its command ran and it reported back, which woke the parent" \
+    "$(has_text "$parent" "CHILD DONE shell" 45 >/dev/null; report=$(api "session/$parent/message" | jq -r '[.data[] | select(.type == "synthetic") | .text | select(contains("CHILD DONE shell"))] | join("")');
+      [[ $report == *"courier-asks"* && $report != *"Refused"* ]] && [ "$(api "session/$child/permission" | jq -r '.data | length')" = 0 ] && echo true || echo false)"
+  check "the parent was told once that it is settled, as allowed once, with the child's report" \
+    "$(reply_time "$parent" "PARENT WOKE" 45 >/dev/null; [ "$(notices_with "$parent" answered | jq -r 'length == 1 and (.[0] | contains("answered=\"once\""))')" = true ] && told_with_report "$parent" "$request" || echo false)"
+  check "the parent's model was called once after the request, for the report" "$(woken_once "$parent" "$asked_requests")"
+  check "no form is left in the top session" "$(no_forms "$parent")"
+
+  scenario "the person rejects another in the form with a reason of their own"
+  ask_permission ""
+  form=$(top_form "$parent" "$child")
+  check "the person types why not in the top session's form" "$([ -n "$form" ] && answer_top "$parent" "$form" '{"decision":"Not on this branch"}' || echo false)"
+  check "the child's command was refused with the person's reason, and the child carried on and reported back" \
+    "$(has_text "$parent" "CHILD DONE shell" 45 >/dev/null; report=$(api "session/$parent/message" | jq -r '[.data[] | select(.type == "synthetic") | .text | select(contains("CHILD DONE shell"))] | join("")');
+      [[ $report == *"Not on this branch"* && $report != *"exited with code"* ]] && echo true || echo false)"
+  check "the parent was told once that it was refused" \
+    "$(reply_time "$parent" "PARENT WOKE" 45 >/dev/null; notices_with "$parent" answered | jq -r 'length == 1 and (.[0] | contains("answered=\"reject\"") and (contains("unattended") | not))')"
+
+  scenario "the person answers a child's question in the top session's form"
+  ask_question COURIER-QUESTION
+  form=$(top_form "$parent" "$child")
+  check "the person picks an answer in the top session's form" "$([ -n "$form" ] && answer_top "$parent" "$form" '{"q0":"Hi"}' || echo false)"
+  check "the child carried on with it and reported back, which woke the parent" \
+    "$([ "$(has_text "$parent" 'CHILD GOT [["Hi"]]' 45)" = true ] && [ -n "$(reply_time "$parent" "PARENT WOKE" 45)" ] && echo true || echo false)"
+  check "the child's call returned OpenCode's own result for the answer" \
+    "$(question_call "$child" | jq -r '.status == "completed" and .metadata.answers == [["Hi"]] and (.content[0].text | startswith("User has answered your questions: \"Which greeting?\"=\"Hi\"."))')"
+  check "the parent was told once that the person answered it" \
+    "$(notices_with "$parent" answered | jq -r 'length == 1 and (.[0] | contains("was answered by the person (User has answered your questions: \"Which greeting?\"=\"Hi\""))')"
+  check "the parent's model was called once after the question, for the report" "$(woken_once "$parent" "$asked_requests")"
+  check "neither session shows a form any more" "$([ "$(no_forms "$parent")" = true ] && [ "$(forms_of "$child")" = 0 ] && echo true || echo false)"
+
+  scenario "an ask answered in the child's own session withdraws the top session's form"
+  terminal_reads
+  ask_permission ""
+  form=$(top_form "$parent" "$child")
+  check "the person allows the child's own request once" \
+    "$([ -n "$form" ] && [ "$(person "session/$child/permission/$request/reply" '{"decision":"once"}')" = 204 ] && echo true || echo false)"
+  check "courier cancelled the form in the top session, saying it is settled" "$(withdrawn "$parent" "$form")"
+  check "the child reported back" "$([ -n "$(reply_time "$parent" "PARENT WOKE" 45)" ] && echo true || echo false)"
+  ask_question COURIER-QUESTION
+  form=$(top_form "$parent" "$child")
+  check "the person answers the child's own question form" "$([ -n "$form" ] && answer_form "$child" "$child_form" '"Hey"' || echo false)"
+  check "courier cancelled that form too" "$(withdrawn "$parent" "$form")"
+  check "the child got the answer" "$(has_text "$parent" 'CHILD GOT [["Hey"]]' 45)"
+
+  scenario "dismissing courier's form leaves the ask waiting, ends nobody's turn and wakes nobody; opencode run in the top session cancels a form it cannot show, and fails nothing"
+  ask_permission ""
+  form=$(top_form "$parent" "$child")
+  check "the person dismisses the form in the top session" "$([ -n "$form" ] && [ "$(dismiss_form "$parent" "$form")" = 204 ] && echo true || echo false)"
+  check "the child's request still waits in a turn that still runs, and the top session's model was not called" \
+    "$([ "$(unwoken "$parent" "$asked_requests")" = true ] && [ "$(finished "$child")" = false ] &&
+      api "session/$child/permission" | jq -r --arg request "$request" '[.data[].id] == [$request]' || echo false)"
+  check "no form takes its place, and the asks still list the request, as one the top session showed" \
+    "$([ "$(forms_of "$parent")" = 0 ] && inbox asks "{\"sessionID\":\"$parent\"}" | jq -r --arg request "$request" '[.output.permissions[] | select(.requestID == $request) | .mirrored] == [true]' || echo false)"
+  check "the person allows it in the child's session, and the child reports back" \
+    "$([ "$(person "session/$child/permission/$request/reply" '{"decision":"once"}')" = 204 ] && [ -n "$(reply_time "$parent" "PARENT WOKE" 45)" ] && echo true || echo false)"
+  ask_question COURIER-QUESTION
+  form=$(top_form "$parent" "$child")
+  ran=true
+  prompt_in "$parent" "COURIER-SAY Still waiting." >/dev/null || ran=false
+  check "a prompt through opencode run in the top session ends well, having cancelled the form with its own message" \
+    "$([ "$ran" = true ] && [ -n "$form" ] && [ -n "$(reply_time "$parent" "Still waiting." 15)" ] &&
+      form_state "$parent" "$form" | jq -r '.status == "cancelled" and (.message | startswith("This non-interactive run cannot ask the user questions"))' || echo false)"
+  check "the child's question still waits in its own session, and takes the person's answer there" \
+    "$([ "$(forms_of "$child")" = 1 ] && [ "$(answer_form "$child" "$child_form" '"Hello"')" = true ] && has_text "$parent" 'CHILD GOT [["Hello"]]' 45 || echo false)"
+
+  scenario "stopping a child whose request waits withdraws the top session's form"
+  terminal_reads
+  ask_permission ""
+  form=$(top_form "$parent" "$child")
+  check "the child's turn is interrupted, and its request goes with it" \
+    "$([ -n "$form" ] && [[ $(person "session/$child/interrupt") == 20* ]] && turn_ended "$child" && [ "$(api "session/$child/permission" | jq -r '.data | length')" = 0 ] && echo true || echo false)"
+  check "courier cancelled the form in the top session" "$(withdrawn "$parent" "$form")"
+
+  scenario "ten minutes after they were asked, with no terminal on their trees, the request is refused and the question closed, each with a reason and with its form; one a terminal reads is not"
   refused_after=
   closed_after=
-  for tick in $(seq 0 79); do
-    [ $((tick % 15)) = 0 ] && inbox asks "{\"sessionID\":\"$watched\"}" >/dev/null
-    [ -z "$refused_after" ] && [ "$(api "session/$child/permission" | jq -r '.data | length')" = 0 ] && refused_after=$((SECONDS - asked_at))
+  for tick in $(seq 0 719); do
+    [ $((tick % 15)) = 0 ] && terminal_reads
+    [ -z "$refused_after" ] && [ "$(api "session/$left_child/permission" | jq -r '.data | length')" = 0 ] && refused_after=$((SECONDS - asked_at))
     [ -z "$closed_after" ] && [ "$(forms_of "$questioner")" = 0 ] && closed_after=$((SECONDS - questioned_at))
-    [ -n "$refused_after" ] && [ -n "$closed_after" ] && [ $((SECONDS - watched_at)) -ge 75 ] && break
+    [ -n "$refused_after" ] && [ -n "$closed_after" ] && [ $((SECONDS - watched_at)) -ge 615 ] && break
+    [ $((SECONDS - asked_at)) -ge 700 ] && break
     sleep 1
   done
   echo "  the request was settled after ${refused_after:-no} s, the question after ${closed_after:-no} s"
-  check "the request nobody could answer was settled after a minute, not before" \
-    "$([ -n "$refused_after" ] && [ "$refused_after" -ge 55 ] && [ "$refused_after" -le 80 ] && echo true || echo false)"
+  check "the request nobody answered was settled after ten minutes, not before" \
+    "$([ -n "$refused_after" ] && [ "$refused_after" -ge 595 ] && [ "$refused_after" -le 640 ] && echo true || echo false)"
   check "its child's call failed with courier's reason, and the child carried on and reported back" \
-    "$(has_text "$parent" "CHILD DONE shell" 45 >/dev/null; report=$(api "session/$parent/message" | jq -r '[.data[] | select(.type == "synthetic") | .text | select(contains("CHILD DONE shell"))] | join("")');
-      [[ $report == *"Refused by courier: nobody answered it, and no terminal had a session of this tree open for a minute"* && $report != *"exited with code"* ]] && echo true || echo false)"
+    "$(has_text "$left" "CHILD DONE shell" 45 >/dev/null; report=$(api "session/$left/message" | jq -r '[.data[] | select(.type == "synthetic") | .text | select(contains("CHILD DONE shell"))] | join("")');
+      [[ $report == *"Refused by courier: nobody answered it in ten minutes, and no terminal had a session of this tree open"* && $report != *"exited with code"* ]] && echo true || echo false)"
   check "the parent was told once that courier refused it, and why" \
-    "$(reply_time "$parent" "PARENT WOKE" 45 >/dev/null; notices_with "$parent" answered | jq -r --arg request "$request" 'length == 1 and (.[0] |
-      contains("answered=\"reject\" request=\"" + $request + "\" unattended=\"true\"") and contains("was refused by courier: nobody answered it, and no terminal had a session of this tree open for a minute"))')"
-  check "with the request's own notice and the child's report, in one turn" "$(told_with_report "$parent" "$request")"
-  check "the parent's model was called once after the request, for the report" "$(woken_once "$parent" "$asked_requests")"
-  check "the question nobody could answer was closed after a minute, not before" \
-    "$([ -n "$closed_after" ] && [ "$closed_after" -ge 55 ] && [ "$closed_after" -le 80 ] && echo true || echo false)"
+    "$(reply_time "$left" "PARENT WOKE" 45 >/dev/null; notices_with "$left" answered | jq -r --arg request "$left_request" 'length == 1 and (.[0] |
+      contains("answered=\"reject\" request=\"" + $request + "\" unattended=\"true\"") and contains("was refused by courier: nobody answered it in ten minutes, and no terminal had a session of this tree open"))')"
+  check "with the request's own notice and the child's report, in one turn" "$(told_with_report "$left" "$left_request")"
+  check "the parent's model was called once after the request, for the report" "$(woken_once "$left" "$left_requests")"
+  check "the form the top session showed for it was withdrawn" "$(withdrawn "$left" "$left_form")"
+  check "the question nobody answered was closed after ten minutes, not before" \
+    "$([ -n "$closed_after" ] && [ "$closed_after" -ge 595 ] && [ "$closed_after" -le 640 ] && echo true || echo false)"
   check "its child was told so, carried on without an answer and reported back" "$(has_text "$asker" "CHILD UNATTENDED" 45)"
   check "its question call failed with courier's reason, which its model read as the call's error" \
     "$(question_call "$questioner" | jq -r '.status == "error" and .error.type == "tool.execution" and
-      (.error.message | startswith("Courier closed this question without an answer: nobody answered it, and no terminal had a session of this tree open for a minute."))')"
+      (.error.message | startswith("Courier closed this question without an answer: nobody answered it in ten minutes, and no terminal had a session of this tree open."))')"
   question=$(reply_time "$asker" "PARENT WOKE" 45 >/dev/null; notices_with "$asker" asks | jq -r '.[0] // "" | capture("request=\"(?<id>[^\"]+)\"").id // empty')
   check "the parent was told once that courier closed it, and why" \
     "$(notices_with "$asker" answered | jq -r --arg request "$question" 'length == 1 and (.[0] |
-      contains("answered=\"unattended\" request=\"" + $request + "\"") and contains("was closed by courier without an answer: nobody answered it, and no terminal had a session of this tree open for a minute"))')"
+      contains("answered=\"unattended\" request=\"" + $request + "\"") and contains("was closed by courier without an answer: nobody answered it in ten minutes, and no terminal had a session of this tree open"))')"
   check "with the question's own notice and the child's report, in one turn" "$(told_with_report "$asker" "$question" "CHILD UNATTENDED")"
   check "the parent's model was called once after the question, for the report" "$(woken_once "$asker" "$asker_requests")"
-  check "the request whose asks a terminal read every 15 s still waits after $((SECONDS - watched_at)) s" \
-    "$([ $((SECONDS - watched_at)) -ge 75 ] && api "session/$watched_child/permission" | jq -r --arg request "$watched_request" '[.data[].id] | index($request) != null' || echo false)"
+  check "the form the top session showed for it was withdrawn" "$(withdrawn "$asker" "$asker_form")"
+  check "the request whose asks a terminal read still waits after $((SECONDS - watched_at)) s, with its form" \
+    "$([ $((SECONDS - watched_at)) -ge 615 ] && [ -n "$(top_form "$watched" "$watched_child" 1)" ] && api "session/$watched_child/permission" | jq -r --arg request "$watched_request" '[.data[].id] | index($request) != null' || echo false)"
   check "and takes the person's answer" \
     "$([ "$(person "session/$watched_child/permission/$watched_request/reply" '{"decision":"once"}')" = 204 ] && [ -n "$(reply_time "$watched" "PARENT WOKE" 45)" ] &&
       [ "$(notices_with "$watched" answered | jq -r 'length == 1 and (.[0] | contains("answered=\"once\"") and (contains("unattended") | not))')" = true ] && echo true || echo false)"
@@ -2762,7 +2892,7 @@ run_spawn_native() {
     "$(role=$(role_entry_of "$parent"); [[ $role == "opencode-courier role: top of the session tree"* ]] && [[ $role != *$'\n'* ]] && [[ $role != *"background-result"* ]] && echo true || echo false)"
   check "each child asks for permission in a request of its own" \
     "$(for id in $members; do [ -n "$(request_of "$id" 45)" ] || { echo false; exit; }; done; [ -n "$members" ] && echo true || echo false)"
-  check "and the parent asked the person nothing itself" "$([ "$(forms_of "$parent")" = 0 ] && echo true || echo false)"
+  check "and the parent asked the person nothing itself" "$([ "$(own_forms "$parent")" = 0 ] && echo true || echo false)"
   turn_ended "$parent" 30
   check "courier_tree lists both as courier children, neither marked native or subagent" \
     "$(api_prompt "$parent" "COURIER-TREE-OF $parent"; for _ in $(seq 1 30); do listing=$(api "session/$parent/message" | jq -c '[.data[] | select(.type == "assistant") | .content[]? | select(.type == "tool" and .name == "courier_tree") | .state] | last // empty'); [ -n "$listing" ] && [ "$(jq -r '.status' <<<"$listing")" = completed ] && break; sleep 1; done

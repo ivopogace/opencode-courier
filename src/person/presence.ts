@@ -1,7 +1,7 @@
 import { addBounded, SEEN_MAX, setBounded } from "../platform/bounded.js"
 import { sharedState } from "../platform/hub.js"
 
-export const UNATTENDED_MS = 60_000
+export const UNATTENDED_MS = 600_000
 
 export interface Clock {
   readonly after: (ms: number, run: () => void) => () => void

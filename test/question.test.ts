@@ -89,6 +89,7 @@ function openCode(ports: () => QuestionPorts) {
     emit(() => questionCancelled(ports(), { id: formID }))
   }
   const form = {
+    create: async ({ sessionID, ...info }: { sessionID: string; title: string; metadata?: object; fields: object[] }) => show(sessionID, info),
     list: async ({ sessionID }: { sessionID: string }) => {
       listed.push(sessionID)
       return [...forms.values()].filter((one) => one.state.status === "pending" && one.info.sessionID === sessionID).map((one) => one.info)
@@ -107,7 +108,7 @@ function openCode(ports: () => QuestionPorts) {
       if (message !== undefined) failed(formID, { type: "tool.execution", message })
     },
   }
-  const show = (sessionID: string, info: object) => {
+  function show(sessionID: string, info: object) {
     const id = `frm_${++made}`
     const shown = { id, sessionID, ...info }
     forms.set(id, { info: shown, state: { status: "pending" }, call: `call_${made}` })
@@ -220,11 +221,11 @@ describe("questionNotice", () => {
 
     expect(notice).toContain('This session, "Fix the bug", which you started with courier_spawn, asks the person you are working with the question below and waits')
     expect(notice).toContain("1. Greeting: Which greeting? (one of, or an answer of their own:)\n   - Hello: Say Hello\n")
-    expect(notice).toContain("The person answers it themselves, in their terminal, where the question opens by itself, and you are told when it is settled.")
+    expect(notice).toContain("The person answers it themselves: the question opens by itself in their terminal, and OpenCode shows it to them as a form in your session. You are told when it is settled.")
     expect(notice).toContain("There is nothing for you to do now: do not answer it yourself, and do not ask them again with your question tool.")
     expect(notice).not.toContain(JSON.stringify({ questions: greeting }))
     expect(notice).toContain('Only if the person tells you their answer in this conversation, pass it on: call courier_answer with sessionID "ses_child", requestID "question_1" and answers')
-    expect(notice).toContain("With no terminal open on this tree of sessions for a minute, courier closes the question without an answer, and the session carries on.")
+    expect(notice).toContain("If nobody answers it in ten minutes while no terminal has this tree of sessions open, courier closes the question without an answer, and the session carries on.")
   })
 
   test("says when the question was cut off, names the session that started a child's child, and does not say courier closes it", () => {
@@ -235,7 +236,7 @@ describe("questionNotice", () => {
     )
     expect(notice).toContain("ended by OpenCode after an hour without activity")
     expect(notice).toContain("The session does nothing until it gets the answer, which reaches it as a message and wakes it.")
-    expect(notice).toContain("where the question opens by itself")
+    expect(notice).toContain("the question opens by itself in their terminal")
     expect(notice).not.toContain("courier closes the question")
   })
 
@@ -249,7 +250,7 @@ describe("questionNotice", () => {
     expect(dismissed).toContain("message it with courier_send to have it carry on")
     const unattended = settledNotice(asked, { by: "unattended" })
     expect(unattended).toContain(
-      'The question question_1 of this session, "Fix the bug", was closed by courier without an answer: nobody answered it, and no terminal had a session of this tree open for a minute, so it no longer waits.',
+      'The question question_1 of this session, "Fix the bug", was closed by courier without an answer: nobody answered it in ten minutes, and no terminal had a session of this tree open, so it no longer waits.',
     )
     expect(unattended).toContain("The session carries on without the answers and reports back with courier_send.")
     expect(unattended).not.toContain("ends the session's turn")
@@ -1221,7 +1222,7 @@ describe("the question of a roster entry with native: true, as 1.1.0 wrote it", 
 
     expect(told).toHaveLength(1)
     expect(told[0].text).toContain('<courier from="ses_child" asks="question" request="question_1">')
-    expect(told[0].text).toContain("The person answers it themselves, in their terminal, where the question opens by itself")
+    expect(told[0].text).toContain("The person answers it themselves: the question opens by itself in their terminal, and OpenCode shows it to them as a form in your session")
     expect(store.get("question/question_1")).not.toHaveProperty("native")
 
     expect(await answerForPerson(ports, { sessionID: "ses_child", requestID: "question_1", answers: [["Hi"]] })).toMatchObject({ answered: true, by: "result" })
@@ -1430,7 +1431,7 @@ describe("a question answered by the person in the TUI's asks inbox", () => {
 })
 
 describe("a question nobody answers", () => {
-  test("is closed after a minute with no terminal seen on its tree: the child's form is cancelled with courier's reason, and the parent is told once, without a wake", async () => {
+  test("is closed after ten minutes with no terminal seen on its tree: the child's form is cancelled with courier's reason, and the parent is told once, without a wake", async () => {
     const { advance, ports, store, told, host, presence, watched } = await setUp()
     const form = host.ask("ses_child", [...greeting, ...toppings])
     await settle()
@@ -1442,14 +1443,14 @@ describe("a question nobody answers", () => {
 
     expect(host.stateOf(form)).toEqual({ status: "cancelled", message: UNATTENDED_QUESTION })
     expect(UNATTENDED_QUESTION).toBe(
-      "Courier closed this question without an answer: nobody answered it, and no terminal had a session of this tree open for a minute. Carry on without the answers, or report back with courier_send to the session that started you why you cannot.",
+      "Courier closed this question without an answer: nobody answered it in ten minutes, and no terminal had a session of this tree open. Carry on without the answers, or report back with courier_send to the session that started you why you cannot.",
     )
     await settle()
     expect(told.map((item) => item.sessionID)).toEqual(["ses_parent", "ses_parent"])
     expect(told[1]).toMatchObject({ delivery: "steer", resume: false, description: "Fix the bug no longer asks a question" })
     expect(told[1].metadata).toEqual({ source: "courier", from: "ses_child", requestID: "question_1", answered: "unattended", request: "question_1", resume: false })
     expect(told[1].text).toStartWith('<courier from="ses_child" answered="unattended" request="question_1">')
-    expect(told[1].text).toContain("was closed by courier without an answer: nobody answered it, and no terminal had a session of this tree open for a minute")
+    expect(told[1].text).toContain("was closed by courier without an answer: nobody answered it in ten minutes, and no terminal had a session of this tree open")
     expect(store.has("question/question_1")).toBe(false)
     expect(relayState.questions.size + relayState.forms.size + relayState.calls.size).toBe(0)
     expect(presence.watches.size).toBe(0)
@@ -1459,7 +1460,7 @@ describe("a question nobody answers", () => {
     expect(told).toHaveLength(2)
   })
 
-  test("waits as long as a terminal is seen on its tree, and is closed a minute after the last time one was", async () => {
+  test("waits as long as a terminal is seen on its tree, and is closed ten minutes after the last time one was", async () => {
     const { advance, ports, told, host, presence } = await setUp()
     const form = host.ask("ses_child")
     await settle()
@@ -1490,7 +1491,7 @@ describe("a question nobody answers", () => {
     await advance(50_000)
     terminalSeen(presence, "ses_child", ports.now())
     terminalSeen(presence, "ses_parent", ports.now())
-    await advance(59_999)
+    await advance(UNATTENDED_MS - 1)
     expect(host.stateOf(form)).toEqual({ status: "pending" })
     await advance(1)
 
@@ -1538,7 +1539,7 @@ describe("a question nobody answers", () => {
     expect(await answerForPerson(ports, { sessionID: "ses_child", requestID: "question_1", answers: [["Hi"]] })).toMatchObject({ answered: true, by: "message" })
   })
 
-  test("a form cut off as the minute is up is not answered by a message, and the parent is not told it was closed", async () => {
+  test("a form cut off as the ten minutes are up is not answered by a message, and the parent is not told it was closed", async () => {
     const { ports, told, host } = await setUp()
     const form = host.ask("ses_child")
     await settle()
@@ -1583,7 +1584,7 @@ describe("a question nobody answers", () => {
     expect(logged).toEqual(["courier question: could not tell ses_parent about question_1: Error: server busy"])
   })
 
-  test("a close that fails while the form still waits is logged and tried again a minute later, so the child's call is not left waiting", async () => {
+  test("a close that fails while the form still waits is logged and tried again ten minutes later, so the child's call is not left waiting", async () => {
     const { advance, told, logged, host, watched } = await setUp()
     const form = host.ask("ses_child")
     await settle()
@@ -1637,7 +1638,18 @@ describe("the events a question's relay follows", () => {
       await events.handle!(watch, event as never)
     }
 
-    expect(events.types).toEqual(["permission.asked", "permission.replied", "form.created", "form.replied", "form.cancelled", "session.tool.failed"])
+    expect(events.types).toEqual([
+      "permission.asked",
+      "permission.replied",
+      "form.created",
+      "form.replied",
+      "form.cancelled",
+      "session.tool.failed",
+      "session.deleted",
+      "session.execution.succeeded",
+      "session.execution.failed",
+      "session.execution.interrupted",
+    ])
     await twice({ id: "evt_1", type: "form.created", data: { form: host.forms.get(form)!.info } })
     expect(notices(told, "asks").map((item) => item.metadata.request)).toEqual(["question_1"])
     expect(hub.forms.told.size).toBe(0)

@@ -8,6 +8,27 @@ import { scanAll } from "../../platform/storage.js"
 import { background, within, run } from "./runtime.js"
 import { answersOf, formAnswer, normalize, type QuestionAnswerInput } from "./pure.js"
 import { anyLoaded, claim, detach, drop, isOpen, isPassing, keyOf, MAX_STORED, PREFIX, shared, storedOf, type Stored } from "./shared.js"
+import { questionFields, showMirror, withdrawMirror, type MirrorAnswer } from "../mirror.js"
+
+const asksAnew = (asked: Asked) => [...shared.questions.values()].some((other) => other.sessionID === asked.sessionID && other.requestID !== asked.requestID && isOpen(other))
+
+export function withdrawCutOff(ports: QuestionPorts, asking: Asked) {
+  const cut = [...shared.questions.values()].filter((other) => other.sessionID === asking.sessionID && other.requestID !== asking.requestID && !isOpen(other))
+  return Promise.all(cut.map((other) => withdrawMirror(ports, other.requestID)))
+}
+
+export const showQuestion = (ports: QuestionPorts, asked: Asked, stopped = false) =>
+  stopped && asksAnew(asked)
+    ? Promise.resolve()
+    : showMirror(ports, {
+    id: asked.requestID,
+    asks: "question",
+    top: asked.top,
+    sessionID: asked.sessionID,
+        title: asked.title,
+        fields: questionFields(asked, asked.questions),
+        ...(stopped ? { stopped: true } : {}),
+      })
 
 export type QuestionAnswered =
   | { readonly sessionID: string; readonly requestID: string; readonly answered: false }
@@ -258,6 +279,13 @@ export async function answerForPerson(ports: QuestionPorts, input: QuestionAnswe
   return { sessionID, requestID, answered: true, by, answers }
 }
 
+export async function answerFromForm(ports: QuestionPorts, input: { readonly sessionID: string; readonly requestID: string; readonly answer: MirrorAnswer }): Promise<QuestionAnswered> {
+  const { sessionID, requestID } = input
+  const asked: Stored | undefined = shared.questions.get(requestID) ?? ((await ports.storage.get(keyOf(requestID))) as Stored | undefined)
+  if (asked?.sessionID !== sessionID || asked.answered) return { sessionID, requestID, answered: false }
+  return answerForPerson(ports, { sessionID, requestID, answers: answersOf(asked.questions, input.answer) })
+}
+
 export async function closeUnattended(ports: QuestionPorts, question: Question) {
   if (!isOpen(question)) return false
   const by = await run(deliver(ports, question, { unattended: true }))
@@ -309,6 +337,7 @@ export async function noticeCutOff(ports: QuestionPorts) {
     if (!current) {
       shared.questions.delete(asked.requestID)
       work.push(
+        withdrawMirror(ports, asked.requestID),
         ports.storage
           .remove(keyOf(asked.requestID))
           .catch((error: unknown) => ports.log(`courier question: could not drop ${asked.requestID}: ${String(error)}`)),
@@ -318,6 +347,7 @@ export async function noticeCutOff(ports: QuestionPorts) {
     if (!known) shared.questions.set(asked.requestID, { ...asked })
     kept++
     work.push(
+      showQuestion(ports, known ?? asked, true),
       tellCutOff(ports, known ?? asked, "restarted").catch((error: unknown) =>
         ports.log(`courier question: could not tell ${asked.top} about ${asked.requestID}: ${String(error)}`),
       ),

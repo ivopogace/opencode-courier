@@ -12,45 +12,45 @@ function setUp() {
 }
 
 describe("an ask nobody answers", () => {
-  test("is refused a minute after it was asked when no terminal was seen on its tree", () => {
+  test("is refused ten minutes after it was asked when no terminal was seen on its tree", () => {
     const { presence, refused, watch, advance } = setUp()
-    expect(UNATTENDED_MS).toBe(60_000)
+    expect(UNATTENDED_MS).toBe(600_000)
     watch()
 
     advance(UNATTENDED_MS - 1)
     expect(refused).toEqual([])
     advance(1)
 
-    expect(refused).toEqual(["per_1 at 60000"])
+    expect(refused).toEqual(["per_1 at 600000"])
     expect(presence.watches.size).toBe(0)
     advance(10 * UNATTENDED_MS)
     expect(refused).toHaveLength(1)
   })
 
-  test("a terminal seen before it was asked gives it no more than the minute from when it was asked", () => {
+  test("a terminal seen before it was asked gives it no more than the ten minutes from when it was asked", () => {
     const { presence, refused, watch, advance, now } = setUp()
     terminalSeen(presence, "ses_top", now() - 5_000)
     watch()
 
     advance(UNATTENDED_MS)
 
-    expect(refused).toEqual(["per_1 at 60000"])
+    expect(refused).toEqual(["per_1 at 600000"])
   })
 
-  test("a terminal seen while it waits moves the refusal to a minute after that", () => {
+  test("a terminal seen while it waits moves the refusal to ten minutes after that", () => {
     const { presence, refused, watch, advance, now } = setUp()
     watch()
 
     advance(45_000)
     terminalSeen(presence, "ses_top", now())
-    advance(59_999)
+    advance(UNATTENDED_MS - 1)
     expect(refused).toEqual([])
     advance(1)
 
-    expect(refused).toEqual(["per_1 at 105000"])
+    expect(refused).toEqual(["per_1 at 645000"])
   })
 
-  test("waits for as long as a terminal is seen every 15 seconds, then a minute past the last time", () => {
+  test("waits for as long as a terminal is seen every 15 seconds, then ten minutes past the last time", () => {
     const { presence, refused, watch, advance, now, waiting } = setUp()
     watch()
 
@@ -71,11 +71,11 @@ describe("an ask nobody answers", () => {
     const { presence, refused, watch, advance, now } = setUp()
     watch()
 
-    advance(30_000)
+    advance(300_000)
     terminalSeen(presence, "ses_other", now())
-    advance(30_000)
+    advance(300_000)
 
-    expect(refused).toEqual(["per_1 at 60000"])
+    expect(refused).toEqual(["per_1 at 600000"])
   })
 
   test("a sighting never moves back in time", () => {
@@ -112,8 +112,8 @@ describe("an ask nobody answers", () => {
 
     expect(waiting()).toBe(1)
     expect(presence.watches.size).toBe(1)
-    advance(40_000)
-    expect(refused).toEqual(["per_1 at 60000"])
+    advance(UNATTENDED_MS - 20_000)
+    expect(refused).toEqual(["per_1 at 600000"])
   })
 
   test("each ask is watched on its own, and an ask refused can be watched again", () => {
@@ -122,13 +122,13 @@ describe("an ask nobody answers", () => {
     advance(10_000)
     watch("per_2", "ses_elsewhere")
 
-    advance(50_000)
-    expect(refused).toEqual(["per_1 at 60000"])
+    advance(UNATTENDED_MS - 10_000)
+    expect(refused).toEqual(["per_1 at 600000"])
     watch("per_1")
     advance(10_000)
-    expect(refused).toEqual(["per_1 at 60000", "per_2 at 70000"])
-    advance(50_000)
-    expect(refused).toEqual(["per_1 at 60000", "per_2 at 70000", "per_1 at 120000"])
+    expect(refused).toEqual(["per_1 at 600000", "per_2 at 610000"])
+    advance(UNATTENDED_MS - 10_000)
+    expect(refused).toEqual(["per_1 at 600000", "per_2 at 610000", "per_1 at 1200000"])
   })
 
   test("an ask stopped from inside its own refusal leaves nothing behind", () => {

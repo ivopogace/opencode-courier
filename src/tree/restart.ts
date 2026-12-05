@@ -16,7 +16,7 @@ export const pastGrace = (at: number, now: number, booted: number) => now - Math
 
 export async function cutOffBefore(ports: { readonly session: Pick<WatchPorts["session"], "get" | "context"> }, sessionID: string, booted: number) {
   const info = await ports.session.get({ sessionID }).catch(() => undefined)
-  if (!info || !busy(info.time) || !(millis(info.time.busy ?? info.time.updated) < booted)) return undefined
+  if (!info || !busy(info.time) || millis(info.time.busy ?? info.time.updated) >= booted) return undefined
   const messages = await ports.session.context({ sessionID }).catch((): Messages => [])
   const at = cutOffAt(messages, info.time)
   return at === undefined ? undefined : { at, messages }

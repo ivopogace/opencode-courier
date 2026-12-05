@@ -137,19 +137,18 @@ async function requestsGone(ports: PersonPorts, state: PersonState, sessionID: s
   const listed = await listEverywhere([...ports.permissions()], sessionID)
   if (listed.some((found) => "error" in found)) return
   const pending = new Set(listed.flatMap((found) => found.requests.map((request) => request.id)))
-  for (const { ask } of held) {
-    if (pending.has(ask.id)) continue
+  const gone = held.filter(({ ask }) => !pending.has(ask.id))
+  for (const { ask } of gone) {
     stopWatching(state.presence, ask.id)
     state.waiting.delete(ask.id)
-    await withdrawMirror(portsThrough(ports), ask.id)
   }
+  await Promise.all(gone.map(({ ask }) => withdrawMirror(portsThrough(ports), ask.id)))
 }
 
 async function sessionDeleted(ports: PersonPorts, state: PersonState, sessionID: string) {
-  for (const { ask } of mirrorsOf(sessionID)) {
-    if (ask.asks === "permission") stopWatching(state.presence, ask.id)
-    await withdrawMirror(portsThrough(ports), ask.id)
-  }
+  const held = mirrorsOf(sessionID)
+  for (const { ask } of held) if (ask.asks === "permission") stopWatching(state.presence, ask.id)
+  await Promise.all(held.map(({ ask }) => withdrawMirror(portsThrough(ports), ask.id)))
 }
 
 function routeCreated(ports: PersonPorts, state: PersonState, event: FormCreated) {

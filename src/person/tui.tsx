@@ -36,7 +36,10 @@ function announcesAsk(details: { readonly type: string; readonly data?: unknown 
   return metadata?.source === "courier" && typeof metadata.asks === "string"
 }
 
-const mirrored = (ask: Ask) => (ask.kind === "permission" ? ask.request.mirrored : ask.kind === "question" ? ask.question.mirrored : false) === true
+function mirrored(ask: Ask) {
+  if (ask.kind === "permission") return ask.request.mirrored === true
+  return ask.kind === "question" && ask.question.mirrored === true
+}
 
 export const opensByItself = (ask: Ask, openSessionID: string, top?: string) =>
   ask.kind !== "form" && ask.session.depth > 0 && ask.session.sessionID !== openSessionID && !(openSessionID === top && mirrored(ask))

@@ -193,7 +193,7 @@ export async function withdrawMirror(ports: MirrorPorts | undefined, askID: stri
 export const mirrorsOf = (sessionID: string) => [...mirrors.asks.values()].filter((mirror) => mirror.ask.sessionID === sessionID || mirror.ask.top === sessionID)
 
 async function shownIn(top: string) {
-  await Promise.all([...mirrors.asks.values()].map((mirror) => (mirror.ask.top === top ? mirror.showing : undefined)))
+  await Promise.all([...mirrors.asks.values()].flatMap((mirror) => (mirror.ask.top === top && mirror.showing ? [mirror.showing] : [])))
 }
 
 export async function mirrorSettled(formID: string, top: string) {

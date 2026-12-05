@@ -336,8 +336,8 @@ export async function noticeCutOff(ports: QuestionPorts) {
       lineageIn(roster, asked.sessionID).length > 0
     if (!current) {
       shared.questions.delete(asked.requestID)
-      work.push(withdrawMirror(ports, asked.requestID))
       work.push(
+        withdrawMirror(ports, asked.requestID),
         ports.storage
           .remove(keyOf(asked.requestID))
           .catch((error: unknown) => ports.log(`courier question: could not drop ${asked.requestID}: ${String(error)}`)),
@@ -346,8 +346,8 @@ export async function noticeCutOff(ports: QuestionPorts) {
     }
     if (!known) shared.questions.set(asked.requestID, { ...asked })
     kept++
-    work.push(showQuestion(ports, known ?? asked, true))
     work.push(
+      showQuestion(ports, known ?? asked, true),
       tellCutOff(ports, known ?? asked, "restarted").catch((error: unknown) =>
         ports.log(`courier question: could not tell ${asked.top} about ${asked.requestID}: ${String(error)}`),
       ),

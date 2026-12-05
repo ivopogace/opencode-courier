@@ -16,8 +16,7 @@ const startedBy = (metadata: unknown) => {
 }
 
 async function ownEntries(ports: ForkPorts, sessionID: string) {
-  const entries = ports.session.instructions?.entry
-  if (!entries) return []
+  const entries = ports.session.instructions.entry
   try {
     return (await entries.list({ sessionID })).map((entry) => entry.key).filter((key) => OWN_KEYS.has(key))
   } catch (error) {
@@ -43,11 +42,11 @@ async function tellFork(ports: ForkPorts, seen: Set<string>, sessionID: string) 
   const [keys, started] = await Promise.all([ownEntries(ports, sessionID), hasChildren(ports, originalID)])
   if (parentID === undefined && !keys.length && !started) return false
   if (!claim(seen, `fork/${sessionID}`)) return false
-  const entries = ports.session.instructions?.entry
+  const entries = ports.session.instructions.entry
   await Promise.all(
     keys.map((key) =>
       entries
-        ?.remove({ sessionID, key })
+        .remove({ sessionID, key })
         .catch((error: unknown) => ports.log(`courier fork: the ${key} entry of ${sessionID} could not be removed, so the fork still reads it: ${String(error)}`)),
     ),
   )

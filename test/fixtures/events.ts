@@ -3,6 +3,7 @@ import type { FormField } from "../../src/person/ports.js"
 import type { PermissionAsked, PermissionReplied } from "../../src/person/permission.js"
 import { createPresence, type Clock } from "../../src/person/presence.js"
 import { fakeClock } from "./clock.js"
+import { fakeInstructions } from "./instructions.js"
 import type { WatchPorts } from "../../src/tree/ports.js"
 
 export const request = { id: "per_1", sessionID: "ses_child", action: "shell", resources: ["git push"], save: ["git push*"] }
@@ -42,6 +43,7 @@ export function fakePorts(streams: unknown[][] = [], pending: PermissionAsked["d
       },
     },
     session: {
+      instructions: fakeInstructions().instructions,
       synthetic: async (input: unknown) => {
         sent.push(input)
         return { id: "msg_1" }

@@ -7,6 +7,7 @@ import { cleanup, findGit, GIT_ENV, GIT_LOCATIONS, headOf, inspectWorktree, MAX_
 import type { CleanupPorts, RosterEntry, WorktreeState } from "../src/tree/ports.js"
 import { cleanupText, keepReason } from "../src/tree/text.js"
 import { childStore, reverseKey, rosterKey } from "../src/tree/store.js"
+import { withInstructions } from "./fixtures/instructions.js"
 
 const clean: WorktreeState = { changes: [], commits: [] }
 
@@ -17,6 +18,7 @@ function fakePorts(state: WorktreeState | "gone" = clean) {
   const ports: CleanupPorts = {
     projectID: "proj_plugin",
     now: () => 1_000,
+    session: withInstructions(),
     storage: {
       get: async (key) => store.get(key) as any,
       set: async (key, value) => void store.set(key, value),

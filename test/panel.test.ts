@@ -1,3 +1,4 @@
+import { withInstructions } from "./fixtures/instructions.js"
 import { describe, expect, test } from "bun:test"
 import { cancelScheduled, schedule, scheduledFor, type LaterPorts } from "../src/scheduling/index.js"
 import { DEFAULT_LIMITS, type RosterEntry } from "../src/tree/domain.js"
@@ -42,6 +43,7 @@ function fakePorts(
         return { id: sessionID, title, cost, ...(parentID ? { parentID } : {}), ...(outcome ? { outcome } : {}), location: { directory: "/repo" }, time: { created: 1, updated, ...(idle !== undefined ? { idle } : {}), ...(archived !== undefined ? { archived } : {}) } }
       },
       context: async ({ sessionID }: { sessionID: string }) => known(sessionID).messages ?? [],
+      ...withInstructions(),
       interrupt: async (input: { sessionID: string }) => {
         calls.push({ method: "interrupt", input })
         return { interrupted: known(input.sessionID).idle === undefined }
@@ -477,6 +479,7 @@ async function registered(sessions: Record<string, Session>) {
   let next = 0
   const later = { storage: ports.storage, session: ports.session, now: () => 1_000, newID: () => `later_${++next}`, log: () => {} } as unknown as LaterPorts
   const cleanup: CleanupPorts = {
+    session: withInstructions(),
     storage: ports.storage,
     worktree: { remove: async (input: unknown) => void calls.push({ method: "remove", input }) } as unknown as CleanupPorts["worktree"],
     projectID: "prj",

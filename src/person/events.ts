@@ -6,7 +6,7 @@ import { reportForm, reportFormSettled, type FormCreated, type FormSettled } fro
 import { listEverywhere, refuseUnattended, type PermissionAsked, type PermissionReplied } from "./permission.js"
 import { topOf, type PersonPorts, type PersonState } from "./ports.js"
 import { refusedUnattended, stopWatching, watchUnattended } from "./presence.js"
-import { eventsFollowed, eventsLeft, formShown, formsMayHaveBeenMissed, locationClosing } from "./question/index.js"
+import { isQuestionForm, portsThrough, questionAsked, questionCallFailed, questionCancelled, questionReplied, relayOpenQuestions } from "./question/index.js"
 import { permissionNotice, permissionSettledNotice } from "./text.js"
 
 function watchRequest(ports: PersonPorts, state: PersonState, request: PermissionAsked["data"], top: string) {
@@ -74,30 +74,51 @@ export async function relayPending(ports: PersonPorts, state: PersonState) {
   await Promise.all([...sessions].map(relay))
 }
 
-const PERSON_TYPES = ["permission.asked", "permission.replied", "form.created", "form.replied", "form.cancelled", "location.shutdown"] as const satisfies readonly EventType[]
+const PERSON_TYPES = ["permission.asked", "permission.replied", "form.created", "form.replied", "form.cancelled", "session.tool.failed"] as const satisfies readonly EventType[]
+
+type QuestionForm = Parameters<typeof questionAsked>[1]
+
+type CallFailed = { readonly data: Parameters<typeof questionCallFailed>[1] }
+
+function failedCall(ports: PersonPorts, event: CallFailed) {
+  const questions = portsThrough(ports)
+  return questions && questionCallFailed(questions, event.data)
+}
+
+function routeCreated(ports: PersonPorts, state: PersonState, event: FormCreated) {
+  if (!isQuestionForm(event.data.form)) return reportForm(ports, state, event)
+  const questions = claim(state.seen, event.id) ? portsThrough(ports) : undefined
+  return questions && questionAsked(questions, event.data.form as unknown as QuestionForm)
+}
+
+function routeSettled(ports: PersonPorts, state: PersonState, event: FormSettled & { readonly data: { readonly answer?: Readonly<Record<string, unknown>> } }) {
+  const questions = state.seen.has(event.id) ? undefined : portsThrough(ports)
+  const reported = reportFormSettled(ports, state, event)
+  if (!questions) return reported
+  return Promise.all([reported, event.type === "form.replied" ? questionReplied(questions, event.data) : questionCancelled(questions, event.data)])
+}
 
 function routePerson(ports: PersonPorts, state: PersonState, event: HostEvent) {
   if (event.type === "permission.asked") return reportAsked(ports, state, event as unknown as PermissionAsked)
   if (event.type === "permission.replied") return reportReplied(ports, state, event as unknown as PermissionReplied)
-  if (event.type === "form.created") {
-    formShown(event as unknown as Parameters<typeof formShown>[0])
-    return reportForm(ports, state, event as unknown as FormCreated)
-  }
-  if (event.type === "form.replied" || event.type === "form.cancelled")
-    return reportFormSettled(ports, state, event as unknown as FormSettled)
-  if (event.type === "location.shutdown") {
-    const directory = (event as { location?: { directory?: unknown } }).location?.directory
-    locationClosing(ports.now(), typeof directory === "string" ? directory : undefined)
-  }
+  if (event.type === "form.created") return routeCreated(ports, state, event as unknown as FormCreated)
+  if (event.type === "form.replied" || event.type === "form.cancelled") return routeSettled(ports, state, event as unknown as FormSettled)
+  if (event.type === "session.tool.failed") return failedCall(ports, event as unknown as CallFailed)
   return undefined
+}
+
+async function relayOpen(ports: PersonPorts, state: PersonState) {
+  const questions = portsThrough(ports)
+  await Promise.all([
+    relayPending(ports, state).catch((error: unknown) => ports.log(`courier watch: could not relay pending requests: ${String(error)}`)),
+    questions && relayOpenQuestions(questions).catch((error: unknown) => ports.log(`courier watch: could not relay open questions: ${String(error)}`)),
+  ])
 }
 
 export function personEvents(state: PersonState): EventModule<PersonPorts> {
   return {
     types: PERSON_TYPES,
     handle: (ports, event) => routePerson(ports, state, event),
-    followed: () => (eventsFollowed() ? formsMayHaveBeenMissed : undefined),
-    subscribed: (ports) => relayPending(ports, state).catch((error: unknown) => ports.log(`courier watch: could not relay pending requests: ${String(error)}`)),
-    left: eventsLeft,
+    subscribed: (ports) => relayOpen(ports, state),
   }
 }

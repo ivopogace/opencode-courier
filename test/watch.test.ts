@@ -5,10 +5,8 @@ import { formNotice, formSettledNotice, permissionNotice, permissionSettledNotic
 import { personEvents } from "../src/person/events.js"
 import type { PersonState } from "../src/person/index.js"
 import { asksPermission, type PermissionAsked } from "../src/person/permission.js"
-import { eventsFollowed, shutdownReportedAt } from "../src/person/question/index.js"
 import { open, type Hub, type Member } from "../src/platform/hub.js"
 import { resetHub } from "./fixtures/reset.js"
-import { shared as relayState } from "../src/person/question/shared.js"
 import { send } from "../src/tree/send.js"
 import { awaited, reportOf } from "../src/tree/report.js"
 import { cleanup } from "../src/tree/cleanup.js"
@@ -883,31 +881,6 @@ describe("watchChildren", () => {
     expect(sent.map((notice: any) => notice.description)).toEqual(["Session ses_child ended without a report"])
   })
 
-  test("notes a location's shutdown for the question relay, and one reported without a location for every location", async () => {
-    const watching = new AbortController()
-    const { ports } = fakePorts([
-      [{ id: "evt_s", type: "location.shutdown", location: { directory: "/repo", workspaceID: "ws" } }, failed()],
-    ])
-    await childStore(ports.storage).record(child())
-    ;(ports.session as any).synthetic = async () => (watching.abort(), { id: "msg_1" })
-
-    await watchChildren(ports, fresh(), watching.signal, 1)
-
-    expect(shutdownReportedAt("/repo")).toBe(1_000_000)
-    expect(shutdownReportedAt("/elsewhere")).toBeUndefined()
-    resetHub()
-
-    const again = new AbortController()
-    const second = fakePorts([[{ id: "evt_t", type: "location.shutdown" }, failed()]])
-    await childStore(second.ports.storage).record(child())
-    ;(second.ports.session as any).synthetic = async () => (again.abort(), { id: "msg_1" })
-
-    await watchChildren(second.ports, fresh(), again.signal, 1)
-
-    expect(shutdownReportedAt("/elsewhere")).toBeDefined()
-    resetHub()
-  })
-
   test("subscribes again after the stream ends or breaks, and logs the break", async () => {
     const watching = new AbortController()
     const { ports, logged, subscriptions } = fakePorts([[], []])
@@ -1062,6 +1035,7 @@ describe("the hub's subscriptions: one active, one standby", () => {
   }
 
   const watchingThrough = (hub: Hub) => hub.watchers.map((watcher) => watcher.member)
+  const following = (...members: ReturnType<typeof member>[]) => members.reduce((count, one) => count + one.subscriptions() - one.ended(), 0)
 
   test("one instance gives one subscription and no standby; a second starts the standby, a third neither", async () => {
     resetHub()
@@ -1069,13 +1043,13 @@ describe("the hub's subscriptions: one active, one standby", () => {
     const [a, b, c] = [member("a"), member("b"), member("c")]
     const unloadA = load(opened, a)
     expect(watchingThrough(opened.hub)).toEqual([a.joined])
-    expect(relayState.following).toBe(1)
+    expect(following(a)).toBe(1)
 
     const unloadB = load(opened, b)
     const unloadC = load(opened, c)
     expect(watchingThrough(opened.hub)).toEqual([a.joined, b.joined])
     expect([a.subscriptions(), b.subscriptions(), c.subscriptions()]).toEqual([1, 1, 0])
-    expect(relayState.following).toBe(2)
+    expect(following(a, b, c)).toBe(2)
 
     await unloadC()
     expect(watchingThrough(opened.hub)).toEqual([a.joined, b.joined])
@@ -1085,7 +1059,7 @@ describe("the hub's subscriptions: one active, one standby", () => {
     await unloadB()
     expect(watchingThrough(opened.hub)).toEqual([])
     expect([a.ended(), b.ended()]).toEqual([1, 1])
-    expect(relayState.following).toBe(0)
+    expect(following(a, b, c)).toBe(0)
     resetHub()
   })
 
@@ -1098,23 +1072,20 @@ describe("the hub's subscriptions: one active, one standby", () => {
     const unloadA = load(opened, a, state)
     const unloadB = load(opened, b, state)
     const unloadC = load(opened, c, state)
-    let released = false
-    relayState.shown.set("ses_child call_1", () => (released = true))
 
     const ended = unloadA()
     expect(watchingThrough(opened.hub)).toEqual([b.joined, c.joined])
-    expect(relayState.following).toBe(3)
+    expect(following(a, b, c)).toBe(3)
     await ended
-    expect(relayState.following).toBe(2)
+    expect(following(a, b, c)).toBe(2)
     expect([b.subscriptions(), c.subscriptions()]).toEqual([1, 1])
 
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(c.sent.map((notice: any) => notice.metadata.requestID)).toEqual(["per_1"])
-    expect(released).toBe(false)
 
     await unloadB()
     await unloadC()
-    expect(relayState.following).toBe(0)
+    expect(following(a, b, c)).toBe(0)
     resetHub()
   })
 

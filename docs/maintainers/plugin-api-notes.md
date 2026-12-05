@@ -34,13 +34,13 @@ code handles it.
 ## Events
 
 - **Events reach every location's instance**, with the same id, but only while it is subscribed
-  (`permission.*`, `form.*`, `session.execution.*`). The hub keeps a standby subscription for
-  hand-over and relays pending requests on every (re)subscribe. Where: `src/platform/hub.ts`,
-  `relayPending` in `src/person/events.ts`.
+  (`permission.*`, `form.*`, `session.execution.*`, `session.tool.failed`). The hub keeps a standby
+  subscription for hand-over and relays pending requests and open questions on every (re)subscribe.
+  Where: `src/platform/hub.ts`, `relayOpen` in `src/person/events.ts`.
 - **`subscribe({ types })`** filters the stream, but courier still
   drops other types itself. `server.connected` never reaches a plugin and the adapter does not pass
-  `onActivity`, so the `followed` hooks run at the first event or `CONNECTED_MS`. Where:
-  `src/platform/events.ts`.
+  `onActivity`, so nothing tells a plugin that its subscription is connected: what a module does on
+  a (re)subscribe (`subscribed`) starts as the stream is asked for. Where: `src/platform/events.ts`.
 - **An execution is one busy period**: `session.execution.started`, then one `.succeeded`,
   `.failed` or `.interrupted` (`reason` `user` or `shutdown`) however many prompts were steered in.
   A steer is `inbox.enqueued` (`delivery: "steer"`), `inbox.delivered` at the next step, one
@@ -200,14 +200,29 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
 
 ## The question tool and forms
 
-- **`tool.transform` replaces any tool**, OpenCode's `question` included; a later plugin that
-  replaces it too drops the relay. Where: `src/person/question/relay.ts`.
-- **The relay withdraws a question by interrupting it**: it does not use `ctx.session.form`, which
-  can answer and cancel a form; issue #721 tracks that. So the default export is an Effect plugin
-  that runs the promise plugin through `fromPromise` and wraps `question` with the Effect API, whose
-  `execute` can be interrupted. The relay finds its ports by the `location` object the adapter
-  passes through unchanged. Where: `src/index.ts`,
-  `src/person/question/relay.ts`.
+- **A session's forms are a plugin's to answer** (`ctx.session.form`: `list`, `create`, `get`,
+  `reply`, `cancel`), from any location's instance: the host finds a form in the location that owns
+  its session, and `get`, `reply` and `cancel` only one of the `sessionID` given. A reply is checked
+  against the form's fields and gives the `question` call OpenCode's own result (`content` "User has
+  answered your questions: …", `metadata.answers`). A question's field is `q<index>`: a `string` for
+  one label or the person's own text (`custom: true`), a `multiselect` for a list, no value for no
+  answer. A cancel with a `message` fails only the call, with that message as the model's feedback,
+  and the turn goes on; one without is a dismissal. So courier wraps no tool of OpenCode's, and its
+  default export is a promise plugin. Where: `answerForm` in `src/person/question/answer.ts`.
+- **`form.created` carries the question**: `metadata.kind: "question"`, `metadata.tool`
+  (`messageID` and the call's `id`) and the fields. `form.replied` carries the answer;
+  `form.cancelled` only the form's id, not why. Why is in the `session.tool.failed` that follows for
+  that call id: `error.type` `aborted` with the message "The user dismissed this question", "Tool
+  execution interrupted" (the turn was stopped) or "Interaction cancelled because the location shut
+  down"; `tool.execution` with the cancel's own message. The relay matches the first and the last
+  of these strings (`DISMISSED`, `LOCATION_CLOSED`) and reads any other `aborted` as a stopped turn.
+  `e2e/run.sh`'s `questions-more` and `restart-question` groups fail when one changes; a pin bump
+  re-checks them. Where: `endedBy` in `src/person/question/pure.ts`, `src/person/question/relay.ts`.
+- **No call lists every pending form**: `form.list` takes a session, and asked through another
+  location's instance it boots that session's location. A form's events are missed while no
+  subscription is up, so on every (re)subscribe the relay lists the forms of the roster's sessions
+  that read busy, and reads again each form it holds (`form.get` answers for 10 minutes after a form
+  settles). Where: `relayOpenQuestions` in `src/person/question/relay.ts`.
 - **Forms live in memory**: a restart drops them, and a dismissal kills the call with
   `QuestionTool.CancelledError`, ending the turn as a plain decline does. Where:
   `src/person/question/pure.ts`.
@@ -260,9 +275,10 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
 
 ## Locations
 
-- **A shutdown looks like a dismissal**: a closing location withdraws its forms first, then sends
-  `location.shutdown`. The relay holds a dismissal (`dismissalGraceMs`) to tell them apart. Where:
-  `src/person/question/lifecycle.ts`.
+- **A closing location cancels its forms as a dismissal does**, without a message, then sends
+  `location.shutdown`. The failed call says which it was: "Interaction cancelled because the
+  location shut down" ([the question tool and forms](#the-question-tool-and-forms)). Where:
+  `src/person/question/pure.ts`.
 - **A gone directory answers 404 `LocationNotFoundError`** on routes that boot its location, so a
   `NotFound` tag test for a deleted session matches it too. Where: `isNotFound` in
   `src/platform/json.ts`.
@@ -319,8 +335,8 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
   whatever host the new release is pinned to; a bare name, as `opencode plugin add opencode-courier`
   writes it, is only reported as outdated. The docs install the bare name.
 - **The host's copies run**: `ensurePluginRuntime` (`packages/plugin/src/runtime.ts`) resolves
-  `effect` and `@opencode/plugin*` to OpenCode's own, so the relay's Effects compose only with the
-  host's `effect` version. Where: `package.json`.
+  `effect` and `@opencode/plugin*` to OpenCode's own, so the relay's timers and the tools' schemas
+  run on the host's `effect` version. Where: `package.json`.
 - **The peers stay exact**: a range would install an untested newest match on an older host. Where:
   `package.json`.
 

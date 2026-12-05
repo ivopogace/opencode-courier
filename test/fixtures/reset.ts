@@ -14,13 +14,10 @@ export function resetHub() {
   hub.forms.told.clear()
   hub.forms.settled.clear()
   questions.questions.clear()
+  questions.forms.clear()
+  questions.calls.clear()
   questions.noticed.clear()
-  questions.shown.clear()
   questions.passing.clear()
   questions.answered.clear()
   questions.loaded.clear()
-  questions.following = 0
-  questions.followed = false
-  questions.shutdowns.clear()
-  questions.closingWaiters.clear()
 }

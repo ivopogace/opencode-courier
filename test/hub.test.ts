@@ -23,7 +23,7 @@ import {
   type Timers,
 } from "../src/platform/hub.js"
 import type { QuestionPorts } from "../src/person/question/index.js"
-import { portsAt, questionState, shared as relayState } from "../src/person/question/shared.js"
+import { questionState, shared as relayState } from "../src/person/question/shared.js"
 import { resetHub } from "./fixtures/reset.js"
 import { deliverDue, schedule, type LaterEntry, type LaterPorts } from "../src/scheduling/index.js"
 
@@ -145,8 +145,8 @@ describe("the hub", () => {
     expect(filled).toBe(fresh.questions as never)
     expect(filled.noticed.has("question_1")).toBe(true)
     expect(filled.loaded).toBeInstanceOf(Set)
-    expect(filled.following).toBe(0)
-    expect(filled.followed).toBe(false)
+    expect(filled.forms).toBeInstanceOf(Map)
+    expect(filled.calls).toBeInstanceOf(Map)
     expect(at(registry, "opencode-courier.forms")).toBe(fresh.forms)
     expect(at(registry, "opencode-courier.receiver")).toBe(fresh.receivers)
     for (const name of LEGACY) expect(at(registry, `opencode-courier.${name}`)).toBeDefined()
@@ -241,17 +241,14 @@ describe("the hub", () => {
     hub.forms.settled.add("form_2")
     relayState.noticed.add("question_1")
     relayState.answered.add("question_2")
-    relayState.shutdowns.set("/a", 1)
-    relayState.following = 2
-    relayState.followed = true
+    relayState.forms.set("frm_1", "question_1")
+    relayState.calls.set("ses_a call_1", "question_1")
 
     resetHub()
 
     expect(hub.claimed.size + hub.watched.seen.size + hub.watched.waiting.size + hub.watched.answered.size).toBe(0)
     expect(hub.forms.told.size + hub.forms.settled.size).toBe(0)
-    expect(relayState.noticed.size + relayState.answered.size + relayState.shutdowns.size).toBe(0)
-    expect(relayState.following).toBe(0)
-    expect(relayState.followed).toBe(false)
+    expect(relayState.noticed.size + relayState.answered.size + relayState.forms.size + relayState.calls.size).toBe(0)
     expect(hub.members.size).toBe(1)
     leave()
   })
@@ -1097,28 +1094,6 @@ describe("a leave", () => {
     bound.resolve()
     expect(await settledYet(left)).toBe(true)
     await leaveB()
-  })
-})
-
-describe("the question relay's binding to its member", () => {
-  test("holds the member that joined last at the location, until it leaves, whoever joins there after", async () => {
-    const location = { directory: "/a" }
-    const first = { ...member("/a"), location, questions: { directory: "/a", which: "first" } as unknown as QuestionPorts }
-    const second = { ...member("/a"), location, questions: { directory: "/a", which: "second" } as unknown as QuestionPorts }
-    const leaveFirst = join(first)
-    const firstPorts = portsAt(location)
-    expect(firstPorts()).toBe(first.questions)
-    const leaveSecond = join(second)
-    const secondPorts = portsAt(location)
-    expect(secondPorts()).toBe(second.questions)
-    expect(firstPorts()).toBe(first.questions)
-
-    await leaveFirst()
-    expect(firstPorts()).toBeUndefined()
-    expect(secondPorts()).toBe(second.questions)
-    await leaveSecond()
-    expect(secondPorts()).toBeUndefined()
-    expect(portsAt({ directory: "/a" })()).toBeUndefined()
   })
 })
 

@@ -70,11 +70,11 @@ test("kernel/ imports only kernel/ and platform/json.ts, so any module can use i
   expect(kernel.flatMap(([module, imported]) => imported.filter((name) => !name.startsWith("kernel/") && name !== "platform/json").map((name) => `${module} -> ${name}`))).toEqual([])
 })
 
-test("effect is imported only by person/question/, index.ts, the tools.ts files and the rpc.ts files", () => {
+test("effect is imported only by person/question/, the tools.ts files and the rpc.ts files", () => {
   const importing = [...packages()]
     .filter(([, imported]) => imported.some((name) => name === "effect" || name.startsWith("effect/")))
     .map(([module]) => module)
-    .filter((module) => !module.startsWith("person/question/") && module !== "index" && !/(?:^|\/)(?:tools|rpc)$/.test(module))
+    .filter((module) => !module.startsWith("person/question/") && !/(?:^|\/)(?:tools|rpc)$/.test(module))
   expect(importing).toEqual([])
 })
 

@@ -193,8 +193,9 @@ api_prompt() {
     "$SERVER/api/session/$1/prompt" >/dev/null || echo "  api_prompt: session $1 was not prompted in $SCENARIO" >&2
 }
 dismiss_form() {
-  curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" -X DELETE "$SERVER/api/session/$1/form/$2"
+  curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" -G -X DELETE ${3:+--data-urlencode "message=$3"} "$SERVER/api/session/$1/form/$2"
 }
+question_call() { api "session/$1/message" | jq -c '[.data[] | select(.type == "assistant") | .content[]? | select(.type == "tool" and .name == "question") | .state] | last // empty'; }
 answer_form() { [ "$(person "session/$1/form/$2/reply" "{\"answer\":{\"q0\":$3}}")" = 204 ] && echo true || echo false; }
 ask_question() {
   local out
@@ -337,7 +338,7 @@ WEBHOOK_SECRET=courier-e2e-webhook-secret
 printf '%s\n' "$WEBHOOK_SECRET" >"$WORK/webhook-secret"
 build_plugin
 
-COURIER_TYPES='["form.cancelled","form.created","form.replied","location.shutdown","permission.asked","permission.replied","session.deleted","session.execution.failed","session.execution.interrupted","session.execution.started","session.execution.succeeded","session.inbox.cancelled","session.inbox.delivered","session.inbox.enqueued","session.revert.committed"]'
+COURIER_TYPES='["form.cancelled","form.created","form.replied","permission.asked","permission.replied","session.deleted","session.execution.failed","session.execution.interrupted","session.execution.started","session.execution.succeeded","session.inbox.cancelled","session.inbox.delivered","session.inbox.enqueued","session.revert.committed","session.tool.failed"]'
 
 cat >"$WORK/project/opencode.json" <<EOF
 {
@@ -1337,6 +1338,9 @@ run_questions() {
   check "the child carried on with it and reported back, which woke the parent" \
     "$([ "$(has_text "$parent" 'CHILD GOT [["Hi"]]' 45)" = true ] && [ -n "$(reply_time "$parent" "PARENT WOKE" 45)" ] && echo true || echo false)"
   check "the child's question is no longer shown" "$([ "$(forms_of "$child")" = 0 ] && echo true || echo false)"
+  check "the child's call returned OpenCode's own result for the answer, as when the person answers in its session" \
+    "$(question_call "$child" | jq -r '.status == "completed" and .metadata.answers == [["Hi"]] and (.metadata | has("relayed") | not) and
+      (.content[0].text | startswith("User has answered your questions: \"Which greeting?\"=\"Hi\"."))')"
   check "the parent was told of the question once, and once that the person answered it" \
     "$(question_notes "$parent" "$child" "$request" 'was answered by the person (User has answered your questions: "Which greeting?"="Hi"')"
   check "both notes came with the child's report, in one turn: the parent's model replied to neither before" "$(told_with_report "$parent" "$request" "CHILD GOT")"
@@ -1389,6 +1393,7 @@ run_questions_more() {
     "$(question_notes "$parent" "$child" "$request" "was dismissed in its own session, without an answer")"
   check "the note says the session's turn ended" "$(notices_with "$parent" answered | jq -r '.[0] // "" | contains("answered=\"dismissed\"") and contains("That ends the session") and contains("message it with courier_send")')"
   check "and the asks no longer list it" "$(inbox asks "{\"sessionID\":\"$parent\"}" | jq -r '.output.questions == []')"
+  check "nor was it told as cut off" "$(notices_with "$parent" stopped | jq -r 'length == 0')"
 
   scenario "the child's turn is stopped while its question is open: the question stays the person's to answer, and their answer reaches it as a message"
   ask_question COURIER-QUESTION
@@ -1441,6 +1446,8 @@ run_restart_question() {
   check "the child woke with the answer and carried on" "$(has_text "$parent" 'CHILD GOT [["Hello"]]' 45)"
   check "the parent was told the question was cut off by the restart, with the report" \
     "$(reply_time "$parent" "PARENT WOKE" 45 >/dev/null; notices_with "$parent" restarted | jq -r --arg request "$request" 'length == 1 and (.[0] | contains("request=\"" + $request + "\"") and contains("OpenCode restarted"))')"
+  check "and not as stopped or dismissed: the shutdown's cancel of its form was told from both" \
+    "$([ "$(notices_with "$parent" stopped | jq length)" = 0 ] && [ "$(notices_with "$parent" answered | jq '[.[] | select(contains("answered=\"dismissed\""))] | length')" = 0 ] && echo true || echo false)"
 }
 
 run_probe() {
@@ -1466,8 +1473,8 @@ run_probe() {
   second_child_form=$(form_of "$child" "$child_form" 45)
   check "the child asks again" "$([ -n "$second_child_form" ] && echo true || echo false)"
   second=$(question_of "$child")
-  check "the person answers the child's question through the asks" \
-    "$([ "$(answer_question "$child" "$second" '[["Hi"]]')" = '{"answered":true,"by":"result"}' ] && echo true || echo false)"
+  check "the second question is cancelled in the child's session with a reason, so its call fails and the child carries on" \
+    "$([[ $second == question_* ]] && [ "$(dismiss_form "$child" "$second_child_form" "Not now")" = 204 ] && echo true || echo false)"
   check "the child's failure reached the parent" "$(has_text "$parent" "<courier from=\"$child\" failed=" 45)"
   check "the request's line names the child by its title" "$([ -n "$child_title" ] &&
     jq -e --arg line "$child_title asks for permission" 'index($line) != null' <<<"$(descriptions_with "$parent" asks)" >/dev/null && echo true || echo false)"
@@ -2632,6 +2639,9 @@ run_unattended() {
   check "the question nobody could answer was closed after a minute, not before" \
     "$([ -n "$closed_after" ] && [ "$closed_after" -ge 55 ] && [ "$closed_after" -le 80 ] && echo true || echo false)"
   check "its child was told so, carried on without an answer and reported back" "$(has_text "$asker" "CHILD UNATTENDED" 45)"
+  check "its question call failed with courier's reason, which its model read as the call's error" \
+    "$(question_call "$questioner" | jq -r '.status == "error" and .error.type == "tool.execution" and
+      (.error.message | startswith("Courier closed this question without an answer: nobody answered it, and no terminal had a session of this tree open for a minute."))')"
   question=$(reply_time "$asker" "PARENT WOKE" 45 >/dev/null; notices_with "$asker" asks | jq -r '.[0] // "" | capture("request=\"(?<id>[^\"]+)\"").id // empty')
   check "the parent was told once that courier closed it, and why" \
     "$(notices_with "$asker" answered | jq -r --arg request "$question" 'length == 1 and (.[0] |

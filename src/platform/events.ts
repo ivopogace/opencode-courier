@@ -16,14 +16,10 @@ export type EventType = NonNullable<NonNullable<Parameters<EventPorts["event"]["
 export interface EventModule<P extends EventPorts> {
   readonly types?: readonly EventType[]
   readonly handle?: (ports: P, event: HostEvent) => Promise<unknown> | undefined
-  readonly followed?: () => (() => void) | undefined
   readonly subscribed?: (ports: P) => Promise<void>
-  readonly left?: () => void
 }
 
 export const RESUBSCRIBE_MS = 5_000
-
-export const CONNECTED_MS = 1_000
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -94,42 +90,28 @@ function subscribed<P extends EventPorts>(ports: P, modules: readonly EventModul
   }
 }
 
-async function subscription<P extends EventPorts>(ports: P, modules: readonly EventModule<P>[], signal: AbortSignal, alongside: Set<Promise<void>>, connectedMs: number) {
-  let following = false
+async function subscription<P extends EventPorts>(ports: P, modules: readonly EventModule<P>[], signal: AbortSignal, alongside: Set<Promise<void>>) {
   let events: AsyncIterator<HostEvent> | undefined
-  let first: (() => void)[] = []
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const connected = () => {
-    clearTimeout(timer)
-    for (const run of first.splice(0)) run()
-  }
   const types = typesOf(modules)
   const wanted = types && new Set<string>(types)
   try {
     events = ports.event.subscribe({ signal, ...(types && { types }) })[Symbol.asyncIterator]()
-    first = modules.flatMap((module) => module.followed?.() ?? [])
-    if (first.length > 0) timer = setTimeout(connected, connectedMs)
-    following = true
     subscribed(ports, modules, alongside)
     for await (const event of until(events, signal)) {
-      connected()
       if (wanted && !wanted.has(event.type)) continue
       await handleLogged(ports, modules, event)
     }
   } catch (error) {
     if (!signal.aborted) ports.log(`courier watch: event stream broke: ${String(error)}`)
   } finally {
-    clearTimeout(timer)
-    first = []
-    if (following) for (const module of modules) module.left?.()
     void events?.return?.().catch(() => {})
   }
 }
 
-export async function follow<P extends EventPorts>(ports: P, modules: readonly EventModule<P>[], signal: AbortSignal, retryMs = RESUBSCRIBE_MS, connectedMs = CONNECTED_MS) {
+export async function follow<P extends EventPorts>(ports: P, modules: readonly EventModule<P>[], signal: AbortSignal, retryMs = RESUBSCRIBE_MS) {
   const alongside = new Set<Promise<void>>()
   while (!signal.aborted) {
-    await subscription(ports, modules, signal, alongside, connectedMs)
+    await subscription(ports, modules, signal, alongside)
     if (!signal.aborted) await pause(retryMs, signal)
   }
   await Promise.allSettled(alongside)

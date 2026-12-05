@@ -29,7 +29,7 @@ async function messages(sessionID) {
   }
 }
 
-const forms = async (sessionID) => (await api(`session/${sessionID}/form`)).data
+const forms = async (sessionID) => (await api(`session/${sessionID}/form`)).data.filter((form) => form.metadata?.source !== "courier")
 const toolsOf = (list) => list.flatMap((message) => (message.type === "assistant" ? message.content.filter((part) => part.type === "tool") : []))
 const textOf = (message) =>
   message.type === "assistant" ? message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") : (message.text ?? "")

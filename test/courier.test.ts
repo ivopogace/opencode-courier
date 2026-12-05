@@ -15,7 +15,7 @@ const CHILD_RULES = [
 
 type Call = { method: string; input: any }
 
-const afterLookups = (calls: Call[]) => calls.filter((call) => !["session.get", "agent.get", "model.list", "model.default"].includes(call.method))
+const afterLookups = (calls: Call[]) => calls.filter((call) => !["session.get", "session.context", "agent.get", "model.list", "model.default"].includes(call.method))
 
 type Known = { providerID: string; id: string; variants: string[] }
 const KNOWN: Known[] = [
@@ -571,24 +571,24 @@ describe("spawn", () => {
       )
     })
 
-    test("a variant alone, with a parent whose session names no model, applies to OpenCode's default model, which the parent runs on", async () => {
+    test("a variant alone, with a parent whose session names no model, applies to OpenCode's default model when the parent has not run yet", async () => {
       const { ports, calls, store } = fakePorts({ defaultModel: KNOWN[0] })
 
       const child = await spawn(ports, "ses_parent", { task: "t", variant: "high" })
 
-      expect(calls.map((call) => call.method)).toEqual(["session.get", "model.default", "model.list", "session.create", "session.prompt"])
-      expect(calls[3]!.input).toMatchObject({ model: { providerID: "mock", id: "chat", variant: "high" } })
+      expect(calls.map((call) => call.method)).toEqual(["session.get", "session.context", "model.default", "model.list", "session.create", "session.prompt"])
+      expect(calls[4]!.input).toMatchObject({ model: { providerID: "mock", id: "chat", variant: "high" } })
       expect(child).toMatchObject({ model: "mock/chat#high" })
       expect(store.get(rosterKey("ses_parent", "ses_child"))).toMatchObject({ model: "mock/chat#high" })
     })
 
-    test("a parent whose session names no model runs on OpenCode's default, which its child gets as its own, not as another model", async () => {
+    test("a parent whose session names no model and has not run yet runs on OpenCode's default, which its child gets as its own, not as another model", async () => {
       const { ports, calls, store } = fakePorts({ defaultModel: KNOWN[0] })
 
       const child = await spawn(ports, "ses_parent", { task: "t", model: "mock/chat" })
 
-      expect(calls.map((call) => call.method)).toEqual(["session.get", "model.default", "model.list", "session.create", "session.prompt"])
-      expect(calls[3]!.input).toMatchObject({ model: { providerID: "mock", id: "chat" } })
+      expect(calls.map((call) => call.method)).toEqual(["session.get", "session.context", "model.default", "model.list", "session.create", "session.prompt"])
+      expect(calls[4]!.input).toMatchObject({ model: { providerID: "mock", id: "chat" } })
       expect(child).toEqual({ sessionID: "ses_child", directory: "/repo" })
       expect(store.get(rosterKey("ses_parent", "ses_child"))).not.toHaveProperty("model")
     })
@@ -598,8 +598,46 @@ describe("spawn", () => {
 
       await spawn(ports, "ses_parent", { task: "t" })
 
-      expect(calls.map((call) => call.method)).toEqual(["session.get", "model.default", "session.create", "session.prompt"])
-      expect(calls[2]!.input).toMatchObject({ model: { providerID: "mock", id: "chat" } })
+      expect(calls.map((call) => call.method)).toEqual(["session.get", "session.context", "model.default", "session.create", "session.prompt"])
+      expect(calls[3]!.input).toMatchObject({ model: { providerID: "mock", id: "chat" } })
+    })
+
+    test("a parent whose session names no model, having run, keeps the model its last step ran on, which its child gets, not a newer default", async () => {
+      const ran = { type: "assistant", model: { providerID: "mock", id: "small" } }
+      const { ports, calls, store } = fakePorts({ defaultModel: KNOWN[0], messages: [{ type: "assistant", model: { providerID: "mock", id: "chat", variant: "low" } }, { type: "user" }, ran, { type: "idle" }] })
+
+      const child = await spawn(ports, "ses_parent", { task: "t" })
+
+      expect(calls.map((call) => call.method)).toEqual(["session.get", "session.context", "session.create", "session.prompt"])
+      expect(calls[2]!.input).toMatchObject({ model: { providerID: "mock", id: "small" } })
+      expect(calls[2]!.input.model).not.toHaveProperty("variant")
+      expect(child).toEqual({ sessionID: "ses_child", directory: "/repo" })
+      expect(store.get(rosterKey("ses_parent", "ses_child"))).not.toHaveProperty("model")
+    })
+
+    test("a variant alone applies to the model a model-less parent last ran on, and that run's variant goes with it otherwise", async () => {
+      const ran = { type: "assistant", model: { providerID: "mock", id: "chat", variant: "low" } }
+      const withVariant = fakePorts({ defaultModel: KNOWN[1], messages: [ran] })
+
+      expect(await spawn(withVariant.ports, "ses_parent", { task: "t", variant: "high" })).toMatchObject({ model: "mock/chat#high" })
+      expect(withVariant.calls.find((call) => call.method === "session.create")!.input).toMatchObject({ model: { providerID: "mock", id: "chat", variant: "high" } })
+
+      const without = fakePorts({ defaultModel: KNOWN[1], messages: [ran] })
+      await spawn(without.ports, "ses_parent", { task: "t" })
+      expect(without.calls.find((call) => call.method === "session.create")!.input).toMatchObject({ model: { providerID: "mock", id: "chat", variant: "low" } })
+      expect(without.calls.map((call) => call.method)).not.toContain("model.default")
+    })
+
+    test("a model-less parent whose transcript cannot be read falls back on OpenCode's default", async () => {
+      const { ports, calls } = fakePorts({ defaultModel: KNOWN[0] })
+      ;(ports.session as any).context = async (input: unknown) => {
+        calls.push({ method: "session.context", input })
+        throw new Error("gone")
+      }
+
+      await spawn(ports, "ses_parent", { task: "t" })
+
+      expect(calls.find((call) => call.method === "session.create")!.input).toMatchObject({ model: { providerID: "mock", id: "chat" } })
     })
 
     test("refuses a variant when the caller cannot be read, and when its session names no model and the default cannot be read", async () => {

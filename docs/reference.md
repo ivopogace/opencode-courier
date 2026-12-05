@@ -41,7 +41,7 @@ version in its `package.json`. Every release and its version:
 <!-- compat-table:end -->
 
 OpenCode never checks the version. The plugin loads on any host from 2.0.4 on, but its tools may
-break on another version. The terminal part is tested on OpenCode 2.4.4 only. On a version other
+break on another version. The terminal part is tested on OpenCode 2.4.5 only. On a version other
 than the pinned one, the plugin writes a warning to the server log when it loads
 (`opencode serve --print-logs` shows it).
 
@@ -125,8 +125,8 @@ A child runs on the first model named of: `courier_spawn`'s `model` (`provider/m
 names them: `opencode/gpt-5-nano`), its `agent`'s model, its parent's model. `variant`, OpenCode's
 name for a model's reasoning effort (`low`, `medium`, `high` or whatever the model has; `default` is
 the provider's own), replaces the chosen model's variant. A `model` without a `variant` runs at that
-model's default, not at the parent's variant. A parent whose session names no model runs on
-OpenCode's default; its children are started on it and stay on it if the default changes.
+model's default, not at the parent's variant. A parent naming no model runs on what its last step
+ran on, else OpenCode's default; its children keep that model.
 
 A model OpenCode does not list, or a variant the model lacks, is refused with what is listed, and
 nothing starts. When the listing cannot be read, the choice goes through unchecked, and a wrong one
@@ -234,8 +234,8 @@ replacement.
 
 The parent is not told while the child waits on something: its own children's reports, a permission
 request or question, a scheduled message, or background work of its own (a shell, a subagent). A
-turn stopped by a server shutdown resumes on the next start and is not told. A turn ended by a plain
-permission decline or a dismissed question is told, without a reminder.
+turn stopped by a server shutdown resumes on the next start and is not told. A plain permission
+decline or a dismissed question counts as an interrupt and is not told.
 
 ## A missed wake
 

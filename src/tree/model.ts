@@ -28,7 +28,16 @@ export async function chooseModel(ports: CourierPorts, parentID: string, choice:
 async function parentModel(ports: CourierPorts, parentID: string): Promise<ModelRef | undefined> {
   const session = await ports.session.get({ sessionID: parentID }).catch(() => undefined)
   if (!session) return undefined
-  return session.model ?? (await ports.defaultModel().catch(() => undefined))
+  return session.model ?? (await lastRan(ports, parentID)) ?? (await ports.defaultModel().catch(() => undefined))
+}
+
+async function lastRan(ports: CourierPorts, sessionID: string): Promise<ModelRef | undefined> {
+  const messages = await ports.session.context({ sessionID }).catch(() => [])
+  const last = messages.findLast((message) => message.type === "assistant")
+  if (last?.type !== "assistant") return undefined
+  const model = last.model
+  if (!model) return undefined
+  return { providerID: model.providerID, id: model.id, ...(model.variant !== undefined ? { variant: model.variant } : {}) }
 }
 
 async function inheritedModel(ports: CourierPorts, parent: ModelRef | undefined, agent: string | undefined) {

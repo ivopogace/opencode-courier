@@ -728,6 +728,36 @@ describe("a request shown as a form in the top session", () => {
     expect(clock.waiting()).toBe(1)
   })
 
+  test("a form a client cancels with a message, as opencode run does with one it cannot show, was not shown to the person: the request waits, a terminal still opens its dialog, and the next subscription shows the form again", async () => {
+    const { handle, host, replies, flush, events, ports } = await topForms()
+    await handle(asked())
+    await flush()
+
+    await host.form.cancel({ sessionID: "ses_parent", formID: "frm_1", message: "This non-interactive run cannot ask the user questions" })
+    await flush()
+
+    expect(replies).toEqual([])
+    expect(isMirrored("per_1")).toBe(false)
+    expect(host.waitingIn("ses_parent")).toEqual([])
+
+    await events.subscribed!(ports)
+    await flush()
+    expect(host.waitingIn("ses_parent").map((form) => form.id)).toEqual(["frm_2"])
+    expect(isMirrored("per_1")).toBe(true)
+  })
+
+  test("a cancelled form that can no longer be read counts as dismissed", async () => {
+    const { handle, host, flush } = await topForms()
+    await handle(asked())
+    await flush()
+    host.failing.get = new Error("location busy")
+
+    await host.form.cancel({ sessionID: "ses_parent", formID: "frm_1", message: "cannot show" })
+    await flush()
+
+    expect(isMirrored("per_1")).toBe(true)
+  })
+
   test("nobody answering the form for ten minutes with no terminal refuses the request, and the form goes with it", async () => {
     const { handle, host, replies, flush, clock } = await topForms()
     await handle(asked())

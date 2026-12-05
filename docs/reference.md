@@ -248,18 +248,26 @@ stall.
 ## A child that asks for permission
 
 When a child's tool call needs approval, OpenCode holds it until someone answers in the child's
-session. You answer it: while your terminal has a session of the tree open, the request's dialog
-[opens by itself](#the-asks-inbox), and your answer goes to the child's own request. Courier tells
-the top session of the request, and again once it is settled, in notes that wake nothing: its model
-spends no turn on either. A request from any depth goes to the top; a session in between is not
-told of its children's requests or questions.
+session. You answer it, and your answer goes to the child's own request: in your terminal, where it
+[opens by itself](#the-asks-inbox), or in the form the top session shows. Courier tells the top
+session of the request, and again once it is settled, in notes that wake nothing: its model spends
+no turn on either. A request from any depth goes to the top; a session in between is not told of
+its children's requests or questions.
 
-**With no terminal.** A request that has waited a minute while no terminal had a session of its
+**The form in the top session.** Every relayed permission request and question is also an OpenCode
+form in the tree's top session, named after the child: the desktop app, the web app and OpenCode's
+own terminal prompt ask it there, and it wakes nothing. A request's form offers *Allow once* and
+*Reject*; an answer of your own rejects with that reason. A question's form has the question's
+fields. The first answer counts, and courier withdraws the form once the ask is settled or its
+child is stopped or deleted. Dismissing it leaves the ask waiting, as does `opencode run` in the
+top session, which cancels a form it cannot show.
+
+**With no terminal.** A request that has waited ten minutes while no terminal had a session of its
 tree open is refused with a reason that says so, and the child carries on. A terminal counts while
 it shows a session of the tree with courier's terminal part loaded, which the server learns within
-15 seconds; one on the home screen or in another tree does not, nor does the desktop or web app.
-Allow up front what the children need, or keep a terminal on the tree. While a terminal is seen,
-the request waits as long as you take.
+15 seconds; one on the home screen or in another tree does not, nor does the desktop or web app,
+where the form waits those ten minutes. While a terminal is seen, the request waits as long as you
+take.
 
 **`courier_answer`.** The top session's model calls
 `courier_answer { sessionID, requestID, reply, message? }` only to refuse a request that goes
@@ -289,11 +297,12 @@ setting. Forms of sessions courier did not spawn, such as MCP servers' requests,
 
 ## A child that asks a question
 
-When a child calls OpenCode's `question` tool, its dialog [opens by itself](#the-asks-inbox) like a
-permission request's, and your pick goes to the child, which carries on in the same turn. The top
-session gets a note of the question, from any depth, and one once it is settled; neither wakes it.
-After a minute with [no terminal](#a-child-that-asks-for-permission) the question is closed: its
-call fails with a reason saying so, and the child carries on.
+When a child calls OpenCode's `question` tool, it [opens by itself](#the-asks-inbox) and is a
+[form in the top session](#a-child-that-asks-for-permission) like a permission request, and your
+pick goes to the child, which carries on in the same turn. The top session gets a note of the
+question, from any depth, and one once it is settled; neither wakes it. After ten minutes with
+[no terminal](#a-child-that-asks-for-permission) the question is closed: its call fails with a
+reason saying so, and the child carries on.
 
 The top session's model passes an answer on only when you typed it into the chat, with
 `courier_answer { sessionID, requestID, answers }`: one entry per question, a label, your own text,
@@ -303,7 +312,8 @@ The question stays in the child's session too, and the first answer counts. Dism
 ends the child's turn, and the top session's note of that wakes it.
 
 A question whose call is cut off (the child's turn stopped, a restart) stays answerable and is not
-closed after a minute; your answer reaches the child as a message, which wakes it. Unanswered
+closed; its form stays, shown again after a restart, and your answer reaches the child as a
+message, which wakes it. Unanswered
 questions are kept for up to 14 days, at most the 100 newest, and while their session is in the
 [roster](#roster).
 
@@ -315,8 +325,9 @@ still ask with `courier_send`.
 With a phone registered for OpenCode's notifications, OpenCode treats every child as a top session.
 Courier keeps the phone to the top session's turn ends: a child's turn end is not sent, since its
 parent is told of it. A child's permission request or question is sent titled with the top
-session's title, then the child's, and opens the child's session. Notifications of sessions courier
-did not start go as OpenCode makes them.
+session's title, then the child's, and opens the child's session; the top session's form of it is
+not sent too, unless a restart cut the question off. Notifications of sessions courier did not
+start go as OpenCode makes them.
 
 The top session's own turn end is held while a session it started is still to report: one that
 [owes its report](#a-child-that-ends-without-a-report), was not stopped, and that the top session
@@ -550,7 +561,9 @@ model in between.
 While a session of the tree is open, the dialog of a child's permission request or question opens
 by itself, titled with the child's name, oldest first. It waits while another dialog has the
 keyboard, and `esc` leaves the ask in the list. An ask of the session on screen is left to
-OpenCode's own prompt; forms and the top session's own requests are left to the list.
+OpenCode's own prompt, as is every ask while the top session is on screen, whose prompt is its
+[form](#a-child-that-asks-for-permission); forms and the top session's own requests are left to
+the list.
 
 The list opens with `ctrl+x k` (`<leader>k`), `/asks` (or `/ask`), the palette's "Courier: what
 waits on you", or a click on the footer. The top session's own requests come first, chiefly the

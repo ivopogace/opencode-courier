@@ -38,6 +38,7 @@ export interface Mirror {
   formID?: string
   showing?: Promise<void>
   dismissed?: true
+  unshown?: true
   gone?: true
 }
 
@@ -172,6 +173,7 @@ export function showMirror(ports: MirrorPorts, ask: MirrorAsk) {
 export function showAgain(ports: MirrorPorts, mirror: Mirror) {
   if (mirrors.asks.get(mirror.ask.id) !== mirror || mirror.formID !== undefined || mirror.showing) return mirror.showing ?? Promise.resolve()
   mirror.dismissed = undefined
+  mirror.unshown = undefined
   return create(ports, mirror)
 }
 
@@ -205,18 +207,32 @@ export async function mirrorSettled(formID: string, top: string) {
   return mirror
 }
 
+export async function mirrorCancelled(ports: MirrorPorts | undefined, mirror: Mirror, formID: string) {
+  const found = ports && (await read(ports, mirror.ask.top, formID))
+  if (found?.status === "cancelled" && found.message !== undefined) mirror.unshown = true
+  else mirror.dismissed = true
+}
+
 export const isMirrored = (askID: string) => {
   const mirror = mirrors.asks.get(askID)
   return mirror !== undefined && (mirror.formID !== undefined || mirror.showing !== undefined || mirror.dismissed === true)
 }
 
-type Read = { readonly status: "pending" | "cancelled" | "gone" } | { readonly status: "answered"; readonly answer: MirrorAnswer }
+type Read =
+  | { readonly status: "pending" | "gone" }
+  | { readonly status: "cancelled"; readonly message?: string }
+  | { readonly status: "answered"; readonly answer: MirrorAnswer }
 
-const read = (ports: MirrorPorts, top: string, formID: string) =>
-  ports.session.form.get({ sessionID: top, formID }).then(
-    (form): Read => (form.state.status === "answered" ? { status: "answered", answer: form.state.answer } : { status: form.state.status }),
+function read(ports: MirrorPorts, top: string, formID: string) {
+  return ports.session.form.get({ sessionID: top, formID }).then(
+    ({ state }): Read => {
+      if (state.status === "answered") return { status: "answered", answer: state.answer }
+      if (state.status === "cancelled") return { status: "cancelled", ...(state.message === undefined ? {} : { message: state.message }) }
+      return { status: "pending" }
+    },
     (error: unknown): Read | undefined => (isNotFound(error) ? { status: "gone" } : undefined),
   )
+}
 
 async function reconcile(ports: MirrorPorts, mirror: Mirror, replied: (mirror: Mirror, answer: MirrorAnswer) => Promise<unknown>) {
   if (mirror.showing || mirror.dismissed) return

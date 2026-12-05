@@ -3,7 +3,7 @@ import { claim } from "../platform/bounded.js"
 import type { EventModule, EventType, HostEvent } from "../platform/events.js"
 import { allEntries, lineage, nameOfSession } from "../tree/index.js"
 import { reportForm, reportFormSettled, type FormCreated, type FormSettled } from "./form.js"
-import { decisionOf, isMirror, mirrorSettled, mirrorsOf, permissionFields, reconcileMirrors, showAgain, showMirror, withdrawMirror, type Mirror, type MirrorAnswer } from "./mirror.js"
+import { decisionOf, isMirror, mirrorCancelled, mirrorSettled, mirrorsOf, permissionFields, reconcileMirrors, showAgain, showMirror, withdrawMirror, type Mirror, type MirrorAnswer } from "./mirror.js"
 import { listEverywhere, refuseUnattended, replyForPerson, type PermissionAsked, type PermissionReplied } from "./permission.js"
 import { topOf, type PersonPorts, type PersonState } from "./ports.js"
 import { refusedUnattended, stopWatching, watchUnattended } from "./presence.js"
@@ -164,8 +164,7 @@ async function routeSettled(ports: PersonPorts, state: PersonState, event: FormS
   if (mirror) {
     claim(state.seen, event.id)
     if (event.type === "form.replied") return mirrorAnswered(ports, mirror, event.data.answer ?? {})
-    mirror.dismissed = true
-    return undefined
+    return mirrorCancelled(portsThrough(ports), mirror, event.data.id)
   }
   const questions = state.seen.has(event.id) ? undefined : portsThrough(ports)
   const reported = reportFormSettled(ports, state, event)

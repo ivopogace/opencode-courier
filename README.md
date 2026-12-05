@@ -47,7 +47,8 @@ top session's view. Use it when a child's final answer is all you need. Courier 
 - **Waking an idle session.** A message or a schedule starts a new turn.
 - **Parallel edits.** `isolate: true` gives a child its own git worktree and branch to merge.
 - **Asks reach you.** A child's permission request or question opens in your terminal by itself,
-  named after the child. You answer the child's own request, and no model spends a turn on it.
+  and is a form in the top session for the desktop and web apps. You answer the child's own
+  request, and no model spends a turn on it.
 - **Trees.** A child may start sessions of its own, within limits you set, with no change to
   OpenCode's config.
 
@@ -132,8 +133,9 @@ behaviour: [the reference](docs/reference.md#the-tools).
 
 - **Footer:** `courier 1 waiting on you · 2 running · 1 idle`.
 - **`/courier tree`:** a panel with the tree, its root as the first row. `enter` opens a session, `s` stops it and tells the top session, `q` closes.
-- **Asks:** a child's permission request or question opens its dialog by itself. **`ctrl+x k`** or
-  **`/asks`** lists every ask waiting on you in the tree.
+- **Asks:** a child's permission request or question opens by itself, as the top session's prompt
+  or a dialog in any other session of the tree. **`ctrl+x k`** or **`/asks`** lists every ask
+  waiting on you in the tree.
 
 More: [in the terminal](docs/reference.md#in-the-terminal).
 
@@ -142,7 +144,7 @@ More: [in the terminal](docs/reference.md#in-the-terminal).
 - Keep `opencode service start` running, so sessions can be woken while you are away. Run one
   OpenCode server per data directory ([why](docs/reference.md#two-servers-on-one-data-directory)).
 - Allow up front what the work needs, and the `question` tool if children should ask you. A
-  child's ask waits for you while a terminal has its tree open, and is refused after a minute
+  child's ask waits for you while a terminal has its tree open, and is refused after ten minutes
   without one; the top session's own prompts stall the whole tree (allow `bun run *` or
   `npm run *` and `git`).
 - Choose a web search provider before children search, or the first one shows you a form.

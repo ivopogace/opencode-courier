@@ -39,13 +39,17 @@ describe("e2e/run.sh shards", () => {
     })
   }
 
-  test("four shards weigh about the same", () => {
+  test("four shards weigh about the same, but for the one that holds a group longer than a fair share", () => {
     const script = readFileSync(resolve(root, "e2e/run.sh"), "utf8")
     const weights = new Map(
       [...script.match(/^SUITE="([^"]+)"/m)![1]!.matchAll(/(\S+):(\d+)/g)].map((match) => [match[1]!, Number(match[2])] as const),
     )
     const loads = [1, 2, 3, 4].map((k) => plan({ E2E_SHARD: `${k}/4` }).groups.reduce((sum, group) => sum + weights.get(group)!, 0))
-    expect(Math.max(...loads) - Math.min(...loads)).toBeLessThanOrEqual(Math.max(...loads) * 0.15)
+    const fair = loads.reduce((sum, load) => sum + load, 0) / loads.length
+    const long = Math.max(...weights.values()) > fair
+    const even = long ? loads.toSorted((a, b) => a - b).slice(0, -1) : loads
+    expect(Math.max(...even) - Math.min(...even)).toBeLessThanOrEqual(Math.max(...even) * 0.15)
+    if (long) expect(Math.max(...loads)).toBe(Math.max(...weights.values()))
   })
 
   test("E2E_GROUPS picks groups, in the order of a full run, and refuses an unknown one", () => {

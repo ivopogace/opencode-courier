@@ -88,6 +88,8 @@ kv() { XDG_DATA_HOME=$XDG_DATA_HOME bun "$ROOT/e2e/kv.ts" "$@"; }
 model_requests() { jq -sr --arg session "$1" '[.[] | select(.session == $session)] | length' <(model_log); }
 ASKS_ITSELF="CHILD-ASKS asks permission: shell echo"
 STILL_WAITS="It still waits on you: /asks brings it back."
+OWN_FORM="courier · CHILD-ASKS asks permission"
+OWN_DIALOG="Reject with a reason"
 hides() {
   local gone=false
   for _ in $(seq 1 "$2"); do
@@ -207,6 +209,7 @@ start_server
 echo "OpenCode $("$OPENCODE" --version) on $SERVER"
 
 echo "the server resolves the tui and rpc entrypoints next to dist/index.js"
+printf 3000 >"$WORK/child-delay"
 out=$(prompt "COURIER-TUI")
 parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
 children=$(jq -r 'select(.type == "tool_use" and .part.tool == "courier_spawn" and .part.state.status == "completed") |
@@ -223,6 +226,7 @@ echo "  $result"
 check "one child waits on the person and one has reported, and the summary has no groups field" "$([ "$result" = "$waiting" ] && echo true || echo false)"
 asking=$(for child in $children; do if [ "$(api "session/$child/permission" | jq -r '.data | length')" = 1 ]; then echo "$child"; fi; done | head -1)
 check "the child that asks is found" "$([ -n "$asking" ] && echo true || echo false)"
+printf 0 >"$WORK/child-delay"
 bad=$(rpc summary '{"wrong":1}')
 echo "  $bad"
 check "an input without a session is refused as rpc.invalid_input" "$(jq -r '.type == "rpc.invalid_input"' <<<"$bad")"
@@ -230,14 +234,15 @@ check "an unknown method is rpc.method_not_found" "$(rpc nothing '{}' | jq -r '.
 check "a session that started none has an empty summary" \
   "$(rpc summary "{\"sessionID\":\"$asking\"}" | jq -r '.output == {running: 0, waiting: 0, idle: 0}')"
 
-echo "a child's permission request opens by itself in the TUI on its tree, named after the child"
+echo "a child's permission request is asked once in the TUI on the top session: by OpenCode's own form prompt, named after the child, with no dialog of the courier's over it"
 open_tui tui "$parent"
-check "the request's dialog opens by itself, named after the child, with the answers" \
-  "$([ "$(shows "$ASKS_ITSELF" 60 tui-asks-itself)" = true ] && grep -qF "Allow once" "$WORK/tui-asks-itself.txt" && grep -qF "Reject with a reason" "$WORK/tui-asks-itself.txt" && echo true || echo false)"
+check "the top session's prompt is the form, named after the child, with allow once, reject and an answer of the person's own" \
+  "$([ "$(shows "$ASKS_ITSELF" 60 tui-asks-itself)" = true ] && grep -qF "$OWN_FORM" "$WORK/tui-asks-itself.txt" && grep -qF "Allow once" "$WORK/tui-asks-itself.txt" && grep -qF "Type your own answer" "$WORK/tui-asks-itself.txt" && echo true || echo false)"
+check "the courier's dialog does not open as well" "$(sleep 4; hides "$OWN_DIALOG" 5 tui-asks-single)"
 tmux send-keys -t "$TMUX_SESSION" Escape
-check "Escape closes it, and a toast says how to bring it back" "$(shows "$STILL_WAITS" 10 tui-asks-dismissed)"
-check "the toast goes" "$(hides "$STILL_WAITS" 30 tui-asks-toast-gone)"
-check "and the dialog does not open again by itself" "$(sleep 3; hides "$ASKS_ITSELF" 5 tui-asks-once)"
+check "Escape dismisses the form, and the child's request still waits" \
+  "$([ "$(hides "$ASKS_ITSELF" 10 tui-asks-dismissed)" = true ] && [ "$(api "session/$asking/permission" | jq -r '.data | length')" = 1 ] && echo true || echo false)"
+check "and neither the form nor the dialog opens again by itself" "$(sleep 3; hides "$ASKS_ITSELF" 5 tui-asks-once)"
 echo "the TUI shows the entry in the prompt's footer, and follows the answer"
 check "the footer shows what the RPC gave" "$(shows "courier 1 waiting on you · 1 idle" 60 tui-waiting)"
 echo "  $(footer tui-waiting)"
@@ -366,32 +371,32 @@ tmux send-keys -t "$TMUX_SESSION" C-x k
 check "its key opens the inbox over the prompt, listing the request" \
   "$([ "$(shows "Waiting on you (1)" 20 tui-prompt-inbox)" = true ] && grep -qF "Permission: shell echo courier-asks" "$WORK/tui-prompt-inbox.txt" && echo true || echo false)"
 open_tui tui-inbox "$asker_parent"
-check "in the parent's view the request opens by itself" "$(shows "$ASKS_ITSELF" 60 tui-inbox-itself)"
-tmux send-keys -t "$TMUX_SESSION" Escape
-check "Escape closes it" "$(hides "$ASKS_ITSELF" 10 tui-inbox-dismissed)"
-check "the footer says one waits on the person" "$(shows "courier 1 waiting on you" 60 tui-inbox-footer)"
-check "the toast goes" "$(hides "$STILL_WAITS" 30 tui-inbox-toast-gone)"
-submit "/asks"
-check "/asks typed into the prompt opens the inbox" "$(shows "Waiting on you (1)" 20 tui-inbox-slash)"
-tmux send-keys -t "$TMUX_SESSION" Escape
-check "Escape closes it" "$(hides "Waiting on you" 10 tui-inbox-slash-closed)"
+check "in the parent's view OpenCode's form prompt asks it, and the courier's dialog stays away" \
+  "$([ "$(shows "$OWN_FORM" 60 tui-inbox-itself)" = true ] && sleep 4 && [ "$(hides "$OWN_DIALOG" 5 tui-inbox-single)" = true ] && echo true || echo false)"
 tmux send-keys -t "$TMUX_SESSION" C-x k
-check "its key opens the inbox, listing the request with where it comes from" \
-  "$([ "$(shows "Permission: shell echo courier-asks" 20 tui-inbox-list)" = true ] && grep -qF "Waiting on you (1)" "$WORK/tui-inbox-list.txt" && echo true || echo false)"
+check "its key opens the inbox over the form, listing the request with where it comes from and that the top session shows it" \
+  "$([ "$(shows "Permission: shell echo courier-asks" 20 tui-inbox-list)" = true ] && grep -qF "Waiting on you (1)" "$WORK/tui-inbox-list.txt" &&
+    grep -qF "also a form in the top session" "$WORK/tui-inbox-list.txt" && echo true || echo false)"
 tmux send-keys -t "$TMUX_SESSION" Enter
-check "choosing it opens the same dialog, named after the child" \
-  "$([ "$(shows "$ASKS_ITSELF" 20 tui-inbox-answers)" = true ] && grep -qF "Allow once" "$WORK/tui-inbox-answers.txt" && echo true || echo false)"
+check "choosing it opens the courier's dialog, named after the child, which also offers a standing rule" \
+  "$([ "$(shows "$OWN_DIALOG" 20 tui-inbox-answers)" = true ] && grep -qF "$ASKS_ITSELF" "$WORK/tui-inbox-answers.txt" && grep -qF "Always allow" "$WORK/tui-inbox-answers.txt" && echo true || echo false)"
+tmux send-keys -t "$TMUX_SESSION" Escape
+check "Escape goes back to the list" "$([ "$(hides "$OWN_DIALOG" 10 tui-inbox-back)" = true ] && [ "$(shows "Waiting on you (1)" 10 tui-inbox-back-list)" = true ] && echo true || echo false)"
+tmux send-keys -t "$TMUX_SESSION" Escape
+check "Escape closes it, and the form is still the prompt" "$([ "$(hides "Waiting on you" 10 tui-inbox-closed)" = true ] && [ "$(shows "$OWN_FORM" 10 tui-inbox-form-stays)" = true ] && echo true || echo false)"
 check "the request still waits, and the parent's model was not called for it" \
   "$([ "$(api "session/$asker/permission" | jq -r '.data | length')" = 1 ] && [ "$(model_requests "$asker_parent")" = "$asker_requests" ] && echo true || echo false)"
 
-echo "a child's permission request is answered in the dialog that opens by itself, with no turn of the top session's model before or after"
+echo "a child's permission request is answered in the top session's form prompt, with no turn of the top session's model before or after"
 open_tui tui-itself "$asker_parent"
-check "the request opens by itself in a TUI opened on the parent" \
-  "$([ "$(shows "$ASKS_ITSELF" 60 tui-itself)" = true ] && grep -qF "Allow once" "$WORK/tui-itself.txt" && echo true || echo false)"
+check "the form is the prompt of a TUI opened on the parent, Allow once first" \
+  "$([ "$(shows "$OWN_FORM" 60 tui-itself)" = true ] && grep -qF "1. Allow once" "$WORK/tui-itself.txt" && echo true || echo false)"
 tmux send-keys -t "$TMUX_SESSION" Enter
 for _ in $(seq 1 30); do [ "$(api "session/$asker/permission" | jq -r '.data | length')" = 0 ] && break; sleep 1; done
 check "Allow once answers the child's own request" "$([ "$(api "session/$asker/permission" | jq -r '.data | length')" = 0 ] && echo true || echo false)"
-check "the dialog closes" "$(hides "$ASKS_ITSELF" 10 tui-itself-closed)"
+check "the form closes, and the footer is back" "$([ "$(hides "$OWN_FORM" 10 tui-itself-closed)" = true ] && [ "$(shows "courier " 30 tui-itself-footer)" = true ] && echo true || echo false)"
+submit "/asks"
+check "/asks typed into the prompt says nothing waits" "$(shows "Nothing in this courier tree waits on you." 20 tui-inbox-slash)"
 settled_notices() {
   api "session/$asker_parent/message" | jq -r '[.data[] | select(.type == "synthetic") | .text | select(contains(" answered=\"once\""))] | length'
 }
@@ -437,9 +442,10 @@ echo "  $inbox"
 check "the asks list every session and the third child's request, uncut" \
   "$(jq -r --arg third "$third" '.sessions == 3 and .permissions == [$third] and .truncated == null' <<<"$inbox")"
 open_tui tui-past "$asker_parent"
-check "the third child's request opens by itself" "$(shows "$ASKS_ITSELF" 60 tui-past-itself)"
+check "the third child's request, whose form the opencode run prompt above cancelled unshown, opens by itself in the courier's dialog" \
+  "$([ "$(shows "$ASKS_ITSELF" 60 tui-past-itself)" = true ] && grep -qF "$OWN_DIALOG" "$WORK/tui-past-itself.txt" && echo true || echo false)"
 tmux send-keys -t "$TMUX_SESSION" Escape
-check "Escape closes it" "$(hides "$ASKS_ITSELF" 10 tui-past-dismissed)"
+check "Escape closes it, and a toast says how to bring it back" "$([ "$(shows "$STILL_WAITS" 10 tui-past-toast)" = true ] && [ "$(hides "$ASKS_ITSELF" 10 tui-past-dismissed)" = true ] && echo true || echo false)"
 check "the footer says one waits on the person, and counts the two idle" "$(shows "courier 1 waiting on you · 2 idle" 60 tui-past)"
 check "the toast goes" "$(hides "$STILL_WAITS" 30 tui-past-toast-gone)"
 echo "  $(footer tui-past)"

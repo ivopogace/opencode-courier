@@ -133,21 +133,51 @@ through `ctx.session.form`; it wraps no tool. The host facts are in
   the tool: the `call` it left on the shared `Question` answers and closes it, and a form of that
   session is not relayed a second time.
 
+## The form in the top session
+
+`person/mirror.ts` shows each relayed ask as a form of courier's own in the tree's top session, so
+OpenCode's clients ask it where the person is. The host facts are in
+[plugin-api-notes.md](plugin-api-notes.md#a-plugins-own-form).
+
+- **Shown.** `reportAsked` (a permission request) and `questionAsked` (a question) call
+  `showMirror`, once per ask, through the question ports of the instance that saw the event. The
+  form's `metadata` is `{ kind: "question", source: "courier", asks, from, requestID }`, with
+  `stopped: true` for a question whose call was cut off. A request's form is one `decision` field
+  (`once`, `reject`, or the person's own text, a rejection with that reason); a question's has
+  the question's own `q<index>` fields. The registry is process-wide memory (`mirrors`): the ask,
+  its form's id, and whether the person dismissed it.
+- **Answered.** `form.replied` for a registered form goes to `replyForPerson` (the permission
+  domain that lists the request) or `answerFromForm` (the question relay's `deliver`), never to the
+  form relay or the question relay. An answer that cannot be passed on shows the form again.
+- **Withdrawn.** `permission.replied`, the question relay's `drop`, a refusal that finds the
+  request gone, the end of a child's turn that took its request with it and `session.deleted`
+  call `withdrawMirror`, which cancels the form with `WITHDRAWN` as the message.
+- **Cancelled by someone else.** Without a message it is the person's dismissal: the ask waits and
+  no form is shown again. With one, a client that could not show it cancelled it (`opencode run`):
+  the ask counts as not shown, so a terminal's dialog opens for it.
+- **Looked at again** on every (re)subscribe (`reconcileMirrors`): a form that is gone is created
+  again, a missed answer is passed on. After a restart the registry is empty and the host's forms
+  are gone; `noticeCutOff` shows the stored questions again, and no permission request outlives
+  a restart.
+- The `asks` RPC marks an ask `mirrored` while its form waits or was dismissed. The terminal part
+  then leaves it to OpenCode's own prompt while the top session is on screen.
+
 ## Asks without a terminal
 
 `person/presence.ts` decides when nobody is there to answer an ask. It keeps, per process, when a
 terminal last read each tree's asks (`terminals`, shared by every copy, keyed by the tree's top),
 and one timer per waiting permission request or question form, held by the copy that saw it asked.
 
-- An ask is refused once `UNATTENDED_MS` has passed since it was asked and since a terminal was
-  last seen on its tree. A timer that fires earlier sets itself again for the rest.
+- An ask is refused once `UNATTENDED_MS`, ten minutes, has passed since it was asked and since a
+  terminal was last seen on its tree, whatever became of its form in the top session. A timer that
+  fires earlier sets itself again for the rest.
 - The `asks` RPC marks the top as seen. The terminal part calls it for the open session every
   `WATCH_MS`, also while a dialog is open, so an ask the person is looking at is never refused.
 - A permission request is refused through the permission domain that lists it, with `UNATTENDED`;
   the `permission.replied` that follows sends the top its note, which names the refusal because the
   request id is in `refused`. A question is closed by cancelling its form with
   `UNATTENDED_QUESTION` as the message, so the child's call fails with it and the child carries on;
-  a cancel that fails while the form still waits is tried again a minute later. A question whose
+  a cancel that fails while the form still waits is tried again after another `UNATTENDED_MS`. A question whose
   call was cut off has no timer: closing it would wake a stopped session.
 - A question dismissed in the child's own session ends the child's turn as a stop by the person,
   which the tree tells nobody. Its settled note, like a failed call's, is therefore the one

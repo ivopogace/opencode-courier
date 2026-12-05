@@ -35,8 +35,7 @@ export type Synced = "put" | "unchanged" | "removed" | "absent" | "skipped"
 const inTurn = new Map<string, Promise<unknown>>()
 
 export function syncStanding(ports: StandingPorts, parentID: string): Promise<Synced> {
-  const entries = ports.session?.instructions?.entry
-  if (!entries) return Promise.resolve("skipped")
+  const entries = ports.session.instructions.entry
   const before = inTurn.get(parentID) ?? Promise.resolve()
   const run = before.then(() => sync(ports, parentID, entries))
   const done = run.finally(() => {
@@ -46,7 +45,7 @@ export function syncStanding(ports: StandingPorts, parentID: string): Promise<Sy
   return run
 }
 
-type Entries = NonNullable<NonNullable<StandingPorts["session"]>["instructions"]>["entry"]
+type Entries = StandingPorts["session"]["instructions"]["entry"]
 
 async function sync(ports: StandingPorts, parentID: string, entries: Entries): Promise<Synced> {
   try {

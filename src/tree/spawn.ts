@@ -157,8 +157,7 @@ async function nameBoth(ports: CourierPorts, child: RosterEntry, depth: number) 
 }
 
 async function nameRole(ports: CourierPorts, sessionID: string, depth: number) {
-  const entries = ports.session.instructions?.entry
-  if (!entries) return false
+  const entries = ports.session.instructions.entry
   try {
     await entries.put({ sessionID, key: ROLE_KEY, value: rolePart(depth, ports.limits) })
     return true

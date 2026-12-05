@@ -19,6 +19,7 @@ import {
   relativeDirectoryRefusal,
   spawnText,
 } from "../src/tree/text.js"
+import { withInstructions } from "./fixtures/instructions.js"
 
 type Call = { method: string; input: any }
 
@@ -70,6 +71,7 @@ function fakePorts(
       }),
     },
     session: {
+      ...withInstructions(),
       create: record("session.create", (input) => ({ id: "ses_child", location: { directory: input.location?.directory ?? overrides.directory ?? own } })),
       prompt: record("session.prompt", () => ({ id: "msg_1" })),
       synthetic: record("session.synthetic", () => ({ id: "msg_2" })),

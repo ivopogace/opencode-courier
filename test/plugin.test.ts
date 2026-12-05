@@ -9,6 +9,7 @@ import { SKILL_CONTENT, SKILL_DESCRIPTION } from "../src/skill.js"
 import { builtVersions } from "../src/platform/version.js"
 import type { QuestionPorts } from "../src/person/question/index.js"
 import { shared as relayState } from "../src/person/question/shared.js"
+import { withInstructions } from "./fixtures/instructions.js"
 
 const cleanups: Array<() => unknown> = []
 afterEach(async () => {
@@ -63,6 +64,7 @@ async function setUp(
     location: { directory: "/repo", project: { id: "proj_1" } },
     model: { list: async () => ({ data: [] }), default: async () => ({ data: null }) },
     session: {
+      ...withInstructions(),
       create: record("session.create", { id: "ses_child", location: { directory: "/repo" } }),
       prompt: record("session.prompt", { id: "msg_1" }),
       synthetic: record("session.synthetic", { id: "msg_2" }),
@@ -660,7 +662,7 @@ test("its context hook, with the limits from the options, leaves a child at maxD
   expect(Object.keys(event.tools)).toEqual(["courier_send", "courier_tree", "courier_later", "courier_cancel"])
   expect(Object.keys(above.tools)).toEqual([...tools.keys()])
   expect(Object.keys(above.tools)).toHaveLength(8)
-  expect(event.system).toEqual([{ type: "text", text: rolePart(1, { ...DEFAULT_LIMITS, maxDepth: 1 }) }])
+  expect(event.system).toEqual([])
   await expect(tools.get("courier_spawn").execute({ task: "t" }, { sessionID: "ses_child" })).rejects.toThrow(
     `courier_spawn failed: ${depthRefusal(1, 1)}`,
   )

@@ -11,6 +11,7 @@ import { subtree, tree } from "../src/tree/subtree.js"
 import { cleanup } from "../src/tree/cleanup.js"
 import { panel } from "../src/tree/panel.js"
 import { send } from "../src/tree/send.js"
+import { withInstructions } from "./fixtures/instructions.js"
 
 type Call = { method: string; input: any }
 
@@ -37,6 +38,7 @@ async function fixture(options: { idle?: string[]; missing?: string[]; failing?:
     }),
   }
   const session = {
+    ...withInstructions(),
     interrupt: async (input: any) => {
       calls.push({ method: "interrupt", input })
       if (options.missing?.includes(input.sessionID)) throw { _tag: "Session.NotFoundError", sessionID: input.sessionID }
@@ -76,7 +78,7 @@ async function fixture(options: { idle?: string[]; missing?: string[]; failing?:
     storage,
     projectID: "proj",
     now: () => 5_000,
-    worktree: { remove: async (input: any) => void removed.push(input) },
+    session: withInstructions(), worktree: { remove: async (input: any) => void removed.push(input) },
     inspect: async (directory: string) => (options.inspect ? options.inspect(directory) : { changes: [], commits: [] }),
   }
   const ports = { courier, later, cancelScheduled: (sessionID: string) => cancelScheduled(later, sessionID), cleanup: cleanupPorts } as unknown as StopPorts & { readonly later: LaterPorts }

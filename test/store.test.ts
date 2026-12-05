@@ -5,6 +5,7 @@ import type { RosterStorage } from "../src/tree/ports.js"
 import { pruneExpired } from "../src/tree/roster.js"
 import { standingRows } from "../src/tree/standing.js"
 import { childStore, wakeStore } from "../src/tree/store.js"
+import { withInstructions } from "./fixtures/instructions.js"
 
 function loggingStorage() {
   const store = new Map<string, string>()
@@ -105,7 +106,7 @@ test("a group/ entry in storage is not read and not removed", async () => {
 
   expect(await standingRows(watched, "ses_parent", Date.now())).toHaveLength(2)
   await pruneExpired(watched, Date.now(), () => false)
-  const ports = { storage: watched, worktree: { remove: async () => {} }, projectID: "prj", inspect: async () => undefined, now: Date.now }
+  const ports = { session: withInstructions(), storage: watched, worktree: { remove: async () => {} }, projectID: "prj", inspect: async () => undefined, now: Date.now }
   expect(await cleanup(ports, "ses_parent", { sessionID: "ses_other" })).toEqual({ sessionID: "ses_other", directory: "/repo", outcome: "forgotten" })
   await forgetChild(watched, "ses_parent", "ses_child")
 

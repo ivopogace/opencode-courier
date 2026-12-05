@@ -9,10 +9,9 @@ interface Fake {
   readonly original?: string
   readonly entries?: Record<string, string>
   readonly stored?: Record<string, unknown>
-  readonly instructions?: false
 }
 
-function forkPorts({ metadata, original = "ses_orig", entries = {}, stored = {}, instructions }: Fake = {}) {
+function forkPorts({ metadata, original = "ses_orig", entries = {}, stored = {} }: Fake = {}) {
   const store = new Map(Object.entries(stored))
   const held = new Map(Object.entries(entries))
   const calls: string[] = []
@@ -42,7 +41,7 @@ function forkPorts({ metadata, original = "ses_orig", entries = {}, stored = {},
         sent.push(input)
         return { id: "msg_fork" }
       },
-      ...(instructions === false ? {} : { instructions: { entry } }),
+      instructions: { entry },
     },
     log: (message: string) => void logged.push(message),
   } as unknown as ForkPorts
@@ -93,16 +92,16 @@ describe("the fork hook", () => {
     expect(sent[0].text).not.toContain("The brief above")
   })
 
-  test("a fork of a session in between is told both, and a parent is known by its roster alone", async () => {
+  test("a fork of a session in between is told both, and a parent is known by its roster alone, with no entry to remove", async () => {
     const both = forkPorts({ metadata: { courier: { parentID: "ses_parent" } }, entries: { [ROLE_KEY]: "r", [STANDING_KEY]: "s" } })
-    const roster = forkPorts({ instructions: false, stored: { "roster/ses_orig/ses_kid": child } })
+    const roster = forkPorts({ stored: { "roster/ses_orig/ses_kid": child } })
 
     expect(await onFork(both.ports, new Set(), { sessionID: "ses_fork" })).toBe(true)
     expect(await onFork(roster.ports, new Set(), { sessionID: "ses_fork" })).toBe(true)
 
     expect(both.sent[0].text).toBe(envelope("courier", forkNotice("ses_orig", "ses_parent", true), { notice: "fork", of: "ses_orig" }))
     expect(roster.sent[0].text).toBe(envelope("courier", forkNotice("ses_orig", undefined, true), { notice: "fork", of: "ses_orig" }))
-    expect(roster.calls).toEqual([])
+    expect(roster.calls).toEqual(["list ses_fork"])
   })
 
   test("a fork of a session outside any tree has nothing removed and nothing sent", async () => {

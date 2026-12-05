@@ -29,6 +29,7 @@ import { follow, watchFromHub } from "../src/platform/events.js"
 import { isScheduled } from "../src/scheduling/index.js"
 import { asksQuestion } from "../src/person/question/index.js"
 import { asked, child, fakePorts, fresh, replied, request, settled, shown } from "./fixtures/events.js"
+import { withInstructions } from "./fixtures/instructions.js"
 
 const outside = waitsOn(asksPermission, asksQuestion, isScheduled)
 
@@ -193,7 +194,7 @@ const enqueued = (id: string, inboxID: string, type: string, sessionID = "ses_ch
 const succeeded = (id: string, created: number, sessionID = "ses_child") => sessionEvent("session.execution.succeeded", id, created, sessionID)
 
 function sendFrom(ports: WatchPorts, from: string, to: string, now: number, status: "done" | "blocked" | "none" = "done") {
-  const courier = { session: { synthetic: async () => ({ id: "msg_r" }) }, storage: ports.storage, now: () => now } as unknown as CourierPorts
+  const courier = { session: { synthetic: async () => ({ id: "msg_r" }), ...withInstructions() }, storage: ports.storage, now: () => now } as unknown as CourierPorts
   return send(courier, from, { sessionID: to, message: "done", ...(status === "none" ? {} : { status }) })
 }
 
@@ -1602,7 +1603,7 @@ describe("the fan-up of text typed into a spawned session", () => {
       async function cleanedUp(texts?: Record<string, string>) {
         const made = await passed(texts)
         await made.children.settled("ses_leaf", "report", 700, "done")
-        const cleanupPorts = { storage: made.ports.storage, worktree: { remove: async () => {} }, projectID: "prj", inspect: async () => undefined, now: made.ports.now }
+        const cleanupPorts = { session: withInstructions(), storage: made.ports.storage, worktree: { remove: async () => {} }, projectID: "prj", inspect: async () => undefined, now: made.ports.now }
         expect(await cleanup(cleanupPorts, "ses_mid", { sessionID: "ses_leaf" })).toMatchObject({ outcome: "forgotten" })
         expect(await made.children.indexedParent("ses_leaf")).toBeUndefined()
         await made.children.prompted("ses_mid", 800)

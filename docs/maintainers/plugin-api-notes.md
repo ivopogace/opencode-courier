@@ -4,8 +4,8 @@ What the OpenCode V2 plugin API and host do that the plugin works around or reli
 `@opencode/plugin@2.4.5` and OpenCode 2.4.5. Only two kinds are listed: traps no unit or e2e test
 catches, and facts a pin bump must re-check. A trap a test fails on lives in that test. OpenCode's
 source is on the `v2` branch of https://github.com/anomalyco/opencode, each release tagged
-(`v2.4.5`); a host path is given where a pin bump must find the code again. A "since" stays only
-where the plugin branches on an older host. How the modules fit together:
+(`v2.4.5`); a host path is given where a pin bump must find the code again. Each release is pinned
+to one host version, so no trap says since when it holds. How the modules fit together:
 [architecture.md](architecture.md).
 
 Each trap: **its name**, what the host does and what courier does about it, then `Where:` when
@@ -24,6 +24,12 @@ code handles it.
 - **Reading `context.signal` opts into a cooperative stop**: the tool's return becomes its result
   on the person's stop. Courier's tools read only `sessionID`, `id` and `messageID` and never spread
   the context, so a stop interrupts them. Where: `src/*/tools.ts`.
+- **A decline stops the step's other calls**: when one tool call of a step fails with a plain
+  decline or a dismissed question, the host stops the calls still running beside it, each settled
+  as `aborted`, and ends the turn as a stop by the person (`firstFailure` in
+  `packages/core/src/session/runner/step.ts`). `courier_spawn` and `courier_answer` rethrow the
+  person's plain decline of their own permission prompt, so a call the model made in the same step
+  is interrupted with them. A pin bump re-checks it. Where: `src/kernel/tool.ts`.
 
 ## Events
 
@@ -31,7 +37,7 @@ code handles it.
   (`permission.*`, `form.*`, `session.execution.*`). The hub keeps a standby subscription for
   hand-over and relays pending requests on every (re)subscribe. Where: `src/platform/hub.ts`,
   `relayPending` in `src/person/events.ts`.
-- **`subscribe({ types })`** (since `@opencode/plugin@2.2.0`) filters the stream, but courier still
+- **`subscribe({ types })`** filters the stream, but courier still
   drops other types itself. `server.connected` never reaches a plugin and the adapter does not pass
   `onActivity`, so the `followed` hooks run at the first event or `CONNECTED_MS`. Where:
   `src/platform/events.ts`.
@@ -90,6 +96,11 @@ code handles it.
   is delivered at the first step of the session's next turn, whatever starts it; one that arrives
   while a turn runs is taken at that turn's next step, which costs the turn a model call. Where:
   `src/tree/wake.ts`.
+- **A resumed turn keeps queued prompts parked**: the turn a restart picks up again
+  (`resume` with `continued` in `packages/core/src/session/execution.ts`) takes steered items at its
+  next step and leaves `queue` items waiting until it ends. `courier_later` is courier's one `queue`
+  delivery, so a check-in due across a restart is taken after the resumed turn, as after any running
+  turn. Where: `src/scheduling/later.ts`.
 
 ## Is a session running
 
@@ -97,20 +108,35 @@ code handles it.
   switches, moves, archive, reverts, `enqueued` and step boundaries stamp it; a turn's tool and text
   events and its end do not. Where: `src/tree/running.ts`.
 - **`time.idle` and `time.busy`.** `idle` is the last turn's end, never from a shutdown; `busy`
-  (since 2.2.2) the latest execution's start. `busy` after `idle` is running, or at rest after a
-  shutdown (or, before 2.4.5, a plain decline); only the transcript tells which. Where:
-  `src/tree/running.ts`.
-- **The transcript** starts at the last compaction. A turn ends on an `idle` message, or on an
-  `aborted` assistant message (`STEP_INTERRUPTED`) for a shutdown mid-step and, before 2.4.5, a
-  plain decline or a dismissed question (since, those end on the `aborted` message and then an
-  `idle` one); `agent-switched`, `model-switched`, `location-switched` and `shell` are no turn.
-  Where: `endsIdle` in `src/tree/domain.ts`.
+  the latest execution's start, and a stored session no execution has stamped goes by `updated`
+  in its place. `busy` after `idle` is running, or at rest after a shutdown; only the transcript
+  tells which. Where: `src/tree/running.ts`.
+- **The transcript** starts at the last compaction. A turn ends on an `idle` message, which a stop
+  by the person, a plain decline and a dismissed question put right after the `aborted` assistant
+  message (`STEP_INTERRUPTED`) of the step they interrupted. A shutdown mid-step leaves that
+  `aborted` message last, with no `idle` one; `agent-switched`, `model-switched`,
+  `location-switched` and `shell` are no turn. Where: `turnEnd` in `src/tree/domain.ts`.
+- **Only the background service resumes a turn a shutdown stopped**: the server started with
+  `--service` sweeps at boot (`installRestartContinuity` in `packages/server/src/process.ts`, given a
+  `lifecycle` in `packages/cli/src/server-process.ts`), adds a `synthetic` restart notice after the
+  interrupted step and starts the execution again, which stamps `busy`; after ten resumes of one
+  turn it fails it instead (`packages/core/src/session/execution/restart.ts`). A plain `opencode serve`
+  never sweeps: the session stays as the shutdown left it, `busy` after `idle` and no terminal
+  event, until its next prompt. A plugin cannot tell which server it runs in. So a session whose
+  transcript ends on the `aborted` message reads as at rest, its report still owed and its parent
+  not told, and a courier message waiting in it counts as waiting in an idle session: the
+  missed-wake check sends it again unless a later `busy` shows the turn resumed. A closing location
+  unloads its plugins before its executions settle, so an instance sees no `interrupted` event for
+  a shutdown of its own location's sessions; a watch the turn had as `running` then stays so until
+  the session's next turn takes the message. A pin bump re-checks these with the `restart` group of
+  `e2e/run.sh`. Where: `turnEnd` in `src/tree/domain.ts`, `noteInterrupted` in `src/tree/events.ts`,
+  `wakeEnded` and `runsNow` in `src/tree/wake.ts`.
 - **A delivered item stamps nothing until its first step**, so a session about to run can read at
   rest. Where: `src/tree/running.ts`.
 
 ## The idle hook
 
-`experimental.idle` (since 2.2.4) runs in `packages/core/src/session/runner/llm.ts` when a session
+`experimental.idle` runs in `packages/core/src/session/runner/llm.ts` when a session
 that ran the model would go idle. A pin bump re-checks its name, its shape (courier reads only
 `sessionID` and each `background` item's `sessionID`) and its order.
 
@@ -123,8 +149,9 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
 - **It does not run** after an interruption, a failure or control-only work; those ends are told
   without a reminder. A throw fails the execution, so `onIdle` logs every failure. Where:
   `src/tree/nudge.ts`.
-- **Unknown hook names are accepted**: a host without the hook never runs it, and the parent is
-  told of a silent end instead. Where: `src/index.ts`.
+- **Unknown hook names are accepted**: `session.hook` registers any name and never runs one the
+  host does not know, so a renamed hook fails nowhere: the reminder stops, and the parent is told
+  of a silent end instead. Where: `src/index.ts`.
 - **Order:** each loaded instance's callback runs, in registration order, after `pre` built-ins such
   as `/goal`'s; the hub's claim keeps it to one reminder. A goal's continuation may already be
   pending, and both go in the next step. Where: `src/tree/nudge.ts`.
@@ -135,15 +162,22 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
   goes through the instance in its worktree. Where: `src/person/permission.ts`.
 - **A rejection without a message ends the asking turn**; with one, only the call fails. Every
   courier rejection carries one. Where: `src/person/permission.ts`.
-- **A plain decline is a user stop** (since 2.4.5), and so is a dismissed question: `interrupted`
-  with `reason: "user"`, `time.idle` stamped with outcome `interrupted`, the session's pending wakes
+- **A plain decline is a user stop**, and so is a dismissed question: `interrupted` with
+  `reason: "user"`, `time.idle` stamped with outcome `interrupted`, the session's pending wakes
   retired, nothing resumed on the next boot (`stopReason` in
   `packages/core/src/session/runner/step.ts`, `stop` in `packages/core/src/session/execution.ts`).
   Courier cannot tell it from the person's interrupt and treats it as one; a courier message waiting
-  in the session is sent again by the missed-wake check. Before 2.4.5 it was `reason: "shutdown"`
-  with no `time.idle` and resumed on the next boot, which courier tells apart by the transcript
-  ending on the aborted message. Where: `routeTree` and `reportDeclined` in `src/tree/events.ts`,
-  `wakeEnded` in `src/tree/wake.ts`.
+  in the session is sent again by the missed-wake check. So `reason: "shutdown"` is a server
+  shutdown or hand-over and nothing else. A pin bump re-checks it with the `archive` group of
+  `e2e/run.sh`. Where: `noteInterrupted` in `src/tree/events.ts`, `wakeEnded` in `src/tree/wake.ts`.
+- **Deleting or moving a session rejects its requests**: on `session.deleted`, and on
+  `session.moved` in the location it left, the host replies `reject` to the session's pending
+  permission requests and cancels its forms (`packages/core/src/session/interaction-settlement.ts`),
+  after `session.deleted` itself is published. So `permission.replied` settles a deleted child's
+  relayed request like any other reply: the watch and the waiting note go, and the top session is
+  told only where the child's roster entry outlived the delete (an isolated child, or one with
+  sessions of its own). Courier keeps nothing of its own for a deleted session's request. Where:
+  `reportReplied` in `src/person/events.ts`.
 - **`permission.assert` resolves with nothing**: the request's id and `once` or `always` come only
   from the events, and with `save` an `always` saves a project-wide rule, so `courier_answer`
   asserts without it. A refusal is a `Tool.Error` whose `message` holds the person's feedback; a
@@ -170,6 +204,9 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
 - **Forms live in memory**: a restart drops them, and a dismissal kills the call with
   `QuestionTool.CancelledError`, ending the turn as a plain decline does. Where:
   `src/person/question/pure.ts`.
+- **A deleted or moved session's forms are cancelled** by the host, as its permission requests are
+  rejected ([Permission requests](#permission-requests)): `form.cancelled` settles the form courier
+  told the top session of. Where: `reportFormSettled` in `src/person/form.ts`.
 - **A hidden field is not asked**: a condition on an unanswered field is false, and OpenCode's form
   view submits a hidden field's default. The asks inbox does the same. Where: `src/person/tui.tsx`.
 
@@ -331,6 +368,11 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
   The child's metadata copies its parent's, a spawned session's `courier` key included; courier
   reads that key only in the `fork` hook, which `session.create` does not run. A pin bump re-checks
   both. Where: `src/tree/stop.ts`, `startedBy` in `src/tree/fork.ts`.
+- **`cancel`** (`packages/core/src/tool/plugin/cancel.ts`, only with the `full_codemode` flag)
+  stops the caller's own background jobs and its own subagents, found by `parentID`. A courier
+  child has no `parentID`, so its id reads as missing to its parent's `cancel`, and a spawned
+  session can cancel nothing of its parent or a sibling: `CHILD_RULES` has no rule for it. A pin
+  bump re-checks whose work it reaches.
 - **`session.list({ parentID })`** lists children from any location, 50 by default. Where:
   `src/tree/subtree.ts`.
 
@@ -377,7 +419,7 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
 
 ## Keyed session instructions
 
-`ctx.session.instructions.entry.put`, `.list` and `.remove` (since `@opencode/plugin@2.2.0`). The
+`ctx.session.instructions.entry.put`, `.list` and `.remove`. The
 SDK's `client.session.instructions` is a deprecated alias, and the plugin context's path may move
 with it: a pin bump checks `packages/core/src/session/instruction-entry.ts`. Which entries courier
 writes: [architecture.md](architecture.md#instruction-entries).
@@ -398,7 +440,7 @@ writes: [architecture.md](architecture.md#instruction-entries).
 - **A compaction folds the current value into the baseline**, and its request runs the `compaction`
   hook, not `context`, so a leaf's compaction model sees every tool.
 - **A fork copies the entries and seeds its baseline from their current values**; `session.create`
-  copies nothing. The `fork` session hook (since 2.3.0) runs after the copy;
+  copies nothing. The `fork` session hook runs after the copy;
   `onFork` removes `role` and `standing`, announced as one update, and admits a `resume: false`
   notice. The stale block stays until a compaction, so `context.ts` adds no part. Where:
   `src/tree/fork.ts`, `src/index.ts`.

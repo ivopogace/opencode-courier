@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import type { WatchPorts } from "../src/tree/ports.js"
-import { wakeKey, wakeStore } from "../src/tree/store.js"
+import { childStore, wakeKey, wakeStore } from "../src/tree/store.js"
 import { treeEvents } from "../src/tree/events.js"
+import { RESTART_GRACE_MS } from "../src/tree/restart.js"
 import { missed, stalledAmong, WAKE_MS, waitsInInbox, wakeMissed, type WakePorts } from "../src/tree/wake.js"
 
 type Message = { id: string; type: string }
@@ -313,6 +314,90 @@ describe("waking a session whose wake was missed", () => {
       await wakeMissed(ports, new Set())
       expect(sent).toEqual([])
       expect(await wakeStore(ports.storage).all()).toEqual([])
+    })
+  })
+
+  describe("a turn a shutdown stops while it has a message to take, its end seen by no instance", () => {
+    const BOOTED = 500_000
+    const CUT = 200_000
+
+    const unseen = async () => {
+      const fake = fakePorts({ ses_parent: [assistant()] })
+      fake.times.ses_parent = { created: 0, updated: 95_000, busy: 90_000 }
+      await handle(fake.ports, enqueued())
+      fake.messages.ses_parent = [assistant(), { ...assistant("msg_cut"), error: { type: "aborted", message: "Step interrupted" }, time: { completed: CUT } } as Message]
+      fake.at(BOOTED + RESTART_GRACE_MS)
+      return { ...fake, tick: (booted = BOOTED) => wakeMissed(fake.ports, new Set(), undefined, booted) }
+    }
+
+    test("the watch stays the running turn's for the minute the background service has to resume it, then the message counts as waiting since the cut and is sent again", async () => {
+      const { ports, sent, at, tick, logged } = await unseen()
+      at(BOOTED + RESTART_GRACE_MS - 1)
+      await tick()
+      expect(sent).toEqual([])
+      expect((await wakeStore(ports.storage).of("ses_parent"))[0]).toMatchObject({ running: true })
+
+      at(BOOTED + RESTART_GRACE_MS)
+      await tick()
+      expect(sent).toEqual([expect.objectContaining({ sessionID: "ses_parent", id: "msg_report", metadata: { source: "courier", wake: "again" } })])
+      expect((await wakeStore(ports.storage).of("ses_parent"))[0]).toMatchObject({ running: false, idleAt: CUT, rewoken: BOOTED + RESTART_GRACE_MS })
+      expect(logged).toEqual(["courier wake: ses_parent left message msg_report waiting while idle; woken again"])
+    })
+
+    test("a session courier did not spawn, a root among them, gets its waiting message and nothing else", async () => {
+      const { sent, tick } = await unseen()
+      await tick()
+      await tick()
+      expect(sent).toHaveLength(1)
+    })
+
+    test("where the background service resumed the turn, the watch stays that turn's and nothing is sent", async () => {
+      const { ports, sent, tick, messages, times } = await unseen()
+      messages.ses_parent = [...messages.ses_parent!, { id: "msg_restart", type: "synthetic" }]
+      times.ses_parent = { created: 0, updated: 95_000, busy: BOOTED + 400 }
+      await tick()
+      expect(sent).toEqual([])
+      expect(await wakeStore(ports.storage).of("ses_parent")).toEqual([expect.objectContaining({ running: true })])
+    })
+
+    test("a turn that started in this server is the running one: its transcript is not read", async () => {
+      const { ports, sent, tick, times } = await unseen()
+      times.ses_parent = { created: 0, updated: BOOTED + 5, busy: BOOTED + 5 }
+      ;(ports.session as { context: unknown }).context = async () => {
+        throw new Error("not to be read")
+      }
+      await tick()
+      expect(sent).toEqual([])
+      expect(await wakeStore(ports.storage).of("ses_parent")).toEqual([expect.objectContaining({ running: true })])
+    })
+
+    test("so is one the watch was made in, after this server started", async () => {
+      const { ports, sent, tick } = await unseen()
+      await tick(50_000)
+      expect(sent).toEqual([])
+      expect(await wakeStore(ports.storage).of("ses_parent")).toEqual([expect.objectContaining({ running: true })])
+    })
+
+    test("a message the turn took before the shutdown ends the watch", async () => {
+      const { ports, sent, tick, messages } = await unseen()
+      messages.ses_parent = [assistant(), { id: "msg_report", type: "synthetic" }, messages.ses_parent![1]!]
+      await tick()
+      expect(sent).toEqual([])
+      expect(await wakeStore(ports.storage).all()).toEqual([])
+    })
+
+    test("where the session is a child that owes its report, the tick that starts it again sends the waiting message too, for one turn to take both", async () => {
+      const { ports, sent, tick } = await unseen()
+      const children = childStore(ports.storage)
+      await children.record({ sessionID: "ses_parent", parentID: "ses_top", title: "Mid", directory: "/repo", isolated: false, createdAt: 1, reports: "status" })
+      await children.prompted("ses_parent", 80_000)
+      await tick()
+      expect(sent.map((message) => [message.sessionID, message.id, message.metadata])).toEqual([
+        ["ses_parent", undefined, { source: "courier", restart: "cut-off" }],
+        ["ses_parent", "msg_report", { source: "courier", wake: "again" }],
+      ])
+      await tick()
+      expect(sent).toHaveLength(2)
     })
   })
 

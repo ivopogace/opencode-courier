@@ -56,6 +56,7 @@ race on gets keys of its own, one writer each. `test/store.test.ts` pins the tre
 | `report/<sessionID>/told` | `{ at }`: when its parent was last told of a silent end. |
 | `report/<sessionID>/stopped` | `{ at }`: when `courier_stop` stopped it. |
 | `report/<sessionID>/nudged` | `{ at, inboxID }`: when it was last reminded to report, and the reminder's inbox id, by which its delivery is not noted as a prompt when its `enqueued` was missed. One reminder while `nudged` is no earlier than `prompt`. |
+| `report/<sessionID>/restarted` | `{ at, inboxID }`: when courier last started it again after a restart cut its turn off, and that message's inbox id, by which its delivery is not noted as a prompt when its `enqueued` was missed. One such message while `restarted` is no earlier than `prompt`. |
 | `later/<id>` | A pending `courier_later` message. |
 | `question/<requestID>` | A relayed question, until answered, at most 14 days (the 100 newest). |
 | `typed/<sessionID>/<inboxID>` | `{ at, text }`: a `user` item typed into a spawned session, from its enqueue until its fan-up is sent or skipped, or the session is forgotten. |
@@ -75,8 +76,9 @@ A session owes a report while `prompt` is later than `settled`. Its parent waits
 `prompt` is later than `told` too. The prompt's time is the event's `created`; the report's is the
 server clock as `courier_send` runs, before it delivers, so a late event cannot make a report look
 older than its prompt. A note to `prompt`, `settled`, `progress` or `told` keeps the later of two
-times, since both hub subscriptions note every event; `stopped` and `nudged` are overwritten. A
-failed `courier_send` or silent-end notice undoes its own note if the key still holds it.
+times, since both hub subscriptions note every event; `stopped`, `nudged` and `restarted` are
+overwritten. A failed `courier_send`, silent-end notice or restart message undoes its own note if
+the key still holds it.
 `pruneExpired` reads `report/` before the roster at load, so a child spawned during the sweep is
 never taken for an orphan.
 
@@ -105,6 +107,23 @@ The host facts behind this are in [plugin-api-notes.md](plugin-api-notes.md#the-
   `started` came before the subscription: a `busy` since the message was last left waiting, and
   later than `idle`, leaves the message to that running turn; otherwise it re-sends. Without `busy`
   only a transcript actually read marks it running, so a failed read re-sends.
+
+- **After a restart** (`src/tree/restart.ts`, `restCutOff` in `src/tree/wake.ts`) the missed-wake
+  job does what the background service's sweep does where no sweep runs. It reads only a session
+  whose `busy` is earlier than the process's start and later than `idle`: no turn of this server,
+  and no turn that ended. One whose transcript ends on the interrupted step is cut off, once
+  `RESTART_GRACE_MS` has passed since the process started and since the step ended; by then the
+  background service has resumed what it resumes, which a later `busy` shows.
+  - A watch such a turn had as `running` becomes a message waiting since the cut, which the same
+    tick sends again; one the turn took is dropped.
+  - A spawned session that owes its report and was not stopped (`report/` is scanned once a tick
+    for these) is sent one message, noted in `restarted` before it goes. It wakes the session, so
+    the turn it starts takes every message waiting in the inbox with it. Its delivery is no
+    prompt, as the reminder's is not, so `prompt` still names the turn that was cut off.
+  - With `restarted` no earlier than `prompt`, a cut later than `restarted` is that turn cut off
+    again: the parent gets the silent-end notice by the silent-turn rule (`Waits` included), and
+    `told` keeps it to one. A cut earlier than `restarted` is the message still waiting, which
+    the wake store watches like any other.
 
 ## The question relay
 
@@ -230,7 +249,10 @@ On unload OpenCode waits up to 2 seconds for work the instance leaves behind.
 ## Two servers
 
 Two servers on one data directory share the storage but not the hub. The owner key,
-`scheduler/owner`, picks the one whose scheduler delivers and re-sends missed wakes:
+`scheduler/owner`, picks the one whose scheduler delivers, re-sends missed wakes and starts
+cut-off children again. It reads a session as cut off only where its last execution started before
+the owner's own process did, so a turn another server's shutdown stopped later than that waits
+for a message:
 
 - The owner renews the key as it delivers. Others skip their tick while the key is under 60 seconds
   old (four ticks).

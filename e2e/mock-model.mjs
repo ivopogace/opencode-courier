@@ -230,6 +230,8 @@ function decide(body) {
   if (startedBy && recent.includes("PERSON-ASKS")) return { text: "CHILD ANSWERS PERSON" }
   if (startedBy && recent.includes("CHILD-REPORT-NOW"))
     return { tool: "courier_send", args: { sessionID: startedBy[1], message: "CHILD DONE AFTER NUDGE", status: "done" } }
+  if (startedBy && recent.includes('<courier from="courier" cutoff="restart">'))
+    return { tool: "courier_send", args: { sessionID: startedBy[1], message: "CHILD DONE AFTER RESTART", status: "done" } }
   if (startedBy && recent.includes("CHILD-STUCK-AGAIN"))
     return { tool: "courier_send", args: { sessionID: startedBy[1], message: "CHILD BLOCKED AGAIN", status: "blocked" } }
   if (startedBy && recent.includes("CHILD-REPORT-PLAIN"))

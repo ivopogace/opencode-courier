@@ -159,8 +159,9 @@ export const courier = () => Plugin.define({
       .then(() => registerTreeRpc(ctx.rpc, stopPorts))
       .then(() => registerPersonRpc(ctx.rpc, { questions: questionPorts, permissions }))
       .catch((error: unknown) => log(`courier rpc: not registered, the TUI part shows nothing and cannot stop: ${String(error)}`))
-    const instructions = (ctx.session as Partial<typeof ctx.session>).instructions
-    await ctx.session.hook("context", (event) => shapeContext({ storage: ctx.storage, session: ctx.session, limits, roles, hiddenFromLeaf: [ANSWER_TOOL], instructions, log }, event))
+    await ctx.session.hook("context", (event) =>
+      shapeContext({ storage: ctx.storage, session: ctx.session, limits, roles, hiddenFromLeaf: [ANSWER_TOOL], instructions: ctx.session.instructions, log }, event),
+    )
 
     const pruned = pruneExpired(ctx.storage, Date.now(), undefined, ctx.session).catch((error: unknown) => log(`courier roster prune: ${String(error)}`))
     const leaveRelay = joinRelay(questionPorts)

@@ -615,7 +615,7 @@ test("loads all the same on a host that refuses the fork hook, and logs it", asy
   }
 })
 
-test("loads all the same on a host without the experimental.idle hook, and logs it", async () => {
+test("loads all the same on a host that refuses the experimental.idle hook, and logs it", async () => {
   const logged: string[] = []
   const error = spyOn(console, "error").mockImplementation((message: unknown) => void logged.push(String(message)))
   try {

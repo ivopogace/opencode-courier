@@ -280,7 +280,7 @@ remove_phone() {
     api experimental/push | jq -r '.data.devices | length == 0' || echo false
 }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 restart:24 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {
@@ -2339,6 +2339,43 @@ run_archive() {
   mv "$WORK/project/opencode.json.new" "$WORK/project/opencode.json"
   git -C "$WORK/project" -c user.email=e2e@example.com -c user.name=e2e commit -qam "maxChildren default"
   start_server
+}
+
+run_restart() {
+  scenario "a child a server shutdown cut off in the middle of a step is at rest after the restart, still owing its report, and its parent is not told it ended"
+  out=$(prompt "COURIER-RESTART")
+  parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
+  child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
+  directory=$(node -p 'encodeURIComponent(process.argv[1])' "$WORK/project")
+  turn_ended "$parent"
+  check "the child's step is running a command" \
+    "$(for _ in $(seq 1 30); do [ "$(api "session/$child/context" | jq -r '.data | last | .type == "assistant" and any(.content[]?; .type == "tool" and .state.status == "running")')" = true ] && { echo true; exit; }; sleep 1; done; echo false)"
+  child_requests=$(model_requests "$child")
+  parent_requests=$(model_requests "$parent")
+  stop_server
+  start_server
+  api "plugin?directory=$directory" >/dev/null
+  check "OpenCode left its transcript on the interrupted step and stamped no idle time: the turn has no end" \
+    "$([ "$(api "session/$child/context" | jq -r '.data | last | .type == "assistant" and .error.type == "aborted" and any(.content[]; .type == "tool" and .state.status == "error")')" = true ] &&
+      [ "$(session_info "$child" | jq -r '.time.idle == null and .time.busy != null')" = true ] && echo true || echo false)"
+  sleep 5
+  check "opencode serve does not resume it: its model is not called again" "$([ "$(model_requests "$child")" -eq "$child_requests" ] && echo true || echo false)"
+  row=$(api_post "rpc/courier/tree?directory=$directory" "{\"input\":{\"sessionID\":\"$parent\"}}" |
+    jq -c --arg id "$child" '.output.rows[] | select(.sessionID == $id) | {state, report, idle, created}')
+  echo "  $row"
+  check "the panel's row reads it idle since its interrupted step ended, its report still owed" \
+    "$(jq -r '.state == "idle" and (.idle | type == "number") and .idle > .created and .report.state == "owed"' <<<"$row")"
+  check "and its parent was not told it ended, nor woken" \
+    "$([ "$(notices_with "$parent" ended | jq -r 'length')" -eq 0 ] && unwoken "$parent" "$parent_requests" || echo false)"
+
+  scenario "a message from its parent starts the cut-off child again, and it reports"
+  inbox=$(prompt_in "$parent" "COURIER-NUDGE $child" | tool_state courier_send | jq -r '.metadata.metadata.messageID // empty')
+  check "the parent sent the child a message ($inbox)" "$([ -n "$inbox" ] && echo true || echo false)"
+  check "the child took it in a new turn and reported, waking the parent" "$(has_text "$parent" "CHILD DONE AFTER NUDGE" 45)"
+  check "and the watch on the message is over" "$(for _ in $(seq 1 10); do [ -z "$(kv get "wake/$child/$inbox")" ] && { echo true; exit; }; sleep 1; done; echo false)"
+  turn_ended "$child"
+  turn_ended "$parent"
+  check "the child's turn ended, owing no report" "$([ "$(finished "$child")" = true ] && [ "$(reported "$child")" = true ] && echo true || echo false)"
 }
 
 run_nest() {

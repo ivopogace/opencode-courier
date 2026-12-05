@@ -15,7 +15,6 @@ import { childStore, passedKey, promptKey, settledKey, toldKey, typedKey, wakeSt
 import {
   noteDeleted,
   noteInterrupted,
-  reportDeclined,
   noteEnqueued,
   notePrompt,
   reportFailure,
@@ -735,7 +734,7 @@ describe("what makes a child owe a report", () => {
 })
 
 describe("what settles a child's report", () => {
-  test("an interrupted turn does, unless a shutdown stopped it, which the next start resumes", async () => {
+  test("an interrupted turn does, unless a shutdown stopped it", async () => {
     const { ports, sent } = fakePorts()
     await childStore(ports.storage).record(child())
     const seen = new Set<string>()
@@ -749,23 +748,33 @@ describe("what settles a child's report", () => {
     expect(sent).toEqual([])
   })
 
-  test("a plain decline's end, which OpenCode reports as a shutdown, tells the parent as a silent turn does; a real shutdown between steps does not", async () => {
-    const declined = [{ type: "user" }, { type: "assistant", content: [], error: { type: "aborted" } }]
+  test("a shutdown tells the parent nothing and leaves the report owed, between steps or during one, where the transcript ends on the interrupted step", async () => {
+    const cut = [{ type: "user" }, { type: "assistant", content: [], error: { type: "aborted", message: "Step interrupted" } }]
+    for (const messages of [[{ type: "user" }, { type: "assistant", content: [] }], cut]) {
+      const { ports, sent } = fakePorts()
+      ;(ports.session as { context: unknown }).context = async () => messages
+      await childStore(ports.storage).record(child())
+      await notePrompt(ports, delivered("evt_d", 100))
+      const module = treeEvents({ seen: new Set(), inbox: new Map() }, outside)
+
+      expect(await module.handle!(ports, sessionEvent("session.execution.interrupted", "evt_i1", 150, "ses_child", "shutdown") as never)).toBe(false)
+      expect(sent).toEqual([])
+      expect(await owesReport(ports.storage, "ses_child")).toBe(true)
+      expect(await awaited(childStore(ports.storage), "ses_child")).toBe(true)
+    }
+  })
+
+  test("a plain decline or a dismissed question, a stop by the person whose interrupted step an idle message follows, settles the report and tells the parent nothing", async () => {
+    const declined = [{ type: "user" }, { type: "assistant", content: [], error: { type: "aborted", message: "Step interrupted" } }, { type: "idle" }]
     const { ports, sent } = fakePorts()
-    await childStore(ports.storage).record(child())
-    const seen = new Set<string>()
-    await notePrompt(ports, delivered("evt_d", 100))
-    const shutdown = sessionEvent("session.execution.interrupted", "evt_i1", 150, "ses_child", "shutdown") as SessionEvent
-
-    expect(await reportDeclined(ports, seen, shutdown, outside)).toEqual([])
-    expect(await owesReport(ports.storage, "ses_child")).toBe(true)
-
     ;(ports.session as { context: unknown }).context = async () => declined
-    expect(await awaited(childStore(ports.storage), "ses_child")).toBe(true)
-    expect(await reportDeclined(ports, seen, shutdown, outside)).toEqual(["ses_parent"])
-    expect(await awaited(childStore(ports.storage), "ses_child")).toBe(false)
-    expect(sent).toHaveLength(1)
-    expect(await reportDeclined(ports, seen, { ...shutdown, data: { ...shutdown.data, reason: "user" } }, outside)).toEqual([])
+    await childStore(ports.storage).record(child())
+    await notePrompt(ports, delivered("evt_d", 100))
+    const module = treeEvents({ seen: new Set(), inbox: new Map() }, outside)
+
+    expect(await module.handle!(ports, sessionEvent("session.execution.interrupted", "evt_i1", 150, "ses_child", "user") as never)).toBe(true)
+    expect(sent).toEqual([])
+    expect(await owesReport(ports.storage, "ses_child")).toBe(false)
   })
 
   test("a failed turn does, and is reported as a failure", async () => {

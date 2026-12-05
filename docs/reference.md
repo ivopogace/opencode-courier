@@ -232,10 +232,10 @@ not woken. If it still ends its turn without a report, the parent gets a message
 start of the child's last reply, and can tell the child to carry on or report, or start a
 replacement.
 
-The parent is not told while the child waits on something: its own children's reports, a permission
-request or question, a scheduled message, or background work of its own (a shell, a subagent). A
-turn stopped by a server shutdown resumes on the next start and is not told. A plain permission
-decline or a dismissed question counts as an interrupt and is not told.
+The parent is not told while the child waits on its own children's reports, a permission request
+or question, a scheduled message, or its own background work (a shell, a subagent). A turn stopped
+by a server shutdown is not told: OpenCode's background service resumes it, `opencode serve` waits
+for the child's next message. A plain permission decline or dismissed question is an interrupt.
 
 ## A missed wake
 

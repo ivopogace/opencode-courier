@@ -162,6 +162,7 @@ function decide(body) {
   if (recent.includes("You are a subagent spawned by another session.")) return { text: "SUBAGENT HOLDING", hold: true }
   if (/<background-result kind="subagent" sessionID="ses_\w+" state=/.test(recent)) return { text: "SAW SUBAGENT END", delayed: true }
   if (/<background-result kind="shell" [^>]*command="sleep 12 && echo COURIER-BG-DONE"/.test(recent)) return { text: "CHILD SAW SHELL END" }
+  if (lastAssistant < 0 && recent.includes("CHILD-SLEEPS")) return { tool: "shell", args: { command: "sleep 120" }, quick: true }
   const parent = recent.match(/You were started by session (ses_\w+) through opencode-courier/)
   const nestBranch = branchIn(messages)
   if (parent && recent.includes("CHILD-NEST-MID"))
@@ -330,6 +331,7 @@ function decide(body) {
     }
   if (recent.includes("COURIER-PROBE")) return { tool: "courier_spawn", args: { task: "CHILD-PROBES", isolate: true } }
   if (recent.includes("COURIER-SEARCH")) return { tool: "courier_spawn", args: { task: "CHILD-SEARCHES" } }
+  if (recent.includes("COURIER-RESTART")) return { tool: "courier_spawn", args: { task: "CHILD-SLEEPS" } }
   const ask = recent.match(/COURIER-ASK(?: (isolate))?/)
   if (ask) return { tool: "courier_spawn", args: { task: "CHILD-ASKS", isolate: ask[1] === "isolate" } }
   const chosen = recent.match(/COURIER-MODEL ([\w./-]+) ([\w-]+)/)

@@ -159,11 +159,17 @@ describe("endsIdle", () => {
     expect(endsIdle([{ type: "idle" }, { type: "compaction" }])).toBe(false)
   })
 
-  test("on a step interrupted with nothing after it, as a decline ends a turn, but not a step that failed otherwise", () => {
-    const declined = { type: "assistant", error: { type: "aborted" } }
-    expect(endsIdle([{ type: "idle" }, { type: "user" }, declined])).toBe(true)
-    expect(endsIdle([{ type: "user" }, declined, { type: "model-switched" }])).toBe(true)
-    expect(endsIdle([{ type: "idle" }, declined, { type: "synthetic" }])).toBe(false)
+  test("on the idle message a plain decline, a dismissed question or a stop by the person puts after the step it interrupted", () => {
+    const interrupted = { type: "assistant", error: { type: "aborted" } }
+    expect(endsIdle([{ type: "idle" }, { type: "user" }, interrupted, { type: "idle" }])).toBe(true)
+    expect(endsIdle([{ type: "user" }, interrupted, { type: "idle" }, { type: "agent-switched" }])).toBe(true)
+  })
+
+  test("on a step interrupted with nothing after it, as a shutdown leaves the turn it cut off, but not once a restart resumed it, nor on a step that failed otherwise", () => {
+    const cut = { type: "assistant", error: { type: "aborted" } }
+    expect(endsIdle([{ type: "idle" }, { type: "user" }, cut])).toBe(true)
+    expect(endsIdle([{ type: "user" }, cut, { type: "model-switched" }])).toBe(true)
+    expect(endsIdle([{ type: "idle" }, cut, { type: "synthetic" }])).toBe(false)
     expect(endsIdle([{ type: "idle" }, { type: "user" }, { type: "assistant", error: { type: "provider" } }])).toBe(false)
   })
 })
@@ -192,7 +198,7 @@ describe("runs", () => {
     ["a switch of agent or model", [...ended, { type: "agent-switched" }, { type: "model-switched" }]],
     ["a move", [...ended, { type: "location-switched" }]],
     ["a shell command the person ran", [...ended, { type: "shell" }]],
-    ["a declined permission or dismissed question, which records no idle", [...ended, { type: "user" }, { type: "assistant", error: { type: "aborted" } }]],
+    ["a shutdown that cut a step off, which records no idle", [...ended, { type: "user" }, { type: "assistant", error: { type: "aborted" } }]],
   ]
   const running: Array<[string, Array<{ type: string }>]> = [
     ["a step started or ended", [...ended, { type: "user" }, { type: "assistant" }]],
@@ -212,7 +218,7 @@ describe("runs", () => {
       expect(await runs(session(messages), "ses_a", stamped)).toBe(true)
     })
 
-  test("in a first turn too, which no idle time marks: running until it ends, as a decline ends it", async () => {
+  test("in a first turn too, which no idle time marks: running until it ends, or a shutdown cuts its step off", async () => {
     expect(await runs(session([{ type: "user" }, { type: "assistant" }]), "ses_a", { updated: 9 } as any)).toBe(true)
     expect(await runs(session([{ type: "user" }, { type: "assistant", error: { type: "aborted" } }] as any), "ses_a", { updated: 9 } as any)).toBe(false)
   })
@@ -320,10 +326,10 @@ describe("runs", () => {
     expect(reads).toBe(2)
   })
 
-  describe("with the latest execution's start stamped (time.busy, OpenCode 2.2.2)", () => {
+  describe("with the latest execution's start stamped (time.busy)", () => {
     const unread = session(new Error("not read"))
     const running = [...ended, { type: "user" }, { type: "assistant" }]
-    const declined = [...ended, { type: "user" }, { type: "assistant", error: { type: "aborted" } }]
+    const cut = [...ended, { type: "user" }, { type: "assistant", error: { type: "aborted" } }]
 
     test("at rest from the times alone, no transcript read, when it is not later than the last turn's end, whatever stamped updated since", async () => {
       expect(await runs(unread, "ses_a", { updated: 9, idle: 5, busy: 3 } as any)).toBe(false)
@@ -340,31 +346,37 @@ describe("runs", () => {
       expect(reads).toBe(1)
     })
 
-    test("by the transcript when it is later: a plain decline leaves it so at rest, as it stamps no idle, and a turn runs on it", async () => {
-      expect(await runs(session(declined), "ses_a", { updated: 9, idle: 5, busy: 7 } as any)).toBe(false)
+    test("at rest from the times alone after a plain decline or a dismissed question, which stamps idle as a stop does", async () => {
+      expect(await runs(unread, "ses_a", { updated: 9, idle: 8, busy: 7 } as any)).toBe(false)
+      expect(await turnOf(unread, "ses_a", { updated: 9, idle: 8, busy: 7 } as any)).toEqual({ running: false, endedAt: 8 })
+    })
+
+    test("by the transcript when it is later: a shutdown that cut a step off leaves it so at rest, as it stamps no idle, and a turn runs on it", async () => {
+      expect(await runs(session(cut), "ses_a", { updated: 9, idle: 5, busy: 7 } as any)).toBe(false)
+      expect(await runs(session([...cut, { type: "synthetic" }]), "ses_a", { updated: 9, idle: 5, busy: 12 } as any)).toBe(true)
       expect(await runs(session(running), "ses_a", { updated: 9, idle: 5, busy: 7 } as any)).toBe(true)
       expect(await runs(session([...ended, { type: "synthetic" }]), "ses_a", { updated: 5, idle: 5, busy: 7 } as any)).toBe(true)
       expect(await runs(session(ended), "ses_a", { updated: 5, idle: 5, busy: 7 } as any)).toBe(false)
     })
 
-    test("in a first turn too, which no idle time marks, as a decline ends it", async () => {
+    test("in a first turn too, which no idle time marks, as a shutdown cuts it off", async () => {
       expect(await runs(session([{ type: "user" }, { type: "assistant" }]), "ses_a", { updated: 9, busy: 7 } as any)).toBe(true)
       expect(await runs(session([{ type: "user" }, { type: "assistant", error: { type: "aborted" } }] as any), "ses_a", { updated: 9, busy: 7 } as any)).toBe(false)
     })
 
     test("a new start is a new stamp: the transcript is read again for it, the other times unchanged", async () => {
       let reads = 0
-      let messages = declined
+      let messages = cut
       const counted = { context: async () => (reads++, messages) } as any
       expect(await runs(counted, "ses_a", { updated: 9, idle: 5, busy: 7 } as any, 100_000)).toBe(false)
       expect(await runs(counted, "ses_a", { updated: 9, idle: 5, busy: 7 } as any, 100_001)).toBe(false)
       expect(reads).toBe(1)
-      messages = [...declined, { type: "synthetic" }]
+      messages = [...cut, { type: "synthetic" }]
       expect(await runs(counted, "ses_a", { updated: 9, idle: 5, busy: 12 } as any, 100_002)).toBe(true)
       expect(reads).toBe(2)
     })
 
-    test("without it, a host before 2.2.2 or a session with no execution since the upgrade, the times and the transcript tell as before", async () => {
+    test("without it, as in a stored session whose turns all ran before OpenCode stamped starts, the times and the transcript tell", async () => {
       expect(await runs(unread, "ses_a", { updated: 5, idle: 5 } as any)).toBe(false)
       expect(await runs(session(ended), "ses_a", stamped)).toBe(false)
       expect(await runs(session(running), "ses_a", stamped)).toBe(true)
@@ -380,10 +392,10 @@ describe("turnOf", () => {
     expect(await turnOf(session([{ type: "idle" }, { type: "model-switched" }]), "ses_a", { updated: 9, idle: 7 } as any)).toEqual({ running: false, endedAt: 7 })
   })
 
-  test("or when the step a decline interrupted ended, past the last turn's idle time, or in a first turn with none", async () => {
-    const declined = { type: "assistant", time: { created: 8, completed: 9 }, error: { type: "aborted" } }
-    expect(await turnOf(session([{ type: "idle" }, { type: "user" }, declined]), "ses_a", { updated: 10, idle: 7 } as any)).toEqual({ running: false, endedAt: 9 })
-    expect(await turnOf(session([{ type: "user" }, { ...declined, time: { created: 8 } }]), "ses_b", { updated: 10 } as any)).toEqual({ running: false, endedAt: 8 })
+  test("or when the step a shutdown cut off ended, past the last turn's idle time, or in a first turn with none", async () => {
+    const cut = { type: "assistant", time: { created: 8, completed: 9 }, error: { type: "aborted" } }
+    expect(await turnOf(session([{ type: "idle" }, { type: "user" }, cut]), "ses_a", { updated: 10, idle: 7 } as any)).toEqual({ running: false, endedAt: 9 })
+    expect(await turnOf(session([{ type: "user" }, { ...cut, time: { created: 8 } }]), "ses_b", { updated: 10 } as any)).toEqual({ running: false, endedAt: 8 })
     expect(await turnOf(session([{ type: "user" }, { type: "assistant", error: { type: "aborted" } }]), "ses_c", { updated: 10 } as any)).toEqual({ running: false })
   })
 
@@ -395,9 +407,10 @@ describe("turnOf", () => {
 describe("turnEnd and endedAt", () => {
   test("turnEnd is the message a transcript's last turn ended on, past asides; none while one runs", () => {
     const idle = { type: "idle" }
-    const declined = { type: "assistant", error: { type: "aborted" } }
+    const cut = { type: "assistant", error: { type: "aborted" } }
     expect(turnEnd([{ type: "user" }, idle, { type: "shell" }])).toBe(idle)
-    expect(turnEnd([{ type: "user" }, declined])).toBe(declined)
+    expect(turnEnd([{ type: "user" }, cut])).toBe(cut)
+    expect(turnEnd([{ type: "user" }, cut, idle])).toBe(idle)
     expect(turnEnd([idle, { type: "user" }])).toBeUndefined()
   })
 

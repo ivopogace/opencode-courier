@@ -1,7 +1,7 @@
 import { envelope } from "../kernel/protocol.js"
 import { claim, SEEN_MAX, setBounded } from "../platform/bounded.js"
 import type { EventModule, EventType, HostEvent } from "../platform/events.js"
-import { endsIdle, retryDelay } from "./domain.js"
+import { retryDelay } from "./domain.js"
 import { forgetChild, forgetDeleted } from "./forget.js"
 import { liveBelow } from "./limits.js"
 import type { ChildStore, ExecutionError, Waits, WatchPorts, WatchState } from "./ports.js"
@@ -182,12 +182,6 @@ export async function reportSilent(ports: WatchPorts, seen: Set<string>, event: 
   return [entry.parentID]
 }
 
-export async function reportDeclined(ports: WatchPorts, seen: Set<string>, event: SessionEvent, outside: Waits) {
-  if (event.data.reason !== "shutdown" || (await childStore(ports.storage).indexedParent(event.data.sessionID)) === undefined) return []
-  if (!endsIdle(await ports.session.context({ sessionID: event.data.sessionID }).catch(() => []))) return []
-  return reportSilent(ports, seen, event, outside)
-}
-
 const TURN_ENDS = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
 
 const TREE_TYPES = [
@@ -216,10 +210,7 @@ async function inboxDelivered(ports: WatchPorts, state: WatchState, event: Sessi
 function routeTree(ports: WatchPorts, state: WatchState, outside: Waits, event: HostEvent) {
   if (event.type === "session.execution.failed") return reportFailure(ports, state.seen, event as unknown as ExecutionFailed)
   if (event.type === "session.execution.succeeded") return reportSilent(ports, state.seen, event as unknown as SessionEvent, outside)
-  if (event.type === "session.execution.interrupted") {
-    const interrupted = event as unknown as SessionEvent
-    return interrupted.data.reason === "shutdown" ? reportDeclined(ports, state.seen, interrupted, outside) : noteInterrupted(ports, interrupted)
-  }
+  if (event.type === "session.execution.interrupted") return noteInterrupted(ports, event as unknown as SessionEvent)
   if (event.type === "session.inbox.enqueued") return inboxEnqueued(ports, state, event as unknown as Enqueued)
   if (event.type === "session.inbox.delivered") return inboxDelivered(ports, state, event as unknown as SessionEvent & InboxSettled)
   if (event.type === "session.inbox.cancelled") return forgetTyped(ports, event as unknown as InboxSettled)

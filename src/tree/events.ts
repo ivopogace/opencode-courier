@@ -5,13 +5,13 @@ import { retryDelay } from "./domain.js"
 import { forgetChild, forgetDeleted } from "./forget.js"
 import { liveBelow } from "./limits.js"
 import type { ChildStore, ExecutionError, Waits, WatchPorts, WatchState } from "./ports.js"
-import { owedUnwaited } from "./nudge.js"
+import { owedUnwaited, tellSilent } from "./nudge.js"
 import { reportedSincePrompt, stoppedSincePrompt } from "./report.js"
+import { CUT_OFF } from "./restart.js"
 import { syncStanding } from "./standing.js"
 import { childStore } from "./store.js"
 import { forgetTyped, noteTyped, relayTyped, relayWithdrawn, type Reverted } from "./relay.js"
-import { lastReply } from "./status.js"
-import { failureNotice, silentNotice } from "./text.js"
+import { failureNotice } from "./text.js"
 import { forgetWakes, settleWake, wakeEnded, wakeStarted, watchWake, type Enqueued, type Execution, type InboxSettled } from "./wake.js"
 
 export interface ExecutionFailed {
@@ -69,7 +69,8 @@ export async function reportFailure(ports: WatchPorts, seen: Set<string>, event:
 
 const TYPED = "typed"
 const REMINDER = "reminder"
-const UNOWED = new Set(["user", "compaction", "move", TYPED, REMINDER])
+const RESTART = "restart"
+const UNOWED = new Set(["user", "compaction", "move", TYPED, REMINDER, RESTART])
 const OWN_SCHEDULED = "own-scheduled:"
 const MESSAGE_FROM = "from:"
 const SENT_KEYS = new Set(["source", "from", "status"])
@@ -82,6 +83,7 @@ function kindOf(sessionID: string, item: Enqueued["data"]["item"]) {
   if (item.type !== "synthetic" || metadata?.source !== "courier") return item.type
   if (metadata.route === "prompt") return TYPED
   if (metadata.reminder === "report") return REMINDER
+  if (metadata.restart === CUT_OFF) return RESTART
   const ownCheckIn = typeof metadata.scheduled === "string" && metadata.from === sessionID && typeof metadata.scheduledAt === "number"
   if (ownCheckIn) return `${OWN_SCHEDULED}${metadata.scheduledAt}`
   const agrees = typeof metadata.from === "string" && Object.keys(metadata).every((key) => SENT_KEYS.has(key)) && AGREEING.has(metadata.status)
@@ -119,6 +121,7 @@ export async function notePrompt(
   if (parentID === undefined) return false
   if ((await reportOfOwnChild(children, sessionID, kind)) || (await ownAfterReport(children, sessionID, kind))) return false
   if (inboxID !== undefined && (await children.nudgeOf(sessionID)).inboxID === inboxID) return false
+  if (inboxID !== undefined && (await children.restartOf(sessionID)).inboxID === inboxID) return false
   await children.prompted(sessionID, event.created ?? ports.now())
   await syncStanding(ports, parentID)
   return true
@@ -161,24 +164,7 @@ export async function reportSilent(ports: WatchPorts, seen: Set<string>, event: 
   if (!entry || !claim(seen, event.id)) return []
   const report = await owedUnwaited(ports, children, outside, sessionID)
   if (!report) return []
-  const lastText = await ports.session.context({ sessionID }).then(lastReply, () => undefined)
-  const toldAt = event.created ?? ports.now()
-  await children.told(sessionID, toldAt).catch((error: unknown) =>
-    ports.log(`courier watch: could not note that the parent of ${sessionID} was told: ${String(error)}`),
-  )
-  try {
-    await ports.session.synthetic({
-      sessionID: entry.parentID,
-      text: envelope(sessionID, silentNotice(entry.title, lastText, report.progressed), { ended: "without-report" }),
-      description: `Session ${sessionID} ended without a report`,
-      metadata: { source: "courier", from: sessionID, ended: "without-report" },
-      delivery: "steer",
-    })
-  } catch (error) {
-    await children.untold(sessionID, toldAt).catch(() => undefined)
-    throw error
-  }
-  await syncStanding(ports, entry.parentID)
+  await tellSilent(ports, entry, report.progressed, event.created ?? ports.now())
   return [entry.parentID]
 }
 

@@ -65,6 +65,14 @@ export function endedAt(end: Stored, time: BusyTimes) {
   return Number.isFinite(at) ? at : undefined
 }
 
+export function cutOffAt(messages: ReadonlyArray<Stored>, time: BusyTimes) {
+  const end = turnEnd(messages)
+  if (end?.type !== "assistant" || !busy(time)) return undefined
+  const started = millis(time.busy ?? time.updated)
+  const at = endedAt(end, time) ?? started
+  return started > at ? undefined : at
+}
+
 export const isLive = (running: boolean | undefined, waits: number, report: { readonly owes: boolean; readonly ended: boolean } | undefined) =>
   running !== undefined && ((running && !report?.ended) || waits > 0 || (report?.owes ?? false))
 

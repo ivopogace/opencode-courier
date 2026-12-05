@@ -60,13 +60,6 @@ const inbox = sharedState("inbox", () => new Map<string, string>())
 
 const shown = sharedState<FormsShown>("formsShown", () => new Map())
 
-const jobs: TickJob[] = [
-  dueJob,
-  (owner, claimed) => wakeMissed(owner.later as LaterPorts, claimed),
-]
-
-const { join, track } = openInProcess(jobs)
-
 const permissions = domains as () => Iterable<Permissions>
 
 const presence = createPresence()
@@ -76,6 +69,13 @@ const watchState: WatchState = { seen: watched.seen, inbox }
 const personState: PersonState = { ...watched, forms: hub.forms, shown, presence }
 
 const outside = waitsOn(asksPermission, asksQuestion, isScheduled)
+
+const jobs: TickJob[] = [
+  dueJob,
+  (owner, claimed) => wakeMissed(owner.watch as WatchPorts, claimed, outside),
+]
+
+const { join, track } = openInProcess(jobs)
 
 const eventModules = [treeEvents(watchState, outside), personEvents(personState)]
 

@@ -2,7 +2,7 @@ import { num, obj, str } from "../platform/json.js"
 import type { Status } from "../kernel/protocol.js"
 import { scanAll, scanEntries, type Storage } from "../platform/storage.js"
 import { lineageIn, type RosterEntry } from "./domain.js"
-import type { ChildStore, Passed, ReportField, ReportNote, Settled, Typed, Wake, WakeStore } from "./ports.js"
+import type { ChildStore, Marked, Passed, ReportField, ReportNote, ReportNotes, Settled, Typed, Wake, WakeStore } from "./ports.js"
 
 const ROSTER_PREFIX = "roster/"
 const BY_CHILD = "roster-by-child/"
@@ -27,6 +27,7 @@ export const progressKey = (sessionID: string) => `${REPORT_PREFIX}${sessionID}/
 export const toldKey = (sessionID: string) => `${REPORT_PREFIX}${sessionID}/told`
 export const stoppedKey = (sessionID: string) => `${REPORT_PREFIX}${sessionID}/stopped`
 export const nudgedKey = (sessionID: string) => `${REPORT_PREFIX}${sessionID}/nudged`
+export const restartedKey = (sessionID: string) => `${REPORT_PREFIX}${sessionID}/restarted`
 
 const REPORT_KEYS: Readonly<Record<ReportField, (sessionID: string) => string>> = {
   prompt: promptKey,
@@ -35,7 +36,12 @@ const REPORT_KEYS: Readonly<Record<ReportField, (sessionID: string) => string>> 
   told: toldKey,
   stopped: stoppedKey,
   nudged: nudgedKey,
+  restarted: restartedKey,
 }
+
+const REPORT_FIELDS = Object.keys(REPORT_KEYS) as ReportField[]
+
+const isReportField = (name: string): name is ReportField => Object.hasOwn(REPORT_KEYS, name)
 
 const WAKE_PREFIX = "wake/"
 
@@ -78,6 +84,13 @@ const timeOf = (value: unknown) => {
 }
 
 const noteOf = (value: unknown): ReportNote => ({ at: timeOf(value), by: obj(value).by, status: obj(value).status, resumesAt: obj(value).resumesAt })
+
+const markOf = (value: unknown): Marked => {
+  const inboxID = str(obj(value).inboxID)
+  return { at: timeOf(value), ...(inboxID === undefined ? {} : { inboxID }) }
+}
+
+const mark = (at: number, inboxID?: string) => ({ at, ...(inboxID === undefined ? {} : { inboxID }) })
 
 export function childStore(storage: Storage): ChildStore {
   const entry = async (parentID: string, sessionID: string) =>
@@ -222,12 +235,30 @@ export function childStore(storage: Storage): ChildStore {
       await storage.set(stoppedKey(sessionID), { at })
     },
     async nudged(sessionID, at, inboxID) {
-      await storage.set(nudgedKey(sessionID), { at, ...(inboxID === undefined ? {} : { inboxID }) })
+      await storage.set(nudgedKey(sessionID), mark(at, inboxID))
     },
-    async nudgeOf(sessionID) {
-      const value = await storage.get(nudgedKey(sessionID))
-      const inboxID = str(obj(value).inboxID)
-      return { at: timeOf(value), ...(inboxID === undefined ? {} : { inboxID }) }
+    nudgeOf: async (sessionID) => markOf(await storage.get(nudgedKey(sessionID))),
+    async restarted(sessionID, at, inboxID) {
+      await storage.set(restartedKey(sessionID), mark(at, inboxID))
+    },
+    async unrestarted(sessionID, at) {
+      const stored = await storage.get(restartedKey(sessionID)).then(timeOf, () => undefined)
+      if (stored === at) await storage.remove(restartedKey(sessionID))
+    },
+    restartOf: async (sessionID) => markOf(await storage.get(restartedKey(sessionID))),
+    async allNotes() {
+      const notes = new Map<string, Partial<Record<ReportField, ReportNote>>>()
+      for (const { key, value } of await scanEntries<unknown>(storage, REPORT_PREFIX)) {
+        const slash = key.indexOf("/")
+        const field = key.slice(slash + 1)
+        if (slash <= 0 || !isReportField(field)) continue
+        const sessionID = key.slice(0, slash)
+        notes.set(sessionID, { ...notes.get(sessionID), [field]: noteOf(value) })
+      }
+      const blank = noteOf(undefined)
+      return new Map(
+        [...notes].map(([sessionID, found]) => [sessionID, Object.fromEntries(REPORT_FIELDS.map((field) => [field, found[field] ?? blank])) as ReportNotes]),
+      )
     },
     async peek(sessionID, field) {
       const value = await storage.get(REPORT_KEYS[field](sessionID))

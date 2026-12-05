@@ -292,8 +292,8 @@ setting. Forms of sessions courier did not spawn, such as MCP servers' requests,
 When a child calls OpenCode's `question` tool, its dialog [opens by itself](#the-asks-inbox) like a
 permission request's, and your pick goes to the child, which carries on in the same turn. The top
 session gets a note of the question, from any depth, and one once it is settled; neither wakes it.
-After a minute with [no terminal](#a-child-that-asks-for-permission) the question is closed without
-an answer, and the child carries on.
+After a minute with [no terminal](#a-child-that-asks-for-permission) the question is closed: its
+call fails with a reason saying so, and the child carries on.
 
 The top session's model passes an answer on only when you typed it into the chat, with
 `courier_answer { sessionID, requestID, answers }`: one entry per question, a label, your own text,

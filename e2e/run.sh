@@ -193,7 +193,7 @@ api_prompt() {
     "$SERVER/api/session/$1/prompt" >/dev/null || echo "  api_prompt: session $1 was not prompted in $SCENARIO" >&2
 }
 dismiss_form() {
-  curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" -X DELETE "$SERVER/api/session/$1/form/$2"
+  curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" -G -X DELETE ${3:+--data-urlencode "message=$3"} "$SERVER/api/session/$1/form/$2"
 }
 question_call() { api "session/$1/message" | jq -c '[.data[] | select(.type == "assistant") | .content[]? | select(.type == "tool" and .name == "question") | .state] | last // empty'; }
 answer_form() { [ "$(person "session/$1/form/$2/reply" "{\"answer\":{\"q0\":$3}}")" = 204 ] && echo true || echo false; }
@@ -1473,8 +1473,8 @@ run_probe() {
   second_child_form=$(form_of "$child" "$child_form" 45)
   check "the child asks again" "$([ -n "$second_child_form" ] && echo true || echo false)"
   second=$(question_of "$child")
-  check "the person answers the child's question through the asks" \
-    "$([ "$(answer_question "$child" "$second" '[["Hi"]]')" = '{"answered":true,"by":"result"}' ] && echo true || echo false)"
+  check "the second question is cancelled in the child's session with a reason, so its call fails and the child carries on" \
+    "$([[ $second == question_* ]] && [ "$(dismiss_form "$child" "$second_child_form" "Not now")" = 204 ] && echo true || echo false)"
   check "the child's failure reached the parent" "$(has_text "$parent" "<courier from=\"$child\" failed=" 45)"
   check "the request's line names the child by its title" "$([ -n "$child_title" ] &&
     jq -e --arg line "$child_title asks for permission" 'index($line) != null' <<<"$(descriptions_with "$parent" asks)" >/dev/null && echo true || echo false)"

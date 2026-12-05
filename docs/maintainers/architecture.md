@@ -177,7 +177,8 @@ OpenCode's clients ask it where the person is. The host facts are in
 - **Looked at again** on every (re)subscribe (`reconcileMirrors`): a form that is gone is created
   again, a missed answer is passed on. After a restart the registry is empty and the host's forms
   are gone; `noticeCutOff` shows the stored questions again, and no permission request outlives
-  a restart.
+  a restart. A child that asks again, as one started again after a restart may, takes the forms of
+  its cut-off questions away (`withdrawCutOff`), so the top session shows its new question alone.
 - The `asks` RPC marks an ask `mirrored` while its form waits or was dismissed. The terminal part
   then leaves it to OpenCode's own prompt while the top session is on screen.
 

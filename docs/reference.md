@@ -265,7 +265,7 @@ its children's requests or questions.
 
 **The form in the top session.** Every relayed permission request and question is also an OpenCode
 form in the tree's top session, named after the child: the desktop app, the web app and OpenCode's
-own terminal prompt ask it there, and it wakes nothing. A request's form offers *Allow once* and
+terminal prompt ask it there, and it wakes nothing. A request's form offers *Allow once* and
 *Reject*; an answer of your own rejects with that reason. A question's form has the question's
 fields. The first answer counts, and courier withdraws the form once the ask is settled or its
 child is stopped or deleted. Dismissing it leaves the ask waiting, as does `opencode run` in the
@@ -275,7 +275,7 @@ top session, which cancels a form it cannot show.
 tree open is refused with a reason that says so, and the child carries on. A terminal counts while
 it shows a session of the tree with courier's terminal part loaded, which the server learns within
 15 seconds; one on the home screen or in another tree does not, nor does the desktop or web app,
-where the form waits those ten minutes. While a terminal is seen, the request waits as long as you
+where the form waits. While a terminal is seen, the request waits as long as you
 take.
 
 **`courier_answer`.** The top session's model calls
@@ -321,8 +321,8 @@ The question stays in the child's session too, and the first answer counts. Dism
 ends the child's turn, and the top session's note of that wakes it.
 
 A question whose call is cut off (the child's turn stopped, a restart) stays answerable and is not
-closed; its form stays, shown again after a restart, and your answer reaches the child as a
-message, which wakes it. Unanswered
+closed; its form stays, also across a restart, until the child asks again, and your answer reaches
+the child as a message, which wakes it. Unanswered
 questions are kept for up to 14 days, at most the 100 newest, and while their session is in the
 [roster](#roster).
 

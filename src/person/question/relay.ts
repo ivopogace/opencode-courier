@@ -2,7 +2,7 @@ import type { Question, QuestionForm, QuestionPorts } from "./types.js"
 import { questionNotice } from "../text.js"
 import { watchUnattended } from "../presence.js"
 import { allEntries, busy, lineage } from "../../tree/index.js"
-import { closeUnattended, cutOff, reconcile, settledElsewhere, showQuestion, tell, tellCutOff, tellLater } from "./answer.js"
+import { closeUnattended, cutOff, reconcile, settledElsewhere, showQuestion, tell, tellCutOff, tellLater, withdrawCutOff } from "./answer.js"
 import { answersOf, callOf, endedBy, promptsOf, type CallError } from "./pure.js"
 import { callKey, detach, heldByWrap, keyOf, QUESTION_FORM, shared, storedOf } from "./shared.js"
 
@@ -56,7 +56,7 @@ export async function questionAsked(ports: QuestionPorts, form: QuestionForm) {
   if (tool !== undefined) shared.calls.set(callKey(form.sessionID, tool), requestID)
   question.relaying = relay(ports, question)
   watch(ports, question)
-  await Promise.all([question.relaying, showQuestion(ports, question)])
+  await Promise.all([question.relaying, showQuestion(ports, question), withdrawCutOff(ports, question)])
 }
 
 async function unsettled(requestID: string | undefined) {

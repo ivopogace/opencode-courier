@@ -386,6 +386,26 @@ describe("a child's question in the top session", () => {
     expect(isMirrored("question_1")).toBe(false)
   })
 
+  test("a child that asks again, as one started again after a restart may, leaves the top session its new question alone: the form of its cut-off one is withdrawn, and not shown again", async () => {
+    const { host, mirror, form, flush, handle, questions } = await ask()
+    host.settleQuietly(form, { status: "cancelled" })
+    await handle({ id: "evt_c", type: "form.cancelled", data: { id: form, sessionID: "ses_child" } })
+    await handle({ id: "evt_f", type: "session.tool.failed", data: { sessionID: "ses_child", id: "call_1", error: { type: "aborted", message: "Tool execution interrupted" } } })
+    await flush()
+    const old = mirror().id
+
+    host.show("ses_child", { ...questionForm, metadata: { kind: "question", tool: { messageID: "msg", id: "call_2" } } })
+    await flush()
+
+    expect(host.stateOf(old)).toEqual({ status: "cancelled", message: WITHDRAWN })
+    expect(host.waitingIn("ses_parent").map((shown) => shown.metadata!.requestID)).toEqual(["question_2"])
+    expect(shared.questions.size).toBe(2)
+
+    await noticeCutOff(questions)
+    await flush()
+    expect(host.waitingIn("ses_parent").map((shown) => shown.metadata!.requestID)).toEqual(["question_2"])
+  })
+
   test("a question stored before a restart is shown again when the plugin loads, marked as cut off, and one whose child is gone is not", async () => {
     const { host, questions, store, flush } = await topForms([])
     const stored = { requestID: "question_9", sessionID: "ses_child", top: "ses_parent", title: "Fix the bug", questions: question, askedAt: 1_000_000 }

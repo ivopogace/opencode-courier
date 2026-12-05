@@ -10,16 +10,25 @@ import { answersOf, formAnswer, normalize, type QuestionAnswerInput } from "./pu
 import { anyLoaded, claim, detach, drop, isOpen, isPassing, keyOf, MAX_STORED, PREFIX, shared, storedOf, type Stored } from "./shared.js"
 import { questionFields, showMirror, withdrawMirror, type MirrorAnswer } from "../mirror.js"
 
+const asksAnew = (asked: Asked) => [...shared.questions.values()].some((other) => other.sessionID === asked.sessionID && other.requestID !== asked.requestID && isOpen(other))
+
+export function withdrawCutOff(ports: QuestionPorts, asking: Asked) {
+  const cut = [...shared.questions.values()].filter((other) => other.sessionID === asking.sessionID && other.requestID !== asking.requestID && !isOpen(other))
+  return Promise.all(cut.map((other) => withdrawMirror(ports, other.requestID)))
+}
+
 export const showQuestion = (ports: QuestionPorts, asked: Asked, stopped = false) =>
-  showMirror(ports, {
+  stopped && asksAnew(asked)
+    ? Promise.resolve()
+    : showMirror(ports, {
     id: asked.requestID,
     asks: "question",
     top: asked.top,
     sessionID: asked.sessionID,
-    title: asked.title,
-    fields: questionFields(asked, asked.questions),
-    ...(stopped ? { stopped: true } : {}),
-  })
+        title: asked.title,
+        fields: questionFields(asked, asked.questions),
+        ...(stopped ? { stopped: true } : {}),
+      })
 
 export type QuestionAnswered =
   | { readonly sessionID: string; readonly requestID: string; readonly answered: false }

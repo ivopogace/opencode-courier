@@ -480,6 +480,14 @@ export function reportReminder(parentID: string) {
   ].join("\n")
 }
 
+export function cutOffNotice(parentID: string) {
+  return [
+    "A server restart cut your turn off in the middle of a step, so the call that was running may or may not have taken effect.",
+    "Check what it did before you repeat it, then carry on from where you left off.",
+    `You still owe session ${parentID}, which started you, your report: send it with courier_send when you finish.`,
+  ].join("\n")
+}
+
 export function forkNotice(originalID: string | undefined, parentID: string | undefined, parent: boolean) {
   const original = originalID ? `session ${originalID}` : "the original session"
   return [

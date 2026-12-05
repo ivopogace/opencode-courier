@@ -280,7 +280,7 @@ remove_phone() {
     api experimental/push | jq -r '.data.devices | length == 0' || echo false
 }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 restart:24 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 restart:85 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {
@@ -2343,17 +2343,31 @@ run_archive() {
 
 run_restart() {
   scenario "a child a server shutdown cut off in the middle of a step is at rest after the restart, still owing its report, and its parent is not told it ended"
-  out=$(prompt "COURIER-RESTART")
-  parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
-  child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
+  cut_off_child() {
+    local out
+    out=$(prompt "COURIER-RESTART")
+    parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
+    child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
+    turn_ended "$parent"
+    check "the child's step is running a command" \
+      "$(for _ in $(seq 1 30); do [ "$(api "session/$child/context" | jq -r '.data | last | .type == "assistant" and any(.content[]?; .type == "tool" and .state.status == "running")')" = true ] && { echo true; exit; }; sleep 1; done; echo false)"
+  }
+  started_again() { wait_log "courier restart: $1 was cut off by a server restart owing its report; started again" "${2:-90}"; }
+  notice_of() { notices_with "$1" cutoff | jq -r 'length == 1 and (.[0] | contains("may or may not have taken effect"))'; }
   directory=$(node -p 'encodeURIComponent(process.argv[1])' "$WORK/project")
-  turn_ended "$parent"
-  check "the child's step is running a command" \
-    "$(for _ in $(seq 1 30); do [ "$(api "session/$child/context" | jq -r '.data | last | .type == "assistant" and any(.content[]?; .type == "tool" and .state.status == "running")')" = true ] && { echo true; exit; }; sleep 1; done; echo false)"
+  cut_off_child
+  waiting_parent=$parent
+  waiting_child=$child
+  inbox=$(prompt_in "$waiting_parent" "COURIER-NUDGE $waiting_child" | tool_state courier_send | jq -r '.metadata.metadata.messageID // empty')
+  turn_ended "$waiting_parent"
+  check "a message its parent sent waits in a second child whose step is running ($inbox), watched as the running turn's to take" \
+    "$([ -n "$inbox" ] && for _ in $(seq 1 10); do [ "$(kv get "wake/$waiting_child/$inbox" | jq -r '.running')" = true ] && { echo true; exit; }; sleep 1; done; echo false)"
+  cut_off_child
   child_requests=$(model_requests "$child")
   parent_requests=$(model_requests "$parent")
   stop_server
   start_server
+  restarted=$(now_ms)
   api "plugin?directory=$directory" >/dev/null
   check "OpenCode left its transcript on the interrupted step and stamped no idle time: the turn has no end" \
     "$([ "$(api "session/$child/context" | jq -r '.data | last | .type == "assistant" and .error.type == "aborted" and any(.content[]; .type == "tool" and .state.status == "error")')" = true ] &&
@@ -2367,15 +2381,39 @@ run_restart() {
     "$(jq -r '.state == "idle" and (.idle | type == "number") and .idle > .created and .report.state == "owed"' <<<"$row")"
   check "and its parent was not told it ended, nor woken" \
     "$([ "$(notices_with "$parent" ended | jq -r 'length')" -eq 0 ] && unwoken "$parent" "$parent_requests" || echo false)"
+  check "nor is the message waiting in the second child sent again yet: the background service would have resumed both by now" \
+    "$([ "$(kv get "wake/$waiting_child/$inbox" | jq -r '.running')" = true ] && [ -z "$(kv get "report/$child/restarted")" ] && echo true || echo false)"
 
-  scenario "a message from its parent starts the cut-off child again, and it reports"
-  inbox=$(prompt_in "$parent" "COURIER-NUDGE $child" | tool_state courier_send | jq -r '.metadata.metadata.messageID // empty')
-  check "the parent sent the child a message ($inbox)" "$([ -n "$inbox" ] && echo true || echo false)"
-  check "the child took it in a new turn and reported, waking the parent" "$(has_text "$parent" "CHILD DONE AFTER NUDGE" 45)"
-  check "and the watch on the message is over" "$(for _ in $(seq 1 10); do [ -z "$(kv get "wake/$child/$inbox")" ] && { echo true; exit; }; sleep 1; done; echo false)"
+  scenario "courier starts the cut-off child again, once, with a message that says its interrupted call may have taken effect, and it reports (#727)"
+  check "the server log says the child was started again" "$(started_again "$child")"
+  waited=$(($(now_ms) - restarted))
+  check "no sooner than the minute the background service has to resume it itself ($waited ms after the restart)" "$([ "$waited" -ge 55000 ] && echo true || echo false)"
+  check "the child got the message, once" "$(notice_of "$child")"
+  check "and reported, waking the parent" "$(has_text "$parent" "CHILD DONE AFTER RESTART" 45)"
   turn_ended "$child"
   turn_ended "$parent"
   check "the child's turn ended, owing no report" "$([ "$(finished "$child")" = true ] && [ "$(reported "$child")" = true ] && echo true || echo false)"
+  check "the message is noted with its inbox id, and was not counted as a prompt" \
+    "$([ "$(kv get "report/$child/restarted" | jq -r '(.at | type == "number") and (.inboxID | type == "string")')" = true ] &&
+      [ "$(kv get "report/$child/prompt" | jq -r '.at')" -lt "$(kv get "report/$child/restarted" | jq -r '.at')" ] && echo true || echo false)"
+  check "its parent was told of no silent end" "$([ "$(notices_with "$parent" ended | jq -r 'length')" -eq 0 ] && echo true || echo false)"
+
+  scenario "a message that waited in a running child across the restart is taken by the turn that starts it again (#727)"
+  check "the second child was started again too" "$(started_again "$waiting_child" 30)"
+  check "its one turn took the waiting message and the restart message before its model was called" \
+    "$(for _ in $(seq 1 30); do
+      [ "$(api "session/$waiting_child/message" | jq -r --arg id "$inbox" '.data | sort_by(.id) as $m |
+        ([range(0; $m | length) | select($m[.].type == "assistant" and $m[.].error.type == "aborted")] | last) as $cut |
+        ([range(0; $m | length) | select(. > $cut and $m[.].type == "assistant")] | first) as $next |
+        $cut != null and $next != null and
+        ([$m[$cut + 1:$next][] | select(.type == "synthetic") | if .id == $id then "waiting" elif (.text | contains(" cutoff=")) then "restart" else empty end] | sort) == ["restart", "waiting"]')" = true ] && { echo true; exit; }
+      sleep 1
+    done; echo false)"
+  check "it reported, waking its parent" "$(has_text "$waiting_parent" "CHILD DONE AFTER NUDGE" 45)"
+  check "and the watch on the message is over" "$(for _ in $(seq 1 10); do [ -z "$(kv get "wake/$waiting_child/$inbox")" ] && { echo true; exit; }; sleep 1; done; echo false)"
+  turn_ended "$waiting_child"
+  turn_ended "$waiting_parent"
+  check "the second child's turn ended, owing no report" "$([ "$(finished "$waiting_child")" = true ] && [ "$(reported "$waiting_child")" = true ] && echo true || echo false)"
 }
 
 run_nest() {

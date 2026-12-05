@@ -1,6 +1,8 @@
 import { millis } from "../platform/json.js"
 import { busy, endsIdle } from "./domain.js"
-import type { Wake, WatchPorts } from "./ports.js"
+import type { NudgePorts } from "./nudge.js"
+import type { Waits, Wake, WatchPorts } from "./ports.js"
+import { cutOffBefore, pastGrace, restartCutOff } from "./restart.js"
 import { wakeStore } from "./store.js"
 
 type Messages = Awaited<ReturnType<WatchPorts["session"]["context"]>>
@@ -80,14 +82,34 @@ export async function forgetWakes(ports: Pick<WatchPorts, "storage">, sessionID:
   await Promise.all((await store.of(sessionID)).map((wake) => store.remove(sessionID, wake.inboxID)))
 }
 
-export type WakePorts = Pick<WatchPorts, "storage" | "now" | "log"> & { readonly session: Pick<WatchPorts["session"], "synthetic" | "get" | "context"> }
+export type WakePorts = NudgePorts
 
-export async function wakeMissed(ports: WakePorts, claimed: Set<string>) {
+const unwaited: Waits = () => Promise.resolve(false)
+
+export async function wakeMissed(ports: WakePorts, claimed: Set<string>, outside: Waits = unwaited, booted = performance.timeOrigin) {
   const store = wakeStore(ports.storage)
   const now = ports.now()
+  await restartCutOff(ports, claimed, outside, booted).catch((error: unknown) => ports.log(`courier restart: ${String(error)}`))
+  await restCutOff(ports, store, now, booted).catch((error: unknown) => ports.log(`courier wake: ${String(error)}`))
   const due = (await store.all()).filter((wake) => missed(wake, now) && !claimed.has(claimOf(wake)))
   for (const wake of due) claimed.add(claimOf(wake))
   await Promise.all(due.map((wake) => wakeAgain(ports, store, wake, now).finally(() => claimed.delete(claimOf(wake)))))
+}
+
+async function restCutOff(ports: WakePorts, store: ReturnType<typeof wakeStore>, now: number, booted: number) {
+  const left = (await store.all()).filter((wake) => wake.running && wake.at < booted)
+  await Promise.all(
+    [...new Set(left.map((wake) => wake.sessionID))].map(async (sessionID) => {
+      const cut = await cutOffBefore(ports, sessionID, booted)
+      if (!cut || !pastGrace(cut.at, now, booted)) return
+      const stored = new Set(cut.messages.map((message) => message.id))
+      await Promise.all(
+        left
+          .filter((wake) => wake.sessionID === sessionID)
+          .map((wake) => (stored.has(wake.inboxID) ? store.remove(sessionID, wake.inboxID) : store.put({ ...wake, running: false, idleAt: cut.at }))),
+      )
+    }),
+  )
 }
 
 const claimOf = (wake: Wake) => `wake ${wake.sessionID} ${wake.inboxID}`

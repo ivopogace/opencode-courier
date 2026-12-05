@@ -1,9 +1,11 @@
 import { envelope } from "../kernel/protocol.js"
 import { claim } from "../platform/bounded.js"
-import type { ChildStore, Waits, WatchPorts } from "./ports.js"
+import type { ChildStore, RosterEntry, Waits, WatchPorts } from "./ports.js"
 import { awaited, reportOf, stoppedSincePrompt } from "./report.js"
+import { syncStanding } from "./standing.js"
+import { lastReply } from "./status.js"
 import { childStore } from "./store.js"
-import { reportReminder } from "./text.js"
+import { reportReminder, silentNotice } from "./text.js"
 
 export interface Idle {
   readonly sessionID: string
@@ -24,6 +26,28 @@ export async function owedUnwaited(ports: NudgePorts, children: ChildStore, outs
   if (!report?.owes || (await waits(ports, outside, sessionID, report.prompt))) return undefined
   if (await stoppedSincePrompt(children, sessionID).catch(() => false)) return undefined
   return report
+}
+
+export async function tellSilent(ports: Pick<NudgePorts, "storage" | "session" | "now" | "log">, entry: RosterEntry, progressed: boolean, at: number) {
+  const { sessionID, parentID } = entry
+  const children = childStore(ports.storage)
+  const lastText = await ports.session.context({ sessionID }).then(lastReply, () => undefined)
+  await children.told(sessionID, at).catch((error: unknown) =>
+    ports.log(`courier watch: could not note that the parent of ${sessionID} was told: ${String(error)}`),
+  )
+  try {
+    await ports.session.synthetic({
+      sessionID: parentID,
+      text: envelope(sessionID, silentNotice(entry.title, lastText, progressed), { ended: "without-report" }),
+      description: `Session ${sessionID} ended without a report`,
+      metadata: { source: "courier", from: sessionID, ended: "without-report" },
+      delivery: "steer",
+    })
+  } catch (error) {
+    await children.untold(sessionID, at).catch(() => undefined)
+    throw error
+  }
+  await syncStanding(ports, parentID)
 }
 
 export async function nudgeSilent(ports: NudgePorts, seen: Set<string>, outside: Waits, idle: Idle) {

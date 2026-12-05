@@ -299,27 +299,27 @@ describe("panel", () => {
     ])
   })
 
-  test("reads one renamed or switched since as idle, and one whose turn a decline ended, since its step ended, still owing its report (#326)", async () => {
+  test("reads one renamed or switched since as idle, one whose step a shutdown cut off since that step ended, still owing its report, and one a decline ended since its idle time, owing none (#326)", async () => {
+    const interrupted = { ...assistant(), time: { created: 6, completed: 8 }, error: { type: "aborted", message: "Step interrupted" } }
     const { ports } = fakePorts({
       ses_renamed: { updated: 9, idle: 5, messages: [assistant(), { type: "idle" }, { type: "model-switched" }] },
-      ses_declined: {
-        updated: 9,
-        idle: 5,
-        messages: [{ type: "idle" }, { type: "synthetic" }, { ...assistant(), time: { created: 6, completed: 8 }, error: { type: "aborted", message: "Step interrupted" } }],
-      },
+      ses_cut: { updated: 9, idle: 5, messages: [{ type: "idle" }, { type: "synthetic" }, interrupted] },
+      ses_declined: { updated: 9, idle: 9, messages: [{ type: "idle" }, { type: "synthetic" }, interrupted, { type: "idle" }] },
     })
     const children = childStore(ports.storage)
-    for (const child of ["ses_renamed", "ses_declined"]) {
+    for (const child of ["ses_renamed", "ses_cut", "ses_declined"]) {
       await children.record(entry(child, "ses_root"))
       await children.prompted(child, 900)
     }
     await children.settled("ses_renamed", "report", 950, "done")
+    await children.settled("ses_declined", "interrupted", 960)
 
     const { rows } = await panel(ports, "ses_root")
 
     expect(rows.map(({ sessionID, state, idle, report }) => ({ sessionID, state, idle, report }))).toEqual([
       { sessionID: "ses_renamed", state: "idle", idle: 5, report: { state: "reported", status: "done", progressed: false } },
-      { sessionID: "ses_declined", state: "idle", idle: 8, report: { state: "owed", progressed: false } },
+      { sessionID: "ses_cut", state: "idle", idle: 8, report: { state: "owed", progressed: false } },
+      { sessionID: "ses_declined", state: "idle", idle: 9, report: { state: "ended", progressed: false } },
     ])
   })
 

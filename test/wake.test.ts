@@ -81,11 +81,20 @@ describe("watching a courier message until it is delivered", () => {
     expect((await wakeStore(ports.storage).of("ses_parent")).map((wake) => [wake.running, wake.idleAt])).toEqual([[false, 100_000]])
   })
 
-  test("so is one whose turn a declined permission ended, which records no idle message (#326)", async () => {
-    const declined = { ...assistant("msg_declined"), error: { type: "aborted", message: "Step interrupted" } }
-    const { ports } = fakePorts({ ses_parent: [assistant(), idle(), declined] })
+  test("so is one whose step a shutdown cut off, which records no idle message and which only the background service resumes", async () => {
+    const cut = { ...assistant("msg_cut"), error: { type: "aborted", message: "Step interrupted" } }
+    const { ports } = fakePorts({ ses_parent: [assistant(), idle(), cut] })
     await handle(ports, enqueued())
     expect((await wakeStore(ports.storage).of("ses_parent")).map((wake) => [wake.running, wake.idleAt])).toEqual([[false, 100_000]])
+  })
+
+  test("one whose turn a decline is ending, its interrupted step not yet followed by the idle message, is still running", async () => {
+    const { ports, messages } = fakePorts({ ses_parent: [assistant(), idle(), { id: "msg_task", type: "synthetic" }, assistant("msg_asks")] })
+    await handle(ports, enqueued())
+    expect((await wakeStore(ports.storage).of("ses_parent"))[0]).toMatchObject({ running: true })
+    messages.ses_parent = [...messages.ses_parent!.slice(0, 3), { ...assistant("msg_asks"), error: { type: "aborted", message: "Step interrupted" } } as Message, idle("msg_declined")]
+    await handle(ports, event("session.execution.interrupted", "ses_parent", 200_000, { reason: "user" }))
+    expect((await wakeStore(ports.storage).of("ses_parent")).map((wake) => [wake.running, wake.idleAt])).toEqual([[false, 200_000]])
   })
 
   test("a courier message enqueued for an idle session is watched as waiting since it arrived", async () => {
@@ -247,39 +256,64 @@ describe("waking a session whose wake was missed", () => {
     expect(await wakeStore(ports.storage).all()).toEqual([])
   })
 
-  test("a turn a shutdown stops between steps, which resumes on the next start, leaves the watch as it was", async () => {
-    const { ports } = fakePorts({ ses_parent: [assistant()] })
-    await handle(ports, enqueued())
-    await handle(ports, event("session.execution.interrupted", "ses_parent", 200_000, { reason: "shutdown" }))
-    expect((await wakeStore(ports.storage).of("ses_parent"))[0]).toMatchObject({ running: true })
-  })
-
-  test("but a turn a plain decline ended, which OpenCode reports as a shutdown, keeps it waiting from then and wakes it WAKE_MS later", async () => {
+  test("a turn a plain decline ended keeps the message waiting from then and wakes it WAKE_MS later", async () => {
     const { ports, sent, at, messages } = fakePorts({ ses_parent: [assistant()] })
     await handle(ports, enqueued())
-    messages.ses_parent = [assistant(), { ...assistant("msg_declined"), error: { type: "aborted" } } as Message, { id: "msg_switch", type: "model-switched" }]
-    await handle(ports, event("session.execution.interrupted", "ses_parent", 200_000, { reason: "shutdown" }))
+    messages.ses_parent = [assistant(), { ...assistant("msg_declined"), error: { type: "aborted" } } as Message, idle("msg_ended"), { id: "msg_switch", type: "model-switched" }]
+    await handle(ports, event("session.execution.interrupted", "ses_parent", 200_000, { reason: "user" }))
     expect((await wakeStore(ports.storage).of("ses_parent")).map((wake) => [wake.running, wake.idleAt])).toEqual([[false, 200_000]])
     at(200_000 + WAKE_MS)
     await wakeMissed(ports, new Set())
     expect(sent).toHaveLength(1)
   })
 
-  test("a shutdown during a step reads as an end too, but the turn the next boot resumes, if seen to start by no one, is found running", async () => {
-    const { ports, sent, at, messages, times, logged } = fakePorts({ ses_parent: [assistant()] })
-    await handle(ports, enqueued())
-    messages.ses_parent = [assistant(), { ...assistant("msg_stopped"), error: { type: "aborted" } } as Message]
-    await handle(ports, event("session.execution.interrupted", "ses_parent", 200_000, { reason: "shutdown" }))
-    expect((await wakeStore(ports.storage).of("ses_parent"))[0]).toMatchObject({ running: false, idleAt: 200_000 })
-    messages.ses_parent = [...messages.ses_parent, assistant("msg_resumed")]
-    times.ses_parent = { created: 0, updated: 210_000 }
-    at(200_000 + 3 * WAKE_MS)
-    await wakeMissed(ports, new Set())
-    await wakeMissed(ports, new Set())
-    expect(sent).toEqual([])
-    expect(logged).toEqual([])
-    expect(await wakeStore(ports.storage).of("ses_parent")).toEqual([expect.objectContaining({ running: true })])
-    expect((await wakeStore(ports.storage).of("ses_parent"))[0]?.idleAt).toBeUndefined()
+  describe("a turn a shutdown stops, between steps or during one", () => {
+    const cutOff = async (during: boolean) => {
+      const fake = fakePorts({ ses_parent: [assistant()] })
+      fake.times.ses_parent = { created: 0, updated: 95_000, busy: 90_000 }
+      await handle(fake.ports, enqueued())
+      expect((await wakeStore(fake.ports.storage).of("ses_parent"))[0]).toMatchObject({ running: true })
+      if (during) fake.messages.ses_parent = [assistant(), { ...assistant("msg_cut"), error: { type: "aborted", message: "Step interrupted" } } as Message]
+      await handle(fake.ports, event("session.execution.interrupted", "ses_parent", 200_000, { reason: "shutdown" }))
+      return fake
+    }
+
+    test.each([false, true])("keeps the message waiting from then, as any end does (during a step: %p)", async (during) => {
+      const { ports } = await cutOff(during)
+      expect((await wakeStore(ports.storage).of("ses_parent")).map((wake) => [wake.running, wake.idleAt])).toEqual([[false, 200_000]])
+    })
+
+    test.each([false, true])("where no start resumes it, as under opencode serve, the message is sent again after the restart (during a step: %p)", async (during) => {
+      const { ports, sent, at, logged } = await cutOff(during)
+      at(260_000 + WAKE_MS)
+      await wakeMissed(ports, new Set())
+      expect(sent).toEqual([expect.objectContaining({ sessionID: "ses_parent", id: "msg_report", metadata: { source: "courier", wake: "again" } })])
+      expect(logged).toEqual(["courier wake: ses_parent left message msg_report waiting while idle; woken again"])
+    })
+
+    test.each([false, true])("where the background service resumes it, the turn is found running though no one saw it start, and nothing is sent (during a step: %p)", async (during) => {
+      const { ports, sent, at, messages, times, logged } = await cutOff(during)
+      messages.ses_parent = [...messages.ses_parent!, { id: "msg_restart", type: "synthetic" }, assistant("msg_resumed")]
+      times.ses_parent = { created: 0, updated: 95_000, busy: 250_000 }
+      at(260_000 + WAKE_MS)
+      await wakeMissed(ports, new Set())
+      await wakeMissed(ports, new Set())
+      expect(sent).toEqual([])
+      expect(logged).toEqual([])
+      expect(await wakeStore(ports.storage).of("ses_parent")).toEqual([expect.objectContaining({ running: true })])
+      expect((await wakeStore(ports.storage).of("ses_parent"))[0]?.idleAt).toBeUndefined()
+    })
+
+    test("the resumed turn that takes the message ends the watch", async () => {
+      const { ports, sent, at } = await cutOff(true)
+      await handle(ports, event("session.execution.started", "ses_parent", 250_000))
+      expect((await wakeStore(ports.storage).of("ses_parent"))[0]).toMatchObject({ running: true })
+      await handle(ports, event("session.inbox.delivered", "ses_parent", 251_000, { inboxID: "msg_report" }))
+      at(260_000 + WAKE_MS)
+      await wakeMissed(ports, new Set())
+      expect(sent).toEqual([])
+      expect(await wakeStore(ports.storage).all()).toEqual([])
+    })
   })
 
   test("and a session woken again whose turn runs when it would be flagged stalled is not flagged", async () => {
@@ -359,12 +393,14 @@ describe("waking a session whose wake was missed", () => {
     expect((await wakeStore(ports.storage).of("ses_parent"))[0]).toMatchObject({ running: false, idleAt: 150_000, rewoken: 150_000 + WAKE_MS })
   })
 
-  test("and drops the watch on a message that declined turn took", async () => {
-    const { ports, messages } = fakePorts({ ses_parent: [assistant()] })
-    await handle(ports, enqueued())
-    messages.ses_parent = [assistant(), { id: "msg_report", type: "synthetic" }, { ...assistant("msg_declined"), error: { type: "aborted" } } as Message]
-    await handle(ports, event("session.execution.interrupted", "ses_parent", 200_000, { reason: "shutdown" }))
-    expect(await wakeStore(ports.storage).all()).toEqual([])
+  test("and drops the watch on a message the turn took before a decline or a shutdown ended it", async () => {
+    for (const reason of ["user", "shutdown"]) {
+      const { ports, messages } = fakePorts({ ses_parent: [assistant()] })
+      await handle(ports, enqueued())
+      messages.ses_parent = [assistant(), { id: "msg_report", type: "synthetic" }, { ...assistant("msg_declined"), error: { type: "aborted" } } as Message, ...(reason === "user" ? [idle("msg_ended")] : [])]
+      await handle(ports, event("session.execution.interrupted", "ses_parent", 200_000, { reason }))
+      expect(await wakeStore(ports.storage).all()).toEqual([])
+    }
   })
 
   test("a message another tick of the process has claimed is left to it", async () => {

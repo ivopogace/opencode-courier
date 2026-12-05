@@ -62,14 +62,13 @@ export async function wakeStarted(ports: Pick<WatchPorts, "storage">, event: Exe
   await Promise.all(waiting.filter((wake) => !wake.running).map(({ idleAt: _, ...wake }) => store.put({ ...wake, running: true })))
 }
 
-export async function wakeEnded(ports: WatchPorts, event: Execution & { readonly data: { readonly reason?: string } }) {
+export async function wakeEnded(ports: WatchPorts, event: Execution) {
   const { sessionID } = event.data
   const store = wakeStore(ports.storage)
   const waiting = await store.of(sessionID)
   if (!waiting.length) return
   const at = event.created ?? ports.now()
   const messages = await ports.session.context({ sessionID }).catch((): Messages => [])
-  if (event.data.reason === "shutdown" && !endsIdle(messages)) return
   const stored = new Set(messages.map((message) => message.id))
   await Promise.all(
     waiting.map((wake) => (stored.has(wake.inboxID) ? store.remove(sessionID, wake.inboxID) : store.put({ ...wake, running: false, idleAt: at }))),

@@ -36,7 +36,9 @@ export const anyLoaded = (): QuestionPorts | undefined => portsOf(hub.members.va
 
 export function joinRelay(ports: QuestionPorts) {
   shared.loaded.add(ports)
-  return () => void shared.loaded.delete(ports)
+  return () => {
+    shared.loaded.delete(ports)
+  }
 }
 
 export function portsThrough(watch: object): QuestionPorts | undefined {

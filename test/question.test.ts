@@ -308,6 +308,7 @@ describe("the question of a spawned session", () => {
     expect(formAnswer(greeting, [["Hi"]])).toEqual({ q0: "Hi" })
     expect(answersOf([...greeting, ...toppings, ...greeting], { q0: "Hi", q1: ["Ham"] })).toEqual([["Hi"], ["Ham"], []])
     expect(answersOf(greeting, undefined)).toEqual([[]])
+    expect(answersOf([...greeting, ...greeting, ...toppings], { q0: 5, q1: null, q2: [true] })).toEqual([["5"], [], ["true"]])
   })
 
   test("the questions are read from the form's fields", () => {
@@ -1344,21 +1345,6 @@ describe("the relay's runtime", () => {
     await pending
     expect({ woke, failed }).toEqual({ woke: false, failed: [] })
   })
-})
-
-test("a cut-off question is told through a member of this copy's hub first, else through any copy's loaded instance", () => {
-  const subscribe = hub.subscribe
-  hub.subscribe = undefined
-  const elsewhere = { directory: "/old" } as never
-  relayState.loaded.add(elsewhere)
-  expect(anyLoaded()).toBe(elsewhere)
-  const questions = { directory: "/a" } as never
-  const later = { storage: { get: async () => undefined, set: async () => {}, scan: async () => ({ entries: [] }) }, now: () => 0, log: () => {} }
-  const leave = join({ directory: "/a", permission: {}, later, watch: {}, questions, log: () => {} } as unknown as Member)
-  expect(anyLoaded()).toBe(questions)
-  void leave()
-  relayState.loaded.delete(elsewhere)
-  hub.subscribe = subscribe
 })
 
 test("a cut-off question is told through a member of this copy's hub first, else through any copy's loaded instance", () => {

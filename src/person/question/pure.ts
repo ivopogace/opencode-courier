@@ -49,8 +49,8 @@ export function formAnswer(questions: ReadonlyArray<Prompt>, answers: Answers): 
 export const answersOf = (questions: ReadonlyArray<Prompt>, answer: Readonly<Record<string, unknown>> | undefined): Answers =>
   questions.map((_, index) => {
     const value = answer?.[fieldKey(index)]
-    if (value === undefined) return []
-    return Array.isArray(value) ? value.map(String) : [String(value)]
+    if (value === undefined || value === null) return []
+    return (Array.isArray(value) ? value : [value]).map((one) => (typeof one === "string" ? one : JSON.stringify(one)))
   })
 
 export const DISMISSED = "The user dismissed this question"

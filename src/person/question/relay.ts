@@ -101,7 +101,8 @@ export async function relayOpenQuestions(ports: QuestionPorts) {
   const asking = async (sessionID: string) => {
     const session = await ports.session.get({ sessionID })
     if (!busy(session.time)) return
-    for (const form of await ports.session.form.list({ sessionID })) if (isQuestionForm(form)) await questionAsked(ports, form)
+    const forms = await ports.session.form.list({ sessionID })
+    await Promise.all(forms.filter(isQuestionForm).map((form) => questionAsked(ports, form)))
   }
   const sessions = new Set((await allEntries(ports.storage)).map((entry) => entry.sessionID))
   await Promise.all([...sessions].map((sessionID) => asking(sessionID).catch(() => undefined)))

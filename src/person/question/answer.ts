@@ -131,37 +131,46 @@ async function throughWrap(known: Question, outcome: Outcome) {
   return false
 }
 
-async function passOn(ports: QuestionPorts, asked: Asked, outcome: Outcome) {
-  const id = asked.requestID
-  let known = shared.questions.get(id)
-  if (known && isOpen(known)) {
-    const formID = known.formID
-    const passed = formID === undefined ? await throughWrap(known, outcome) : await answerForm(ports, known, formID, outcome)
-    if (passed) {
-      claim(shared.answered, id)
-      drop(known)
-      if (formID !== undefined) await forget(ports, asked)
-      return "result" as const
-    }
-    if (formID !== undefined) {
-      await reconcile(ports, known)
-      return undefined
-    }
+async function throughForm(ports: QuestionPorts, known: Question, formID: string, outcome: Outcome) {
+  if (await answerForm(ports, known, formID, outcome)) {
+    await forget(ports, known)
+    return true
   }
-  if (!("answers" in outcome)) return undefined
-  if (known) {
-    if (shared.questions.get(id) !== known) return undefined
+  await reconcile(ports, known)
+  return false
+}
+
+async function asMessage(ports: QuestionPorts, asked: Asked, answers: Answers, known: Question | undefined) {
+  const id = asked.requestID
+  let question = known
+  if (question) {
+    if (shared.questions.get(id) !== question) return undefined
   } else {
     const stored = (await ports.storage.get(keyOf(id))) as Stored | undefined
     if (!stored || stored.answered) return undefined
-    known = { ...stored }
-    shared.questions.set(id, known)
+    question = { ...stored }
+    shared.questions.set(id, question)
   }
-  await sendAnswer(ports, asked, outcome.answers)
+  await sendAnswer(ports, asked, answers)
   claim(shared.answered, id)
-  drop(known)
+  drop(question)
   await forget(ports, asked)
   return "message" as const
+}
+
+async function passOn(ports: QuestionPorts, asked: Asked, outcome: Outcome) {
+  const known = shared.questions.get(asked.requestID)
+  if (known && isOpen(known)) {
+    const formID = known.formID
+    const passed = formID === undefined ? await throughWrap(known, outcome) : await throughForm(ports, known, formID, outcome)
+    if (passed) {
+      claim(shared.answered, asked.requestID)
+      drop(known)
+      return "result" as const
+    }
+    if (formID !== undefined) return undefined
+  }
+  return "answers" in outcome ? asMessage(ports, asked, outcome.answers, known) : undefined
 }
 
 export async function forget(ports: QuestionPorts, asked: Asked) {

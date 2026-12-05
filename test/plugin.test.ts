@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Schema } from "effect"
 import plugin, { courier } from "../src/index.js"
-import { memberAt, OWNER_KEY, SERVER } from "../src/platform/hub.js"
+import { hub, OWNER_KEY, SERVER } from "../src/platform/hub.js"
 import { DEFAULT_LIMITS } from "../src/tree/domain.js"
 import { depthRefusal, outsideDirectoryRefusal, pushTitle, relativeDirectoryRefusal, rolePart } from "../src/tree/text.js"
 import { SKILL_ID } from "../src/kernel/protocol.js"
@@ -151,21 +151,22 @@ async function setUp(
   }
 }
 
-test("OpenCode loads an Effect plugin, which runs the promise one and wraps the question tool", () => {
+test("OpenCode loads a promise plugin, which wraps no tool of OpenCode's", async () => {
   expect(plugin.id).toBe("courier")
-  expect(typeof plugin.effect).toBe("function")
-  expect("setup" in plugin).toBe(false)
+  expect(typeof plugin.setup).toBe("function")
+  expect("effect" in plugin).toBe(false)
+  const { tools } = await setUp()
+  expect([...tools.keys()].filter((name) => !name.startsWith("courier_"))).toEqual([])
 })
 
-test("a loaded instance is found in the hub by its location, its ports in the relay's loaded set, until it unloads", async () => {
-  const { location } = await setUp()
+test("a loaded instance is a member of the hub, its ports in the relay's loaded set, until it unloads", async () => {
+  await setUp()
 
-  const member = memberAt(location)
-  expect(member?.directory).toBe("/repo")
+  const member = [...hub.members].find((one) => one.directory === "/repo")
+  expect(member).toBeDefined()
   expect(relayState.loaded.has(member!.questions as QuestionPorts)).toBe(true)
-  expect(memberAt({ ...location })).toBeUndefined()
   await cleanups.shift()!()
-  expect(memberAt(location)).toBeUndefined()
+  expect(hub.members.has(member!)).toBe(false)
   expect(relayState.loaded.has(member!.questions as QuestionPorts)).toBe(false)
 })
 

@@ -25,7 +25,6 @@ export interface FormsTold {
 
 export interface Member {
   readonly directory: string
-  readonly location?: object
   readonly permission: unknown
   readonly later: TickPorts
   readonly watch: unknown
@@ -301,12 +300,6 @@ export const openInProcess = (jobs: readonly TickJob[]) => open(globalThis as Re
 export async function tickNow(scheduler: Scheduler = hub.scheduler) {
   await scheduler.running?.done
   await scheduler.tick?.()
-}
-
-export function memberAt(location: object) {
-  let found: Member | undefined
-  for (const member of hub.members) if (member.location === location) found = member
-  return found
 }
 
 export const permissions = () => hub.locations.values()

@@ -1,7 +1,4 @@
 import { Plugin } from "@opencode/plugin"
-import { Plugin as EffectPlugin } from "@opencode/plugin/effect"
-import { fromPromise } from "@opencode/plugin/promise/adapter"
-import { Effect } from "effect"
 import { randomUUID } from "node:crypto"
 import { watchFromHub } from "./platform/events.js"
 import { hub, openInProcess, permissions as domains, sharedState, type Member, type TickJob } from "./platform/hub.js"
@@ -19,9 +16,7 @@ import {
   pendingOf,
   pendingQuestions,
   personEvents,
-  portsAt,
   registerPersonRpc,
-  relayQuestions,
   type AnswerPorts,
   type FormsShown,
   type Permissions,
@@ -92,9 +87,8 @@ export const courier = () => Plugin.define({
     const questionPorts: QuestionPorts = {
       storage: ctx.storage,
       session: ctx.session,
-      directory: ctx.location.directory,
       now: Date.now,
-      timing: { closingGraceMs: 30_000, passingWaitMs: 30_000, relayWaitMs: 30_000, dismissalGraceMs: 2_000 },
+      timing: { closingGraceMs: 30_000, passingWaitMs: 30_000, relayWaitMs: 30_000 },
       newID: () => `question_${randomUUID()}`,
       presence,
       log,
@@ -194,7 +188,6 @@ export const courier = () => Plugin.define({
     watchFromHub(hub, eventModules)
     const member: Member = {
       directory: ctx.location.directory,
-      location: ctx.location,
       permission: ctx.permission,
       later,
       watch: watchPorts,
@@ -212,11 +205,4 @@ export const courier = () => Plugin.define({
   },
 })
 
-export default EffectPlugin.define({
-  id: "courier",
-  effect: (host) =>
-    Effect.gen(function* () {
-      yield* fromPromise(courier()).effect(host)
-      yield* relayQuestions(host, portsAt(host.location))
-    }),
-})
+export default courier()

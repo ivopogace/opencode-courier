@@ -1,9 +1,9 @@
 import { addBounded } from "../../platform/bounded.js"
-import { hub, memberAt, sharedState } from "../../platform/hub.js"
+import { hub, sharedState } from "../../platform/hub.js"
 import type { Registry } from "../../platform/storage.js"
 import type { Asked, Question, QuestionPorts, QuestionState } from "./types.js"
 
-export const QUESTION_TOOL = "question"
+export const QUESTION_FORM = "question"
 
 export const PREFIX = "question/"
 
@@ -11,22 +11,20 @@ export const MAX_STORED = 100
 
 export type Stored = Asked & { readonly answered?: true }
 
-export const storedOf = ({ directory: _directory, call: _call, relaying: _relaying, settling: _settling, ...asked }: Question): Asked =>
+export const storedOf = ({ formID: _formID, tool: _tool, call: _call, relaying: _relaying, settling: _settling, unwatch: _unwatch, ...asked }: Question): Asked =>
   asked
+
 export const isPassing = (requestID: string) => shared.passing.has(requestID) || shared.answered.has(requestID)
 
 export function questionState(registry?: Registry) {
   const state = sharedState<{ -readonly [K in keyof QuestionState]?: QuestionState[K] }>("questions", () => ({}), registry)
   state.questions ??= new Map()
+  state.forms ??= new Map()
+  state.calls ??= new Map()
   state.noticed ??= new Set()
-  state.shown ??= new Map()
   state.passing ??= new Map()
   state.answered ??= new Set()
   state.loaded ??= new Set()
-  state.following ??= 0
-  state.followed ??= false
-  state.shutdowns ??= new Map()
-  state.closingWaiters ??= new Set()
   return state as QuestionState
 }
 
@@ -36,14 +34,39 @@ const portsOf = (member: { readonly questions: unknown } | undefined) => member?
 
 export const anyLoaded = (): QuestionPorts | undefined => portsOf(hub.members.values().next().value) ?? shared.loaded.values().next().value
 
-export function portsAt(location: object): () => QuestionPorts | undefined {
-  const own = memberAt(location)
-  return () => (own && hub.members.has(own) ? portsOf(own) : undefined)
+export function joinRelay(ports: QuestionPorts) {
+  shared.loaded.add(ports)
+  return () => void shared.loaded.delete(ports)
+}
+
+export function portsThrough(watch: object): QuestionPorts | undefined {
+  for (const member of hub.members) if (member.watch === watch) return portsOf(member)
+  return anyLoaded()
 }
 
 export const keyOf = (requestID: string) => `${PREFIX}${requestID}`
 
+export const callKey = (sessionID: string, tool: string) => `${sessionID} ${tool}`
+
 export const isQuestion = (requestID: string) => requestID.startsWith("question_")
+
+export const heldByWrap = (question: Question) => typeof question.call === "function"
+
+export const isOpen = (question: Question) => question.formID !== undefined || heldByWrap(question)
+
+export function detach(question: Question) {
+  question.unwatch?.()
+  question.unwatch = undefined
+  if (question.formID !== undefined && shared.forms.get(question.formID) === question.requestID) shared.forms.delete(question.formID)
+  question.formID = undefined
+}
+
+export function drop(question: Question) {
+  detach(question)
+  if (question.tool !== undefined && shared.calls.get(callKey(question.sessionID, question.tool)) === question.requestID)
+    shared.calls.delete(callKey(question.sessionID, question.tool))
+  if (shared.questions.get(question.requestID) === question) shared.questions.delete(question.requestID)
+}
 
 const REMEMBERED = 1_000
 

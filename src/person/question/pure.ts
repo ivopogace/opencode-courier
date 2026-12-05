@@ -1,20 +1,19 @@
-import type { Plugin as EffectPlugin } from "@opencode/plugin/effect"
-import { Cause, Exit, Result, type Effect } from "effect"
-import type { Answers, Asked, Elsewhere, Prompt } from "./types.js"
+import type { Answers, Asked, Elsewhere, FormAnswer, Prompt, QuestionForm } from "./types.js"
 
-type ToolEditor = Parameters<Parameters<EffectPlugin.Context["tool"]["transform"]>[0]>[0]
-type HostTool = Parameters<Parameters<ToolEditor["update"]>[1]>[0]
-export type Execute = HostTool["execute"]
-export type ToolResult = Effect.Success<ReturnType<Execute>>
+type Field = QuestionForm["fields"][number]
 
-export function promptsOf(input: unknown): Prompt[] {
-  const questions = (input as { questions?: ReadonlyArray<Prompt> } | undefined)?.questions ?? []
-  return questions.map((prompt) => ({
-    question: prompt.question,
-    header: prompt.header,
-    options: prompt.options.map((option) => ({ label: option.label, description: option.description })),
-    ...(prompt.multiple ? { multiple: true } : {}),
-  }))
+const promptOf = (field: Field): Prompt => ({
+  question: ("description" in field ? field.description : undefined) ?? "",
+  header: ("title" in field ? field.title : undefined) ?? field.key,
+  options: ("options" in field ? (field.options ?? []) : []).map((option) => ({ label: option.label, description: option.description ?? "" })),
+  ...(field.type === "multiselect" ? { multiple: true } : {}),
+})
+
+export const promptsOf = (form: Pick<QuestionForm, "fields">): Prompt[] => form.fields.map(promptOf)
+
+export const callOf = (form: Pick<QuestionForm, "metadata">) => {
+  const id = (form.metadata as { tool?: { id?: unknown } } | undefined)?.tool?.id
+  return typeof id === "string" ? id : undefined
 }
 
 export interface QuestionAnswerInput {
@@ -35,20 +34,38 @@ export function normalize(asked: Asked, answers: QuestionAnswerInput["answers"])
   })
 }
 
-const defectTag = (cause: Cause.Cause<unknown>) => {
-  const defect = Cause.findDefect(cause)
-  return Result.isSuccess(defect) ? (defect.success as { _tag?: unknown } | undefined)?._tag : undefined
+const fieldKey = (index: number) => `q${index}`
+
+export function formAnswer(questions: ReadonlyArray<Prompt>, answers: Answers): FormAnswer {
+  const answer: Record<string, string | string[]> = {}
+  questions.forEach((prompt, index) => {
+    const given = answers[index] ?? []
+    if (prompt.multiple) answer[fieldKey(index)] = [...given]
+    else if (given.length) answer[fieldKey(index)] = given[0]!
+  })
+  return answer
 }
-export const isDismissal = (cause: Cause.Cause<unknown>) => defectTag(cause) === "QuestionTool.CancelledError"
 
-export type CallExit = Exit.Exit<{ by: "child"; result: ToolResult } | { by: "courier" }, unknown>
+export const answersOf = (questions: ReadonlyArray<Prompt>, answer: Readonly<Record<string, unknown>> | undefined): Answers =>
+  questions.map((_, index) => {
+    const value = answer?.[fieldKey(index)]
+    if (value === undefined) return []
+    return Array.isArray(value) ? value.map(String) : [String(value)]
+  })
 
-export function settledIn(exit: CallExit): Elsewhere {
-  if (Exit.isSuccess(exit))
-    return {
-      by: "child",
-      answers: ((exit.value as { result?: ToolResult }).result?.output as { answers?: Answers } | undefined)?.answers ?? [],
-    }
-  if (isDismissal(exit.cause)) return { by: "dismissed" }
-  return { by: "failed", error: String(Cause.squash(exit.cause)) }
+export const DISMISSED = "The user dismissed this question"
+
+export const LOCATION_CLOSED = "Interaction cancelled because the location shut down"
+
+export interface CallError {
+  readonly type: string
+  readonly message: string
+}
+
+export type Ended = Extract<Elsewhere, { by: "dismissed" | "failed" }> | { readonly by: "stopped" } | { readonly by: "closing" }
+
+export function endedBy(error: CallError): Ended {
+  if (error.type !== "aborted") return { by: "failed", error: error.message }
+  if (error.message === DISMISSED) return { by: "dismissed" }
+  return error.message === LOCATION_CLOSED ? { by: "closing" } : { by: "stopped" }
 }

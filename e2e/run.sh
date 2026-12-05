@@ -279,7 +279,7 @@ remove_phone() {
     api experimental/push | jq -r '.data.devices | length == 0' || echo false
 }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:4 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:127 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:77 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 nest:6 directory:21 stall:84 inbox:27 unattended:84 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {
@@ -1195,6 +1195,31 @@ run_spawn_model() {
   check "a name without a provider is refused, saying the form" \
     "$(prompt "COURIER-MODEL other -" | tool_state courier_spawn | jq -r '.status == "error" and (.error | contains("model must be provider/model"))')"
   check "no session was started under the parent" "$(prompt "COURIER-TREE-OF $parent" | tool_state courier_tree | jq -r '.status == "completed" and (.metadata.metadata.sessions | length == 0)')"
+
+  scenario "a parent started with no model of its own keeps the model it ran on when the default changes, and so does its child"
+  out=$(prompt "COURIER-TREE-OF ses_missing")
+  parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
+  check "the parent names no model and ran on the default, mock/chat" \
+    "$([ "$(session_info "$parent" | jq -r '.model == null')" = true ] &&
+      [ "$(api "session/$parent/message" | jq -r '[.data[] | select(.type == "assistant") | .model.id] | length > 0 and all(. == "chat")')" = true ] && echo true || echo false)"
+  stop_server
+  jq '.model = "mock/other"' "$WORK/project/opencode.json" >"$WORK/project/opencode.json.new"
+  mv "$WORK/project/opencode.json.new" "$WORK/project/opencode.json"
+  git -C "$WORK/project" -c user.email=e2e@example.com -c user.name=e2e commit -qam "default mock/other"
+  start_server
+  child_delay 1000
+  out=$(prompt_in "$parent" "COURIER-TEST")
+  child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
+  check "with the default now mock/other, the parent's new turn still ran on mock/chat" \
+    "$(api "session/$parent/message" | jq -r '[.data[] | select(.type == "assistant") | .model.id] | length > 0 and all(. == "chat")')"
+  check "and its child was started on mock/chat, not the new default" \
+    "$(session_info "$child" | jq -r '.model.providerID == "mock" and .model.id == "chat"')"
+  check "the child reported back" "$([ -n "$(reply_time "$parent" "PARENT WOKE")" ] && echo true || echo false)"
+  stop_server
+  jq '.model = "mock/chat"' "$WORK/project/opencode.json" >"$WORK/project/opencode.json.new"
+  mv "$WORK/project/opencode.json.new" "$WORK/project/opencode.json"
+  git -C "$WORK/project" -c user.email=e2e@example.com -c user.name=e2e commit -qam "default mock/chat"
+  start_server
 }
 
 run_answer() {
@@ -2259,31 +2284,32 @@ run_archive() {
   turn_ended "$fifth"
   turn_ended "$third_parent"
 
-  scenario "a child whose first turn the person ended by declining its request plainly reads as idle, still owing its report (#326)"
+  scenario "a child whose first turn the person ended by declining its request plainly reads as interrupted, owing no report, and its parent is not told (#326)"
   ask_permission ""
   summary=$(api_post "rpc/courier/summary?directory=$directory" "{\"input\":{\"sessionID\":\"$parent\"}}" | jq -c '.output')
   echo "  $summary"
   check "while its request waits, the footer counts it waiting" "$(jq -r '.waiting == 1 and .running == 0 and .idle == 0' <<<"$summary")"
+  times=$(session_info "$child" | jq -c '.time')
   check "the person declines the child's request in its own session, without a reason" \
     "$([ "$(person "session/$child/permission/$request/reply" '{"decision":"reject"}')" = 204 ] && echo true || echo false)"
-  for _ in $(seq 1 30); do [ "$(api "session/$child/context" | jq -r '.data | last | .error.type == "aborted"')" = true ] && break; sleep 1; done
-  check "its transcript ends on the interrupted step, and it has no idle time" \
-    "$([ "$(api "session/$child/context" | jq -r '.data | last | .type == "assistant" and .error.type == "aborted"')" = true ] &&
-      [ "$(session_info "$child" | jq -r '.time.idle == null')" = true ] && echo true || echo false)"
+  for _ in $(seq 1 30); do [ "$(api "session/$child/context" | jq -r '.data | last | .type == "idle"')" = true ] && break; sleep 1; done
+  check "its transcript ends on the interrupted step and the turn's end, and OpenCode stamped its idle time past its busy time, as for a stop" \
+    "$([ "$(api "session/$child/context" | jq -r '.data[-2:] | map(.type) == ["assistant", "idle"] and .[0].error.type == "aborted"')" = true ] &&
+      [ "$(session_info "$child" | jq -r --argjson busy "$(jq '.busy' <<<"$times")" '.time.idle != null and .time.idle >= $busy')" = true ] && echo true || echo false)"
   check "which reads as finished" "$(finished "$child")"
   row=$(api_post "rpc/courier/tree?directory=$directory" "{\"input\":{\"sessionID\":\"$parent\"}}" |
     jq -c --arg id "$child" '.output.rows[] | select(.sessionID == $id) | {state, report, waits, idle, created}')
   echo "  $row"
-  check "the panel's row reads it idle since its interrupted step ended, waiting on nothing, its report still owed" \
-    "$(jq -r '.state == "idle" and (.idle | type == "number") and .idle > .created and .waits == [] and .report.state == "owed"' <<<"$row")"
+  check "the panel's row reads it idle since its interrupted step ended, waiting on nothing, its turn ended without a report owed" \
+    "$(jq -r '.state == "idle" and (.idle | type == "number") and .idle > .created and .waits == [] and .report.state == "ended"' <<<"$row")"
   summary=$(api_post "rpc/courier/summary?directory=$directory" "{\"input\":{\"sessionID\":\"$parent\"}}" | jq -c '.output')
   echo "  $summary"
   check "and the footer counts it idle" "$(jq -r '.running == 0 and .waiting == 0 and .idle == 1' <<<"$summary")"
-  check "and the parent was told the child ended without a report, as for any silent turn" \
-    "$(for _ in $(seq 1 30); do [ "$(notices_with "$parent" ended | jq -r 'length')" -ge 1 ] && { echo true; exit; }; sleep 1; done; echo false)"
+  sleep 5
+  check "and the parent was not told, as for any interrupt by the person" "$([ "$(notices_with "$parent" ended | jq -r 'length')" -eq 0 ] && echo true || echo false)"
   check "the child is deleted" "$([[ $(curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" -X DELETE "$SERVER/api/session/$child") == 20* ]] && echo true || echo false)"
 
-  scenario "a courier message sent to a child while its request waits is taken once a plain decline has ended its turn (#326)"
+  scenario "a courier message sent to a child while its request waits is taken once a plain decline has ended its turn, sent again as a missed wake (#326)"
   ask_permission ""
   inbox=$(prompt_in "$parent" "COURIER-NUDGE $child" | tool_state courier_send | jq -r '.metadata.metadata.messageID // empty')
   check "the parent sent the waiting child a message ($inbox)" "$([ -n "$inbox" ] && echo true || echo false)"
@@ -2292,8 +2318,9 @@ run_archive() {
   check "and which waits, not taken" "$([ "$(taken "$child")" = false ] && echo true || echo false)"
   check "the person declines the child's request in its own session, without a reason" \
     "$([ "$(person "session/$child/permission/$request/reply" '{"decision":"reject"}')" = 204 ] && echo true || echo false)"
-  for _ in $(seq 1 15); do [ "$(taken "$child")" = true ] && break; sleep 1; done
-  check "the child takes the message at once" "$(taken "$child")"
+  for _ in $(seq 1 50); do [ "$(taken "$child")" = true ] && break; sleep 1; done
+  check "the child takes the message once courier sends it again" "$(taken "$child")"
+  check "the server log says it was woken again" "$(grep -qF "courier wake: $child left message $inbox waiting while idle; woken again" "$WORK/server.log" && echo true || echo false)"
   check "and reports, waking the parent" "$(has_text "$parent" "CHILD DONE AFTER NUDGE" 45)"
   check "and the watch is over, so nothing is to wake it again" \
     "$(for _ in $(seq 1 10); do [ -z "$(kv get "wake/$child/$inbox")" ] && { echo true; exit; }; sleep 1; done; echo false)"
@@ -2575,29 +2602,6 @@ run_busy() {
   echo "  $listed"
   check "courier_tree lists it by its new title, its last turn having succeeded before the rename" \
     "$(jq -r '.title == "Renamed at rest" and .outcome == "succeeded" and .updated > .idle' <<<"$listed")"
-
-  scenario "a child at rest after a plain decline, its busy time past its idle time, still reads idle by its transcript (#400)"
-  ask_permission ""
-  times=$(session_info "$child" | jq -c '.time')
-  echo "  $times"
-  check "while its request waits, its first execution has started and no turn has ended: a busy time, no idle time" \
-    "$(jq -r '.busy != null and .idle == null' <<<"$times")"
-  check "the person declines the child's request in its own session, without a reason" \
-    "$([ "$(person "session/$child/permission/$request/reply" '{"decision":"reject"}')" = 204 ] && echo true || echo false)"
-  for _ in $(seq 1 30); do [ "$(api "session/$child/context" | jq -r '.data | last | .error.type == "aborted"')" = true ] && break; sleep 1; done
-  check "its transcript ends on the interrupted step, and it still has a busy time and no idle time" \
-    "$([ "$(api "session/$child/context" | jq -r '.data | last | .type == "assistant" and .error.type == "aborted"')" = true ] &&
-      [ "$(session_info "$child" | jq -r --argjson busy "$(jq '.busy' <<<"$times")" '.time.busy == $busy and .time.idle == null')" = true ] && echo true || echo false)"
-  check "which reads as finished by its transcript" "$(finished "$child")"
-  row=$(api_post "rpc/courier/tree?directory=$directory" "{\"input\":{\"sessionID\":\"$parent\"}}" |
-    jq -c --arg id "$child" '.output.rows[] | select(.sessionID == $id) | {state, report, waits, idle}')
-  echo "  $row"
-  check "the panel's row reads it idle since that step ended, waiting on nothing, its report still owed" \
-    "$(jq -r '.state == "idle" and (.idle | type == "number") and .waits == [] and .report.state == "owed"' <<<"$row")"
-  summary=$(api_post "rpc/courier/summary?directory=$directory" "{\"input\":{\"sessionID\":\"$parent\"}}" | jq -c '.output')
-  echo "  $summary"
-  check "and the footer counts it idle" "$(jq -r '.running == 0 and .waiting == 0 and .idle == 1' <<<"$summary")"
-  check "the child is deleted" "$([[ $(curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" -X DELETE "$SERVER/api/session/$child") == 20* ]] && echo true || echo false)"
 
   scenario "a courier message whose wake was lost is sent again once the child's busy time shows no execution started since; one started since marks it taken (#400)"
   out=$(prompt "COURIER-TEST")

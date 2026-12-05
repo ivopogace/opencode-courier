@@ -1,10 +1,10 @@
 # Plugin API traps
 
 What the OpenCode V2 plugin API and host do that the plugin works around or relies on, at
-`@opencode/plugin@2.4.4` and OpenCode 2.4.4. Only two kinds are listed: traps no unit or e2e test
+`@opencode/plugin@2.4.5` and OpenCode 2.4.5. Only two kinds are listed: traps no unit or e2e test
 catches, and facts a pin bump must re-check. A trap a test fails on lives in that test. OpenCode's
 source is on the `v2` branch of https://github.com/anomalyco/opencode, each release tagged
-(`v2.4.4`); a host path is given where a pin bump must find the code again. A "since" stays only
+(`v2.4.5`); a host path is given where a pin bump must find the code again. A "since" stays only
 where the plugin branches on an older host. How the modules fit together:
 [architecture.md](architecture.md).
 
@@ -98,11 +98,13 @@ code handles it.
   events and its end do not. Where: `src/tree/running.ts`.
 - **`time.idle` and `time.busy`.** `idle` is the last turn's end, never from a shutdown; `busy`
   (since 2.2.2) the latest execution's start. `busy` after `idle` is running, or at rest after a
-  shutdown or a plain decline; only the transcript tells which. Where: `src/tree/running.ts`.
+  shutdown (or, before 2.4.5, a plain decline); only the transcript tells which. Where:
+  `src/tree/running.ts`.
 - **The transcript** starts at the last compaction. A turn ends on an `idle` message, or on an
-  `aborted` assistant message (`STEP_INTERRUPTED`) for a plain decline, a dismissed question or a
-  shutdown mid-step; `agent-switched`, `model-switched`, `location-switched` and `shell` are no
-  turn. Where: `endsIdle` in `src/tree/domain.ts`.
+  `aborted` assistant message (`STEP_INTERRUPTED`) for a shutdown mid-step and, before 2.4.5, a
+  plain decline or a dismissed question (since, those end on the `aborted` message and then an
+  `idle` one); `agent-switched`, `model-switched`, `location-switched` and `shell` are no turn.
+  Where: `endsIdle` in `src/tree/domain.ts`.
 - **A delivered item stamps nothing until its first step**, so a session about to run can read at
   rest. Where: `src/tree/running.ts`.
 
@@ -133,10 +135,15 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
   goes through the instance in its worktree. Where: `src/person/permission.ts`.
 - **A rejection without a message ends the asking turn**; with one, only the call fails. Every
   courier rejection carries one. Where: `src/person/permission.ts`.
-- **A plain decline looks like a shutdown**: `interrupted` with `reason: "shutdown"`, no `time.idle`,
-  and the next boot resumes the turn ("The server restarted while you were working"); a message
-  steered in meanwhile is delivered at once in a turn of its own. Courier tells it apart by the transcript ending on the aborted
-  message. Where: `endsIdle` in `src/tree/domain.ts`, `wakeEnded` in `src/tree/wake.ts`.
+- **A plain decline is a user stop** (since 2.4.5), and so is a dismissed question: `interrupted`
+  with `reason: "user"`, `time.idle` stamped with outcome `interrupted`, the session's pending wakes
+  retired, nothing resumed on the next boot (`stopReason` in
+  `packages/core/src/session/runner/step.ts`, `stop` in `packages/core/src/session/execution.ts`).
+  Courier cannot tell it from the person's interrupt and treats it as one; a courier message waiting
+  in the session is sent again by the missed-wake check. Before 2.4.5 it was `reason: "shutdown"`
+  with no `time.idle` and resumed on the next boot, which courier tells apart by the transcript
+  ending on the aborted message. Where: `routeTree` and `reportDeclined` in `src/tree/events.ts`,
+  `wakeEnded` in `src/tree/wake.ts`.
 - **`permission.assert` resolves with nothing**: the request's id and `once` or `always` come only
   from the events, and with `save` an `always` saves a project-wide rule, so `courier_answer`
   asserts without it. A refusal is a `Tool.Error` whose `message` holds the person's feedback; a
@@ -154,13 +161,15 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
 
 - **`tool.transform` replaces any tool**, OpenCode's `question` included; a later plugin that
   replaces it too drops the relay. Where: `src/person/question/relay.ts`.
-- **Only an interrupt withdraws a question**: the plugin API cannot answer or withdraw a form. So the
-  default export is an Effect plugin that runs the promise plugin through `fromPromise` and wraps
-  `question` with the Effect API, whose `execute` can be interrupted. The relay finds its ports by
-  the `location` object the adapter passes through unchanged. Where: `src/index.ts`,
+- **The relay withdraws a question by interrupting it**: it does not use `ctx.session.form`, which
+  can answer and cancel a form; issue #721 tracks that. So the default export is an Effect plugin
+  that runs the promise plugin through `fromPromise` and wraps `question` with the Effect API, whose
+  `execute` can be interrupted. The relay finds its ports by the `location` object the adapter
+  passes through unchanged. Where: `src/index.ts`,
   `src/person/question/relay.ts`.
 - **Forms live in memory**: a restart drops them, and a dismissal kills the call with
-  `QuestionTool.CancelledError`, ending the turn. Where: `src/person/question/pure.ts`.
+  `QuestionTool.CancelledError`, ending the turn as a plain decline does. Where:
+  `src/person/question/pure.ts`.
 - **A hidden field is not asked**: a condition on an unanswered field is false, and OpenCode's form
   view submits a hidden field's default. The asks inbox does the same. Where: `src/person/tui.tsx`.
 
@@ -346,8 +355,12 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
   model. Where: `src/tree/model.ts`.
 - **A wrong model fails the first turn**, so `courier_spawn` checks against `model.list()`;
   `"default"` is no variant. Where: `src/tree/model.ts`.
-- **A session may name no model** and run on `model.default()`; courier reads that default for such
-  a parent, so the child is pinned to it. Where: `src/tree/model.ts`.
+- **A session may name no model**: it then runs on its agent's model, else on the model
+  its latest assistant message ran on, else on `model.default()` (`select` in
+  `packages/core/src/session/runner/model.ts`). With no configured default, `model.default()` follows
+  the latest unarchived top-level session of any project (`packages/core/src/model.ts`), and courier
+  children are top-level to the host. So courier reads such a parent's latest assistant message in
+  its transcript, else the default, and pins the child to it. Where: `src/tree/model.ts`.
 - **A request's model can differ from the session's** (`experimental.model.resolve`); courier reads
   and sets only the session's selection. Where: `src/tree/model.ts`.
 

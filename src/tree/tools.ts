@@ -83,7 +83,7 @@ export const StopInput = Schema.Struct({
     Schema.Boolean.annotate({
       description:
         "Also remove the stopped sessions' worktrees as courier_cleanup does, keeping those with work on no branch. Only " +
-        "when the person or your task asks for it.",
+        "when the person or your task tells you to.",
     }),
   ),
 })
@@ -182,9 +182,9 @@ export function addTreeTools(tools: ToolEditor, ports: TreeToolPorts) {
     options: { codemode: false },
     description:
       "Drop a session you started from your children and remove its worktree if it has one. Use it only when the " +
-      "person or your task asks for it in so many words; a session that finished or reported stays listed. A worktree " +
-      "with uncommitted changes or commits on no branch is kept, unless the person asked for force: true. It never " +
-      "deletes a session.",
+      "person or your task tells you to, never because a session reported or the work is done. A worktree with " +
+      "uncommitted changes or commits on no branch is kept, unless the person asked for force: true. It never deletes " +
+      "a session.",
     input: CleanupInput,
     execute: async (input, context) => {
       const result = await cleanup(ports.cleanup, context.sessionID, input).catch(rethrow("courier_cleanup"))

@@ -79,10 +79,10 @@ describe("tools", () => {
 
   test("only courier_cleanup's description says when to clean up, and no notice urges a drop", () => {
     const described = (name: string) => registered.find((tool) => tool.name === name)
-    const rule = "only when the person or your task asks for it"
-    expect(described("courier_cleanup").description).toContain(`Use it ${rule} in so many words; a session that finished or reported stays listed.`)
+    const rule = "only when the person or your task tells you to"
+    expect(described("courier_cleanup").description).toContain(`Use it ${rule}, never because a session reported or the work is done.`)
     expect(described("courier_cleanup").description.length).toBeLessThan(492)
-    expect(JSON.stringify(inputOf(described("courier_stop")))).toContain("Only when the person or your task asks for it.")
+    expect(JSON.stringify(inputOf(described("courier_stop")))).toContain("Only when the person or your task tells you to.")
     expect(skill.SKILL_CONTENT).not.toContain("courier_cleanup")
     const others = registered.filter((tool) => !["courier_cleanup", "courier_stop"].includes(tool.name)).map((tool) => tool.description)
     const texts = ["src/tree/text.ts", "src/person/text.ts", "src/scheduling/text.ts", "src/kernel/protocol.ts", "src/skill.ts"].map((file) => readFileSync(join(import.meta.dir, "..", file), "utf8"))

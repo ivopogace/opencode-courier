@@ -424,11 +424,12 @@ files included. In a directory that is no git repository there is no warning and
 If an isolated parent's HEAD cannot be read, the spawn fails; start it without `isolate`.
 
 Nothing removes a worktree on its own, and a finished child stays listed. A session calls
-`courier_cleanup { sessionID }` only when you or its task ask for it in so many words. A
-worktree holding uncommitted changes (untracked files included, ignored ones not) or commits on no
-branch, tag or remote is kept, the result says why, and the child stays listed. Commit what you want
-to keep to a branch and call again; `force: true` discards it, only on your word. A child without
-`isolate` has no worktree: `courier_cleanup` only forgets it. It never deletes a session.
+`courier_cleanup { sessionID }` only when you or its task tell it to, never because a child
+reported. A worktree holding uncommitted changes (untracked files included, ignored ones not) or
+commits on no branch, tag or remote is kept, the result says why, and the child stays listed.
+Commit what you want to keep to a branch and call again; `force: true` discards it, only on your
+word. A child without `isolate` has no worktree: `courier_cleanup` only forgets it. It never
+deletes a session.
 
 ## A folder of your choosing
 

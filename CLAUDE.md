@@ -77,7 +77,7 @@ OPENCODE_BIN=<scratch>/oc/node_modules/.bin/opencode e2e/tui.sh         # the TU
   it is the same on every request. So `courier_spawn` does not gate on the skill being loaded. When to
   start a session is stated once, in `courier_spawn`'s description: only when the person or the
   session's task asks. When to drop one is stated once, in `courier_cleanup`'s description: only
-  when the person or the session's task asks for it, and `force` only on the person's word. No
+  when the person or the session's task tells it to, never because the work is done, and `force` only on the person's word. No
   model-facing string says when to divide a task or urges a drop, and a root that has started no
   session gets no role part.
 - Feature work goes on a branch and through a PR with green CI; `Closes #N` in the body.

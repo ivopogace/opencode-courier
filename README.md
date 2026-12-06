@@ -121,7 +121,7 @@ form. Its one option, `"animations": false`, keeps the tree panel still.
 | `courier_send` | Messages a session, waking it if idle. With a `status`, it is a child's report. |
 | `courier_tree` | One look at the whole tree of sessions a session started, directly or through others. |
 | `courier_stop` | Stops a session below you and everything under it. |
-| `courier_cleanup` | Removes an isolated child's worktree and forgets the child. |
+| `courier_cleanup` | Forgets a child and removes its worktree, when you ask. |
 | `courier_answer` | Refuses a child's permission request with a reason, or passes on an answer you typed into the chat. |
 | `courier_later` / `courier_cancel` | Schedules a message for a session, or drops one. |
 

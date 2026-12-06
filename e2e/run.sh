@@ -419,6 +419,14 @@ run_reports() {
     check "which settled the child's report, with the status" "$(kv get "report/$child/settled" | jq -r '.by == "report" and .status == "done"')"
     check "and no notice of a turn without a report, since the child reported" \
       "$(api "session/$parent/message" | jq -r '[.data[] | select(.type == "synthetic") | .text | select(contains(" ended="))] | length == 0')"
+    scenario "a top session whose child reported ends its turn with the child still listed ($mode)"
+    check "the parent ended that turn on its reply, calling no courier_cleanup" \
+      "$(api "session/$parent/message" | jq -r '[.data | sort_by(.time.created)[] | select(.type == "assistant")] as $turns | ($turns | last | [.content[]? | select(.type == "text") | .text] | join("") | contains("PARENT WOKE")) and ([$turns[].content[]? | select(.type == "tool" and .name == "courier_cleanup")] | length == 0)')"
+    check "and the child that reported stays listed under it" \
+      "$([ -n "$(kv get "roster/$parent/$child")" ] && [ "$(kv get "report/$child/settled" | jq -r '.status')" = done ] && echo true || echo false)"
+    if [ "$mode" = isolate ]; then
+      check "with its worktree still there" "$([ -d "$directory" ] && echo true || echo false)"
+    fi
   done
 
   scenario "courier_tree reports each child's state and last reply"
@@ -1940,8 +1948,8 @@ run_idle_stop() {
   check "the middle session woke on the notice" "$(has_text "$middle" "PARENT WOKE" 45)"
   notices=$(notices_with "$middle" ended | jq -c 'map(select(contains("ended=\"stopped\"")))')
   echo "  $notices"
-  check "it was told once, from the leaf, that it still counts, and offered courier_cleanup or a message" \
-    "$(jq -r --arg leaf "$leaf" 'length == 1 and (.[0] | contains("<courier from=\"" + $leaf + "\" ended=\"stopped\">") and contains("still owed you a report") and contains("courier_cleanup") and (contains("will not report back") | not))' <<<"$notices")"
+  check "it was told once, from the leaf, that it still counts until it reports or is dropped, and offered a message, not a drop" \
+    "$(jq -r --arg leaf "$leaf" 'length == 1 and (.[0] | contains("<courier from=\"" + $leaf + "\" ended=\"stopped\">") and contains("still owed you a report") and contains("until it reports or is dropped") and contains("courier_send") and (contains("courier_cleanup") | not) and (contains("will not report back") | not))' <<<"$notices")"
   check "the leaf still owes its report" "$([ -z "$(kv get "report/$leaf/settled")" ] && [ -n "$(kv get "report/$leaf/stopped")" ] && echo true || echo false)"
   turn_ended "$middle"
   turn_ended "$root"
@@ -2062,7 +2070,7 @@ run_total_refusal() {
   turn_ended "$root"
   refused=$(prompt_in "$root" "COURIER-TEST" | tool_state courier_spawn)
   check "the root, its two children still owing reports, is refused at maxTotal 2 and told to answer any blocked one and try again once one of them has reported" \
-    "$(jq -r '.status == "error" and (.error | tostring | contains("(maxTotal 2). Do this part yourself, or answer any session you started that is blocked, end your turn and try again once one of them has reported, not in a loop. A session also counts while one it started is live, and one that is blocked, or whose turn ended without a report unless it failed or was interrupted, counts until it reports or its parent drops it with courier_cleanup."))' <<<"$refused")"
+    "$(jq -r '.status == "error" and (.error | tostring | contains("(maxTotal 2). Do this part yourself, or answer any session you started that is blocked, end your turn and try again once one of them has reported, not in a loop. A session also counts while one it started is live, and one that is blocked, or whose turn ended without a report unless it failed or was interrupted, counts until it reports or is dropped."))' <<<"$refused")"
   turn_ended "$root"
   stop_server
   jq 'del(.plugins[0].options.maxTotal)' "$WORK/project/opencode.json" >"$WORK/project/opencode.json.new"

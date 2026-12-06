@@ -126,7 +126,7 @@ describe("cleanup", () => {
     expect(removed).toEqual([])
     expect(store.has(rosterKey("ses_parent", "ses_child"))).toBe(true)
     expect(cleanupText(result)).toContain("ses_child is not dropped yet")
-    expect(cleanupText(result)).toContain("then call courier_cleanup again")
+    expect(cleanupText(result)).toEndWith("commit what you want to keep to a branch and call courier_cleanup again; force: true discards it, only on the person's word.")
   })
 
   test("keeps a worktree whose commits are on no branch, tag or remote", async () => {

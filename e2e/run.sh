@@ -421,7 +421,7 @@ run_reports() {
       "$(api "session/$parent/message" | jq -r '[.data[] | select(.type == "synthetic") | .text | select(contains(" ended="))] | length == 0')"
     scenario "a top session whose child reported ends its turn with the child still listed ($mode)"
     check "the parent ended that turn on its reply, calling no courier_cleanup" \
-      "$(api "session/$parent/message" | jq -r '[.data[] | select(.type == "assistant")] as $turns | ($turns | last | [.content[]? | select(.type == "text") | .text] | join("") | contains("PARENT WOKE")) and ([$turns[].content[]? | select(.type == "tool" and .name == "courier_cleanup")] | length == 0)')"
+      "$(api "session/$parent/message" | jq -r '[.data | sort_by(.time.created)[] | select(.type == "assistant")] as $turns | ($turns | last | [.content[]? | select(.type == "text") | .text] | join("") | contains("PARENT WOKE")) and ([$turns[].content[]? | select(.type == "tool" and .name == "courier_cleanup")] | length == 0)')"
     check "and the child that reported stays listed under it" \
       "$([ -n "$(kv get "roster/$parent/$child")" ] && [ "$(kv get "report/$child/settled" | jq -r '.status')" = done ] && echo true || echo false)"
     if [ "$mode" = isolate ]; then

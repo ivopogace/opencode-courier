@@ -43,10 +43,9 @@ export const SKILL_CONTENT = [
     "with your question tool and pass the answer on. A session that reported partial or failed takes its task up " +
     "again when you courier_send it.",
   "",
-  "## 4. Branches and cleanup",
+  "## 4. Branches",
   "",
-  "An isolated session commits on the branch it reports: git merge courier/<session> brings it into your checkout. " +
-    "courier_cleanup removes a session you are done with, isolated or not.",
+  "An isolated session commits on the branch it reports: git merge courier/<session> brings it into your checkout.",
 ].join("\n")
 
 export type SkillEditor = Parameters<Parameters<Plugin.Context["skill"]["transform"]>[0]>[0]

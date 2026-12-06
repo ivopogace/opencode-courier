@@ -576,7 +576,7 @@ describe("the tree's RPC", () => {
     expect(calls.filter((call) => call.method === "synthetic")).toHaveLength(2)
     expect(done.text).toContain('The person stopped "entry ses_done" from the /courier tree panel. Nothing was running.\nYou started it, and it owed you no report.')
     expect(done.text).not.toContain("cancelled")
-    expect(owes.text).toContain("still owed you a report, so it still counts toward maxChildren and maxTotal until you drop it with courier_cleanup")
+    expect(owes.text).toContain("still owed you a report, so it counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup")
     expect([done.resume, owes.resume]).toEqual([false, false])
   })
 

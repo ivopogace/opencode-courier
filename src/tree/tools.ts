@@ -82,8 +82,8 @@ export const StopInput = Schema.Struct({
   cleanup: Schema.optional(
     Schema.Boolean.annotate({
       description:
-        "Also remove the worktrees of the stopped sessions that ran in one of their own, as courier_cleanup does: " +
-        "one with uncommitted changes or commits on no branch is kept and listed.",
+        "Also remove the worktrees of the stopped sessions that ran in one of their own, as courier_cleanup does, and " +
+        "only when the person or your task asks: one with uncommitted changes or commits on no branch is kept and listed.",
     }),
   ),
 })
@@ -181,11 +181,11 @@ export function addTreeTools(tools: ToolEditor, ports: TreeToolPorts) {
     name: "courier_cleanup",
     options: { codemode: false },
     description:
-      "Remove the git worktree of a session you started with isolate: true, once you have what you need from it, " +
-      "and drop it from your children. A worktree with uncommitted changes or commits on no branch is kept and " +
-      "the result lists them, the session staying listed; commit what you want to a branch and call again, or pass " +
-      "force: true to discard it. A session without isolate has no worktree and is only dropped from " +
-      "your children. It never deletes the session itself, nor the sessions it started.",
+      "Drop a session you started from your children and remove its worktree if it ran with isolate: true. Use it " +
+      "only when the person or your task asks, or to free the slot of a session that will not report after a spawn " +
+      "was refused for a limit; otherwise leave finished sessions listed. A worktree with uncommitted changes or " +
+      "commits on no branch is kept, and the session with it; force: true discards that work, only on the person's " +
+      "word. It never deletes a session.",
     input: CleanupInput,
     execute: async (input, context) => {
       const result = await cleanup(ports.cleanup, context.sessionID, input).catch(rethrow("courier_cleanup"))

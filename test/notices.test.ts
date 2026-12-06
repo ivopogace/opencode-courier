@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { Schema } from "effect"
 import type { ToolEditor } from "../src/kernel/tool.js"
 import * as kernelText from "../src/kernel/protocol.js"
@@ -72,7 +74,25 @@ describe("tools", () => {
     expect(described("courier_later")).toBe(
       "Schedule a message for a session (this one by default), delivered when due and waking it if idle. For a long task or batch of sessions you start, use it as a safety net: schedule one check-in, end your turn by replying without calling more tools, and cancel it with courier_cancel when the last report arrives, as a report does not cancel it. Survives server restarts; may arrive up to ~15 seconds late.",
     )
-    expect(described("courier_cleanup")).toEndWith("is only dropped from your children. It never deletes the session itself, nor the sessions it started.")
+    expect(described("courier_cleanup")).toEndWith("on no branch is kept, and the session with it; force: true discards that work, only on the person's word. It never deletes a session.")
+  })
+
+  test("only courier_cleanup's description says when to clean up, and no notice urges a drop", () => {
+    const described = (name: string) => registered.find((tool) => tool.name === name)
+    const rule = "only when the person or your task asks"
+    expect(described("courier_cleanup").description).toContain(
+      `Use it ${rule}, or to free the slot of a session that will not report after a spawn was refused for a limit; otherwise leave finished sessions listed.`,
+    )
+    expect(described("courier_cleanup").description).toContain("force: true discards that work, only on the person's word.")
+    expect(described("courier_cleanup").description.length).toBeLessThan(492)
+    expect(JSON.stringify(inputOf(described("courier_stop")))).toContain(`as courier_cleanup does, and ${rule}`)
+    expect(skill.SKILL_CONTENT).not.toContain("courier_cleanup")
+    const others = registered.filter((tool) => tool.name !== "courier_cleanup").map((tool) => tool.description)
+    const texts = ["src/tree/text.ts", "src/person/text.ts", "src/scheduling/text.ts", "src/kernel/protocol.ts", "src/skill.ts"].map((file) => readFileSync(join(import.meta.dir, "..", file), "utf8"))
+    for (const text of [...others, ...texts]) {
+      expect(text).not.toContain(rule)
+      expect(text).not.toMatch(/drop it with courier_cleanup if|no longer need it|done with it|once you have what you need/i)
+    }
   })
 })
 
@@ -152,7 +172,7 @@ describe("envelope and child brief", () => {
     expect(skill.SKILL_CONTENT).toContain("(an isolated session sees only committed project skills)")
     expect(skill.SKILL_CONTENT).toContain("A report is the session's own claim: courier does not check it, so check it before you rely on it.")
     expect(skill.SKILL_CONTENT).toContain("A session that reported partial or failed takes its task up again when you courier_send it.")
-    expect(skill.SKILL_CONTENT).toContain("git merge courier/<session> brings it into your checkout. courier_cleanup removes a session you are done with, isolated or not.")
+    expect(skill.SKILL_CONTENT).toEndWith("## 4. Branches\n\nAn isolated session commits on the branch it reports: git merge courier/<session> brings it into your checkout.")
     expect(skill.SKILL_CONTENT).toContain("Reply without calling more tools; reports and notices wake you")
     expect(skill.SKILL_CONTENT).toContain("only to the sessions it affects, and, below the root, also to the session that started you when it reaches past your task, as your brief says")
     expect(skill.SKILL_CONTENT).toContain("pass it only to the sessions you started that it changes")

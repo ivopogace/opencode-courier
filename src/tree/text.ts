@@ -274,12 +274,14 @@ export function sendText(sessionID: string, sent: Pick<Sent, "status" | "report"
   return `Delivered to ${sessionID}.`
 }
 
+const FORCE = "courier_cleanup with force: true discards that work, only on the person's word."
+
 const keptLine = (result: Extract<CleanupResult, { readonly outcome: "kept" }>) =>
   `Kept the worktree ${result.directory} of ${result.sessionID}: it has ${result.reason}.`
 
 export function cleanupText(result: CleanupResult) {
   if (result.outcome === "kept")
-    return `${keptLine(result)} ${result.sessionID} is not dropped yet: commit what you want to keep to a branch, then call courier_cleanup again, or call it now with force: true to discard it. Either call drops ${result.sessionID}.`
+    return `${keptLine(result)} ${result.sessionID} is not dropped yet: commit what you want to keep to a branch and call courier_cleanup again to drop it. ${FORCE}`
   return {
     removed: `Removed the worktree ${result.directory} of ${result.sessionID}.`,
     gone: `The worktree ${result.directory} of ${result.sessionID} was already gone; dropped it from your children.`,
@@ -297,7 +299,7 @@ export function treeText(tree: { readonly sessions: ReadonlyArray<unknown>; read
 
 const IDLE_STOPPED =
   "Stopping an idle session does not settle it: one that owed a report still owes it and " +
-  "counts toward maxChildren and maxTotal until the session that started it drops it with courier_cleanup."
+  "counts toward maxChildren and maxTotal until it reports or the session that started it drops it with courier_cleanup."
 
 export function stopText(result: {
   readonly sessionID: string
@@ -327,7 +329,7 @@ function worktreeLines(cleanup: ReadonlyArray<CleanupResult | { readonly session
   if (!cleanup.length) return ["None of them ran in a worktree of its own."]
   return cleanup.map((one) => {
     if (one.outcome === "failed") return `Worktree of ${one.sessionID}: not removed (${one.error}).`
-    if (one.outcome === "kept") return `${keptLine(one)} Kept; courier_cleanup with force: true discards it.`
+    if (one.outcome === "kept") return `${keptLine(one)} ${FORCE}`
     return cleanupText(one)
   })
 }
@@ -341,15 +343,15 @@ export const stoppedNotice = (title: string, by: string) =>
 export const idleStoppedNotice = (title: string, by: string) =>
   [
     `This session, "${title}", which you started with courier_spawn, was stopped by ${by}, a session above you, together with the sessions under it.`,
-    `It was not running and still owed you a report, so it still counts toward maxChildren and maxTotal. ` +
-      "Drop it with courier_cleanup if you no longer need it, or message it with courier_send to have it carry on.",
+    "It was not running and still owed you a report, so it counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup. " +
+      "Message it with courier_send to have it carry on.",
   ].join("\n")
 
 export const blockedStoppedNotice = (title: string, by: string) =>
   [
     `This session, "${title}", which you started with courier_spawn, was stopped by ${by}, a session above you, together with the sessions under it.`,
     "It was not running: it had sent you status blocked and was waiting on your answer. Do not send it that answer, since the work it asked about was stopped above you. " +
-      "Drop it with courier_cleanup if you no longer need it, or message it with courier_send if you still need it to carry on.",
+      "Message it with courier_send if you still need it to carry on. It counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup.",
   ].join("\n")
 
 export interface PersonStop {
@@ -365,7 +367,7 @@ export interface PersonStop {
 
 const OWN_CHILD: Record<NonNullable<PersonStop["yours"]>, string> = {
   interrupted: "You started it, and it will not report back.",
-  owes: "You started it, and it still owed you a report, so it still counts toward maxChildren and maxTotal until you drop it with courier_cleanup.",
+  owes: "You started it, and it still owed you a report, so it counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup.",
   blocked: "You started it, and it had sent you status blocked and was waiting on your answer. Do not send it that answer.",
   idle: "You started it, and it owed you no report.",
 }
@@ -522,7 +524,7 @@ export function silentNotice(title: string, lastText: string | undefined, progre
     reply
       ? "Decide what it needs: message it with courier_send to have it carry on, or to report if its last reply is what you needed; or start a replacement."
       : "Decide what it needs: message it with courier_send to have it carry on; or start a replacement.",
-    "Until it reports, it counts toward your limits on the sessions you run at once, or until you drop it with courier_cleanup.",
+    "It counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup.",
   ].join("\n")
 }
 

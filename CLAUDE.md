@@ -76,8 +76,11 @@ OPENCODE_BIN=<scratch>/oc/node_modules/.bin/opencode e2e/tui.sh         # the TU
   update and leaves the cached prefix alone; where `context.ts` adds it as a system part instead,
   it is the same on every request. So `courier_spawn` does not gate on the skill being loaded. When to
   start a session is stated once, in `courier_spawn`'s description: only when the person or the
-  session's task asks. No model-facing string says when to divide a task, and a root that has
-  started no session gets no role part.
+  session's task asks. When to drop one is stated once, in `courier_cleanup`'s description: only
+  when the person or the session's task asks, or to free the slot of a session that will not report
+  after a spawn was refused for a limit, and `force` only on the person's word. No model-facing
+  string says when to divide a task or urges a drop, and a root that has started no session gets no
+  role part.
 - Feature work goes on a branch and through a PR with green CI; `Closes #N` in the body.
 - No comments, in any file: no line or block comment, no TSDoc, no docstring, no script header. A
   fact about OpenCode or the host goes in docs/maintainers/plugin-api-notes.md, a script's usage in

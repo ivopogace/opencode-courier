@@ -360,8 +360,7 @@ Anyone can read any tree.
 2. The `courier_later` messages scheduled for them are cancelled.
 3. They are interrupted deepest first, [OpenCode's subagents](#opencodes-subagents) among them. Each
    says `interrupted`, `idle` (it was not running), `gone` (OpenCode does not have it) or `failed`
-   (it may still run). An `idle` one that owed its report still owes it and counts toward the
-   limits until its parent drops it with `courier_cleanup`.
+   (it may still run). An `idle` one that owed its report still owes it.
 4. With `cleanup: true`, their worktrees are removed by `courier_cleanup`'s rules, without `force`.
 
 When the target was interrupted, or idle owing a report or after reporting `blocked`, its parent is
@@ -424,13 +423,13 @@ handed down: `courier_spawn` warns when the parent's working tree has uncommitte
 files included. In a directory that is no git repository there is no warning and the spawn goes on.
 If an isolated parent's HEAD cannot be read, the spawn fails; start it without `isolate`.
 
-Nothing removes a worktree on its own. When the parent has what it needs, it calls
-`courier_cleanup { sessionID }`. The worktree is kept, and the result says why, when it holds
-uncommitted changes (untracked files included, ignored ones not), or commits on no branch, tag or
-remote, and the child is not dropped: `courier_tree` still lists it and it counts toward the limits.
-Commit what you want to keep to a branch and call again, or call with `force: true` to discard it. A
-child without `isolate` has no worktree: `courier_cleanup` only forgets it. `courier_cleanup` never
-deletes a session. Call it after the child has reported.
+Nothing removes a worktree on its own, and a finished child stays listed. A session calls
+`courier_cleanup { sessionID }` only when you or its task ask, or to free the slot of a child that
+will not report after a spawn was refused for a [limit](#session-trees-and-their-limits). A
+worktree holding uncommitted changes (untracked files included, ignored ones not) or commits on no
+branch, tag or remote is kept, the result says why, and the child stays listed. Commit what you want
+to keep to a branch and call again; `force: true` discards it, only on your word. A child without
+`isolate` has no worktree: `courier_cleanup` only forgets it. It never deletes a session.
 
 ## A folder of your choosing
 

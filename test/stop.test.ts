@@ -407,7 +407,7 @@ describe("stop", () => {
 
     expect(result.stopped).toMatchObject([{ sessionID: "leaf1", outcome: "idle" }])
     expect(stopText(result)).toContain(
-      "Stopping an idle session does not settle it: one that owed a report still owes it and counts toward maxChildren and maxTotal until it reports or the session that started it drops it with courier_cleanup.",
+      "Stopping an idle session does not settle it: one that owed a report still owes it and counts toward maxChildren and maxTotal until it reports or is dropped.",
     )
     expect(calls.some((call) => call.method === "synthetic")).toBe(false)
     expect(result.told).toBeUndefined()

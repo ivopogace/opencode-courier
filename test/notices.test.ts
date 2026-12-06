@@ -74,24 +74,21 @@ describe("tools", () => {
     expect(described("courier_later")).toBe(
       "Schedule a message for a session (this one by default), delivered when due and waking it if idle. For a long task or batch of sessions you start, use it as a safety net: schedule one check-in, end your turn by replying without calling more tools, and cancel it with courier_cancel when the last report arrives, as a report does not cancel it. Survives server restarts; may arrive up to ~15 seconds late.",
     )
-    expect(described("courier_cleanup")).toEndWith("on no branch is kept, and the session with it; force: true discards that work, only on the person's word. It never deletes a session.")
+    expect(described("courier_cleanup")).toEndWith("is kept, unless the person asked for force: true. It never deletes a session.")
   })
 
   test("only courier_cleanup's description says when to clean up, and no notice urges a drop", () => {
     const described = (name: string) => registered.find((tool) => tool.name === name)
-    const rule = "only when the person or your task asks"
-    expect(described("courier_cleanup").description).toContain(
-      `Use it ${rule}, or to free the slot of a session that will not report after a spawn was refused for a limit; otherwise leave finished sessions listed.`,
-    )
-    expect(described("courier_cleanup").description).toContain("force: true discards that work, only on the person's word.")
+    const rule = "only when the person or your task asks for it"
+    expect(described("courier_cleanup").description).toContain(`Use it ${rule} in so many words; a session that finished or reported stays listed.`)
     expect(described("courier_cleanup").description.length).toBeLessThan(492)
-    expect(JSON.stringify(inputOf(described("courier_stop")))).toContain(`as courier_cleanup does, and ${rule}`)
+    expect(JSON.stringify(inputOf(described("courier_stop")))).toContain("Only when the person or your task asks for it.")
     expect(skill.SKILL_CONTENT).not.toContain("courier_cleanup")
-    const others = registered.filter((tool) => tool.name !== "courier_cleanup").map((tool) => tool.description)
+    const others = registered.filter((tool) => !["courier_cleanup", "courier_stop"].includes(tool.name)).map((tool) => tool.description)
     const texts = ["src/tree/text.ts", "src/person/text.ts", "src/scheduling/text.ts", "src/kernel/protocol.ts", "src/skill.ts"].map((file) => readFileSync(join(import.meta.dir, "..", file), "utf8"))
     for (const text of [...others, ...texts]) {
       expect(text).not.toContain(rule)
-      expect(text).not.toMatch(/drop it with courier_cleanup if|no longer need it|done with it|once you have what you need/i)
+      expect(text).not.toMatch(/drop it with courier_cleanup|you drop it|no longer need it|done with it|once you have what you need/i)
     }
   })
 })

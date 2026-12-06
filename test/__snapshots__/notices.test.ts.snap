@@ -293,7 +293,7 @@ exports[`tools courier_stop 1`] = `
       "cleanup": {
         "anyOf": [
           {
-            "description": "Also remove the worktrees of the stopped sessions that ran in one of their own, as courier_cleanup does, and only when the person or your task asks: one with uncommitted changes or commits on no branch is kept and listed.",
+            "description": "Also remove the stopped sessions' worktrees as courier_cleanup does, keeping those with work on no branch. Only when the person or your task asks for it.",
             "type": "boolean",
           },
           {
@@ -316,7 +316,7 @@ exports[`tools courier_stop 1`] = `
 
 exports[`tools courier_cleanup 1`] = `
 {
-  "description": "Drop a session you started from your children and remove its worktree if it ran with isolate: true. Use it only when the person or your task asks, or to free the slot of a session that will not report after a spawn was refused for a limit; otherwise leave finished sessions listed. A worktree with uncommitted changes or commits on no branch is kept, and the session with it; force: true discards that work, only on the person's word. It never deletes a session.",
+  "description": "Drop a session you started from your children and remove its worktree if it has one. Use it only when the person or your task asks for it in so many words; a session that finished or reported stays listed. A worktree with uncommitted changes or commits on no branch is kept, unless the person asked for force: true. It never deletes a session.",
   "input": {
     "additionalProperties": false,
     "properties": {
@@ -671,11 +671,11 @@ An isolated session commits on the branch it reports: git merge courier/<session
 
 exports[`envelope and child brief refusals 1`] = `"Not started: this session is at depth 3 of its session tree, and the tree goes at most 3 deep (maxDepth), so it cannot start sessions. Do the task yourself, and report with courier_send."`;
 
-exports[`envelope and child brief refusals 2`] = `"Not started: 5 sessions you started are running, blocked or still owe a report, the most allowed at once (maxChildren 5). Do this part yourself, or answer any of them that is blocked, end your turn and start it once one of them has reported, not in a loop. A session also counts while one it started is live, and one that is blocked, or whose turn ended without a report unless it failed or was interrupted, counts until it reports or you drop it with courier_cleanup."`;
+exports[`envelope and child brief refusals 2`] = `"Not started: 5 sessions you started are running, blocked or still owe a report, the most allowed at once (maxChildren 5). Do this part yourself, or answer any of them that is blocked, end your turn and start it once one of them has reported, not in a loop. A session also counts while one it started is live, and one that is blocked, or whose turn ended without a report unless it failed or was interrupted, counts until it reports or is dropped."`;
 
-exports[`envelope and child brief refusals 3`] = `"Not started: 1 session you started is running, blocked or still owes a report, the most allowed at once (maxChildren 1). Do this part yourself, or answer any of them that is blocked, end your turn and start it once one of them has reported, not in a loop. A session also counts while one it started is live, and one that is blocked, or whose turn ended without a report unless it failed or was interrupted, counts until it reports or you drop it with courier_cleanup."`;
+exports[`envelope and child brief refusals 3`] = `"Not started: 1 session you started is running, blocked or still owes a report, the most allowed at once (maxChildren 1). Do this part yourself, or answer any of them that is blocked, end your turn and start it once one of them has reported, not in a loop. A session also counts while one it started is live, and one that is blocked, or whose turn ended without a report unless it failed or was interrupted, counts until it reports or is dropped."`;
 
-exports[`envelope and child brief refusals 4`] = `"Not started: 20 sessions in this session tree are running, blocked or still owe a report, the most allowed at once (maxTotal 20). Do this part yourself, or answer any session you started that is blocked, end your turn and try again once one of them has reported, not in a loop. A session also counts while one it started is live, and one that is blocked, or whose turn ended without a report unless it failed or was interrupted, counts until it reports or its parent drops it with courier_cleanup."`;
+exports[`envelope and child brief refusals 4`] = `"Not started: 20 sessions in this session tree are running, blocked or still owe a report, the most allowed at once (maxTotal 20). Do this part yourself, or answer any session you started that is blocked, end your turn and try again once one of them has reported, not in a loop. A session also counts while one it started is live, and one that is blocked, or whose turn ended without a report unless it failed or was interrupted, counts until it reports or is dropped."`;
 
 exports[`envelope and child brief refusals 5`] = `"Not started: 20 sessions in this session tree are running, blocked or still owe a report, the most allowed at once (maxTotal 20). Do this part yourself: none of the sessions you started counts, so no report is still due to you."`;
 
@@ -810,7 +810,7 @@ exports[`tool results stopText 1`] = `
 - ses_mid: idle
 - ses_odd: failed (session.interrupt failed: boom)
 Those that failed may still run: try courier_stop again.
-Stopping an idle session does not settle it: one that owed a report still owes it and counts toward maxChildren and maxTotal until it reports or the session that started it drops it with courier_cleanup.
+Stopping an idle session does not settle it: one that owed a report still owes it and counts toward maxChildren and maxTotal until it reports or is dropped.
 No scheduled messages were pending for them."
 `;
 
@@ -820,7 +820,7 @@ exports[`tool results stopText 2`] = `
 - ses_mid: idle
 - ses_odd: failed (session.interrupt failed: boom)
 Those that failed may still run: try courier_stop again.
-Stopping an idle session does not settle it: one that owed a report still owes it and counts toward maxChildren and maxTotal until it reports or the session that started it drops it with courier_cleanup.
+Stopping an idle session does not settle it: one that owed a report still owes it and counts toward maxChildren and maxTotal until it reports or is dropped.
 Cancelled 2 scheduled messages: later_1, later_2.
 Told ses_top, which started ses_mid, that it was stopped."
 `;
@@ -831,10 +831,10 @@ exports[`tool results stopText 3`] = `
 - ses_mid: idle
 - ses_odd: failed (session.interrupt failed: boom)
 Those that failed may still run: try courier_stop again.
-Stopping an idle session does not settle it: one that owed a report still owes it and counts toward maxChildren and maxTotal until it reports or the session that started it drops it with courier_cleanup.
+Stopping an idle session does not settle it: one that owed a report still owes it and counts toward maxChildren and maxTotal until it reports or is dropped.
 No scheduled messages were pending for them.
 Removed the worktree /wt/leaf of ses_leaf.
-Kept the worktree /wt/mid of ses_mid: it has 1 uncommitted change (a.ts). courier_cleanup with force: true discards that work, only on the person's word.
+Kept the worktree /wt/mid of ses_mid: it has 1 uncommitted change (a.ts). Kept; courier_cleanup with force: true discards it.
 Worktree of ses_odd: not removed (courier_cleanup failed: git broke)."
 `;
 
@@ -844,7 +844,7 @@ exports[`tool results stopText 4`] = `
 - ses_mid: idle
 - ses_odd: failed (session.interrupt failed: boom)
 Those that failed may still run: try courier_stop again.
-Stopping an idle session does not settle it: one that owed a report still owes it and counts toward maxChildren and maxTotal until it reports or the session that started it drops it with courier_cleanup.
+Stopping an idle session does not settle it: one that owed a report still owes it and counts toward maxChildren and maxTotal until it reports or is dropped.
 No scheduled messages were pending for them.
 None of them ran in a worktree of its own."
 `;
@@ -856,12 +856,12 @@ It was not a failure and it will not report back. Carry on without it, or start 
 
 exports[`tool results idleStoppedNotice 1`] = `
 "This session, "Review a.ts", which you started with courier_spawn, was stopped by ses_root, a session above you, together with the sessions under it.
-It was not running and still owed you a report, so it counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup. Message it with courier_send to have it carry on."
+It was not running and still owed you a report, so it counts toward maxChildren and maxTotal until it reports or is dropped. Message it with courier_send to have it carry on."
 `;
 
 exports[`tool results blockedStoppedNotice 1`] = `
 "This session, "Review a.ts", which you started with courier_spawn, was stopped by ses_root, a session above you, together with the sessions under it.
-It was not running: it had sent you status blocked and was waiting on your answer. Do not send it that answer, since the work it asked about was stopped above you. Message it with courier_send if you still need it to carry on. It counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup."
+It was not running: it had sent you status blocked and was waiting on your answer. Do not send it that answer, since the work it asked about was stopped above you. Message it with courier_send if you still need it; it counts toward maxChildren and maxTotal until it reports or is dropped."
 `;
 
 exports[`tool results personStoppedNotice 1`] = `
@@ -877,7 +877,7 @@ ses_mid, which started it, was told."
 
 exports[`tool results personStoppedNotice 3`] = `
 "The person stopped "Review a.ts" from the /courier tree panel. Nothing was running.
-You started it, and it still owed you a report, so it counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup."
+You started it, and it still owed you a report, so it counts toward maxChildren and maxTotal until it reports or is dropped."
 `;
 
 exports[`tool results personStoppedNotice 4`] = `
@@ -894,7 +894,7 @@ exports[`tool results cleanupText 1`] = `"Removed the worktree /wt of ses_child.
 
 exports[`tool results cleanupText 2`] = `"The worktree /wt of ses_child was already gone; dropped it from your children."`;
 
-exports[`tool results cleanupText 3`] = `"Kept the worktree /wt of ses_child: it has 1 uncommitted change (a.ts). ses_child is not dropped yet: commit what you want to keep to a branch and call courier_cleanup again to drop it. courier_cleanup with force: true discards that work, only on the person's word."`;
+exports[`tool results cleanupText 3`] = `"Kept the worktree /wt of ses_child: it has 1 uncommitted change (a.ts). ses_child is not dropped yet: commit what you want to keep to a branch and call courier_cleanup again; force: true discards it, only on the person's word."`;
 
 exports[`tool results cleanupText 4`] = `"ses_child ran in /repo, with no worktree of its own to remove; dropped it from your children."`;
 
@@ -1018,7 +1018,7 @@ Its last reply:
 I looked at src/a.ts; the bug is on line 4.
 
 Decide what it needs: message it with courier_send to have it carry on, or to report if its last reply is what you needed; or start a replacement.
-It counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup."
+It counts toward maxChildren and maxTotal until it reports or is dropped."
 `;
 
 exports[`turn failures silentNotice 2`] = `
@@ -1026,7 +1026,7 @@ exports[`turn failures silentNotice 2`] = `
 It ended without a reply.
 
 Decide what it needs: message it with courier_send to have it carry on; or start a replacement.
-It counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup."
+It counts toward maxChildren and maxTotal until it reports or is dropped."
 `;
 
 exports[`turn failures silentNotice 3`] = `
@@ -1034,7 +1034,7 @@ exports[`turn failures silentNotice 3`] = `
 It ended without a reply.
 
 Decide what it needs: message it with courier_send to have it carry on; or start a replacement.
-It counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup."
+It counts toward maxChildren and maxTotal until it reports or is dropped."
 `;
 
 exports[`turn failures silentNotice 4`] = `
@@ -1044,7 +1044,7 @@ Its last reply:
 Halfway there.
 
 Decide what it needs: message it with courier_send to have it carry on, or to report if its last reply is what you needed; or start a replacement.
-It counts toward maxChildren and maxTotal until it reports or you drop it with courier_cleanup."
+It counts toward maxChildren and maxTotal until it reports or is dropped."
 `;
 
 exports[`turn failures pushTitle 1`] = `"Ship the release › Fix the parser"`;

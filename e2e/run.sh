@@ -1948,8 +1948,8 @@ run_idle_stop() {
   check "the middle session woke on the notice" "$(has_text "$middle" "PARENT WOKE" 45)"
   notices=$(notices_with "$middle" ended | jq -c 'map(select(contains("ended=\"stopped\"")))')
   echo "  $notices"
-  check "it was told once, from the leaf, that it still counts, and offered courier_cleanup or a message" \
-    "$(jq -r --arg leaf "$leaf" 'length == 1 and (.[0] | contains("<courier from=\"" + $leaf + "\" ended=\"stopped\">") and contains("still owed you a report") and contains("courier_cleanup") and (contains("will not report back") | not))' <<<"$notices")"
+  check "it was told once, from the leaf, that it still counts until it reports or is dropped, and offered a message, not a drop" \
+    "$(jq -r --arg leaf "$leaf" 'length == 1 and (.[0] | contains("<courier from=\"" + $leaf + "\" ended=\"stopped\">") and contains("still owed you a report") and contains("until it reports or is dropped") and contains("courier_send") and (contains("courier_cleanup") | not) and (contains("will not report back") | not))' <<<"$notices")"
   check "the leaf still owes its report" "$([ -z "$(kv get "report/$leaf/settled")" ] && [ -n "$(kv get "report/$leaf/stopped")" ] && echo true || echo false)"
   turn_ended "$middle"
   turn_ended "$root"
@@ -2070,7 +2070,7 @@ run_total_refusal() {
   turn_ended "$root"
   refused=$(prompt_in "$root" "COURIER-TEST" | tool_state courier_spawn)
   check "the root, its two children still owing reports, is refused at maxTotal 2 and told to answer any blocked one and try again once one of them has reported" \
-    "$(jq -r '.status == "error" and (.error | tostring | contains("(maxTotal 2). Do this part yourself, or answer any session you started that is blocked, end your turn and try again once one of them has reported, not in a loop. A session also counts while one it started is live, and one that is blocked, or whose turn ended without a report unless it failed or was interrupted, counts until it reports or its parent drops it with courier_cleanup."))' <<<"$refused")"
+    "$(jq -r '.status == "error" and (.error | tostring | contains("(maxTotal 2). Do this part yourself, or answer any session you started that is blocked, end your turn and try again once one of them has reported, not in a loop. A session also counts while one it started is live, and one that is blocked, or whose turn ended without a report unless it failed or was interrupted, counts until it reports or is dropped."))' <<<"$refused")"
   turn_ended "$root"
   stop_server
   jq 'del(.plugins[0].options.maxTotal)' "$WORK/project/opencode.json" >"$WORK/project/opencode.json.new"

@@ -64,10 +64,9 @@ race on gets keys of its own, one writer each. `test/store.test.ts` pins the tre
 | `wake/<sessionID>/<inboxID>` | A courier message waiting in an inbox: `at`, `text`, `description`, `running`, `idleAt`, `rewoken`, `stalled`. |
 | `scheduler/owner` | `{ server, at }`: the server whose scheduler delivers. |
 
-A user's storage may also hold `webhook/<topic>/<sessionID>`, `memory/<projectID>/<topSessionID>`
-with its `pin` and `reads/`, and `group/<parentID>/<name>/<sessionID>` keys, a `group` field on a
-roster entry, and `native: true` on a roster entry or a stored question, written by earlier
-releases. Nothing reads or writes them. A roster entry with `native: true` is a child like any
+Nothing reads or writes these, which a user's storage may hold: `webhook/<topic>/<sessionID>`,
+`memory/<projectID>/<topSessionID>` with its `pin` and `reads/`, and `group/<parentID>/<name>/<sessionID>`
+keys, a `group` field on a roster entry, and `native: true` on a roster entry or a stored question. A roster entry with `native: true` is a child like any
 other; its session has its parent as OpenCode's `parentID`, so OpenCode
 [lists it and reports its turn ends](plugin-api-notes.md#opencodes-subagent-tool) as it does a
 subagent's.
@@ -219,7 +218,7 @@ The courier writes two [keyed session instructions](plugin-api-notes.md#keyed-se
   removed with the last child).
 
 A fork copies a session's entries; `tree/fork.ts` removes `role` and `standing` from it and leaves
-any other, such as a `lessons` entry an earlier release wrote.
+any other key as it is.
 
 Each value stays well under 3 KiB. `standing` is `list`ed and compared before a put
 that may be the same, so an unchanged value costs one read and no write. The `context` hook lists a

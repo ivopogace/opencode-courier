@@ -187,8 +187,8 @@ a tool's own path) and one for `skill` keep the tree from stalling on them.
 
 How to shape the work (which parts a task has, when to stage a tightly coupled core, how a review
 after the merge runs, which checks to run) is not in the plugin: write it as a skill of your own.
-`courier-orchestrate` tells a model to load such a skill when one is listed, and a parent names the
-skills each part should load. OpenCode reads your skills from `~/.config/opencode/skills/<name>/SKILL.md`,
+`courier-orchestrate` tells a parent to name, in each part's task, the skills it should load, from
+those listed to it. OpenCode reads your skills from `~/.config/opencode/skills/<name>/SKILL.md`,
 and from a project's `.opencode/skills/`, `.claude/skills/` and `.agents/skills/`; in a project the
 skill must be committed, since an isolated child's worktree starts from `HEAD`.
 

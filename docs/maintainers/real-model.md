@@ -135,7 +135,7 @@ checks fail by design when the root keeps a part, so read the split from the tra
 ## A part that goes wrong
 
 `COURIER_SCENARIO=recursive-fault`: one half is told to report `partial` first and finish when its
-parent says so. It tests the skill's steps 4 to 6: the parent messages the leaf before reporting
+parent says so. It tests the skill's Reports section and the brief's one report: the parent messages the leaf before reporting
 upward, the leaf then reports `done`, and the parent reports upward once. A parent that answers the
 leaf from what `courier_tree` shows, before the report has reached it, passes. "Session …
 reported 2 times" is expected for the leaf.

@@ -42,7 +42,8 @@ and openssl. New behaviour gets a scenario there.
   what a run would do.
 - The mock model holds a child's reply back a few seconds (`CHILD_DELAY_MS`), so the parent is idle
   when it lands. A scenario that does not need that sets `child_delay 1000` after its heading.
-- The suite's config sets `nativeChildren`, which the plugin logs and does not read. A scenario
+- The suite's config sets the `memory`, `nativeChildren` and `webhook` options, which the plugin does
+  not read; it logs a line for each of the first two. A scenario
   about a session with OpenCode's `parentID` (a subagent, or the roster entry `stored-native` plants
   with `e2e/kv.ts`) prompts its parent through the API (`api_prompt`), not `opencode run`
   ([the trap](plugin-api-notes.md#opencodes-subagent-tool)).

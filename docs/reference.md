@@ -42,7 +42,7 @@ version in its `package.json`. Every release and its version:
 <!-- compat-table:end -->
 
 OpenCode never checks the version. The plugin loads on any host from 2.0.4 on, but its tools may
-break on another version. The terminal part is tested on OpenCode 2.4.5 only. On a version other
+break on another version. The terminal part is tested on OpenCode 2.4.6 only. On a version other
 than the pinned one, the plugin writes a warning to the server log when it loads
 (`opencode serve --print-logs` shows it).
 
@@ -462,7 +462,7 @@ messages that fell due meanwhile arrive then.
 A spawned session cannot use OpenCode's automations (`automation_create` and the rest): a wake-up of
 theirs goes round the tree, so the child would read as having ended without a report.
 `courier_later` is the way for a child to wait. Nor can it use OpenCode's session interrupt
-(`opencode_session_interrupt`, with `experimental.full_codemode`), which would stop its parent or a
+(`opencode_session_interrupt`), which would stop its parent or a
 sibling without telling the tree: `courier_stop` is the way. A root session keeps both.
 
 ### Check-ins

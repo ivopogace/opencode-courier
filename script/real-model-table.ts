@@ -64,7 +64,6 @@ export function parseRun(dir: string): Run {
   }
 }
 
-const cell = (text: string) => text.replaceAll("|", "\\|").replace(/\s+/g, " ")
 const loadsOf = (loads: Map<number, number>) =>
   loads.size ? [...loads].toSorted(([a], [b]) => a - b).map(([depth, n]) => `d${depth}: ${n}`).join(", ") : "none"
 const mean = (values: number[]) => (values.length ? (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1) : "-")

@@ -4,7 +4,7 @@ import { send } from "../src/tree/send.js"
 import { spawn } from "../src/tree/spawn.js"
 import { admit, liveBelow } from "../src/tree/limits.js"
 import { shapeContext } from "../src/tree/context.js"
-import { busy, DEFAULT_LIMITS, endedAt, endsIdle, readLimits, readRemovedOptions, turnEnd, type RosterEntry } from "../src/tree/domain.js"
+import { busy, DEFAULT_LIMITS, endedAt, endsIdle, readLimits, readRemovedOptions, turnEnd } from "../src/tree/domain.js"
 import { runs, turnOf } from "../src/tree/running.js"
 import type { ContextPorts, CourierPorts, LimitPorts, Role, SpawnGate } from "../src/tree/ports.js"
 import { SKILL_ID } from "../src/kernel/protocol.js"
@@ -66,12 +66,12 @@ async function chainTo(child: (parentID: string, sessionID: string) => Promise<v
 
 describe("readRemovedOptions", () => {
   test("has one problem for a memory option present in the options, whatever its value", () => {
-    const problem = "the memory option is not read: memory was removed in 0.17.0. Remove it from the config."
+    const problem = "the memory option is not read: courier has no such option. Remove it from the config."
     for (const memory of [true, false, null, "on", 0, {}]) expect(readRemovedOptions({ memory, maxDepth: 2 })).toEqual([problem])
   })
 
   test("has one problem for a nativeChildren option present in the options, whatever its value", () => {
-    const problem = "the nativeChildren option is not read: it was removed in 0.17.0. Remove it from the config."
+    const problem = "the nativeChildren option is not read: courier has no such option. Remove it from the config."
     for (const nativeChildren of [true, false, null, "yes"]) expect(readRemovedOptions({ nativeChildren, maxChildren: 5 })).toEqual([problem])
     expect(readRemovedOptions({ memory: true, nativeChildren: true })).toHaveLength(2)
   })

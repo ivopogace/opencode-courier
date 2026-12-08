@@ -80,7 +80,7 @@ describe("standingEntry", () => {
 
   test("stays well under a few KiB at its longest", () => {
     const longest = standingEntry(
-      Array.from({ length: STANDING_MAX + 99 }, (_, i) => ({
+      Array.from({ length: STANDING_MAX + 99 }, () => ({
         sessionID: `ses_${"x".repeat(26)}`,
         title: "t".repeat(200),
         state: { kind: "ended" as const, progressed: true },

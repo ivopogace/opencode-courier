@@ -2,8 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import { Schema } from "effect"
 import plugin, { courier } from "../src/index.js"
 import { hub, OWNER_KEY, SERVER } from "../src/platform/hub.js"
-import { DEFAULT_LIMITS } from "../src/tree/domain.js"
-import { depthRefusal, outsideDirectoryRefusal, pushTitle, relativeDirectoryRefusal, rolePart } from "../src/tree/text.js"
+import { depthRefusal, outsideDirectoryRefusal, pushTitle, relativeDirectoryRefusal } from "../src/tree/text.js"
 import { SKILL_ID } from "../src/kernel/protocol.js"
 import { SKILL_CONTENT, SKILL_DESCRIPTION } from "../src/skill.js"
 import { builtVersions } from "../src/platform/version.js"
@@ -739,7 +738,7 @@ test("does not read a memory option present in the options, whatever its value, 
     try {
       const { tools, rpcs } = await setUp({}, { memory, maxChildren: 2 })
       const lines = logged.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("memory"))
-      expect(lines).toEqual(["courier: the memory option is not read: memory was removed in 0.17.0. Remove it from the config."])
+      expect(lines).toEqual(["courier: the memory option is not read: courier has no such option. Remove it from the config."])
       expect([...tools.keys()].filter((name) => name === "courier_recall" || name === "courier_note")).toEqual([])
       expect([...rpcs.keys()]).not.toContain("courier-memory")
     } finally {
@@ -765,7 +764,7 @@ test("does not read a nativeChildren option present in the options, whatever its
       const { tools, calls } = await setUp({}, { nativeChildren, maxChildren: 2 })
       const lines = logged.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("nativeChildren"))
       expect(lines).toEqual([
-        "courier: the nativeChildren option is not read: it was removed in 0.17.0. Remove it from the config.",
+        "courier: the nativeChildren option is not read: courier has no such option. Remove it from the config.",
       ])
       await tools.get("courier_spawn").execute({ task: "t" }, { sessionID: "ses_parent" })
       expect(calls.find((call) => call.method === "session.create")!.input).not.toHaveProperty("parentID")

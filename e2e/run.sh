@@ -1593,11 +1593,11 @@ run_skill() {
 
   scenario "a config that still sets the memory option loads, logs one line for it, and offers no memory tool and no lessons entry"
   check "the server log has the line for the memory option, and no line reading the option as a setting" \
-    "$(grep -qF -- "courier: the memory option is not read: memory was removed in 0.17.0. Remove it from the config." "$WORK/server.log" && ! grep -qF "memory must be true or false" "$WORK/server.log" && echo true || echo false)"
+    "$(grep -qF -- "courier: the memory option is not read: courier has no such option. Remove it from the config." "$WORK/server.log" && ! grep -qF "memory must be true or false" "$WORK/server.log" && echo true || echo false)"
 
   scenario "a config that still sets nativeChildren loads and logs one line for it, and its children are standalone"
   check "the server log has the line for the nativeChildren option once per load, and no line reading it as a setting" \
-    "$(line="courier: the nativeChildren option is not read: it was removed in 0.17.0. Remove it from the config."
+    "$(line="courier: the nativeChildren option is not read: courier has no such option. Remove it from the config."
       loads=$(grep -cF -- "courier: the memory option is not read:" "$WORK/server.log"); lines=$(grep -cF -- "$line" "$WORK/server.log")
       [ "$lines" -ge 1 ] && [ "$lines" = "$loads" ] && ! grep -qF "nativeChildren must be true or false" "$WORK/server.log" && echo true || echo false)"
   child_delay 1000

@@ -22,7 +22,6 @@ import {
   type TickJob,
   type Timers,
 } from "../src/platform/hub.js"
-import type { QuestionPorts } from "../src/person/question/index.js"
 import { questionState, shared as relayState } from "../src/person/question/shared.js"
 import { resetHub } from "./fixtures/reset.js"
 import { deliverDue, schedule, type LaterEntry, type LaterPorts } from "../src/scheduling/index.js"

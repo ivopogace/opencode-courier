@@ -1,6 +1,5 @@
 export const str = (value: unknown) => (typeof value === "string" ? value : undefined)
 export const num = (value: unknown) => (typeof value === "number" && Number.isInteger(value) ? value : undefined)
-export const finite = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined)
 export const obj = (value: unknown): Record<string, any> =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, any>) : {}
 

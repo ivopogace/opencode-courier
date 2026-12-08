@@ -11,7 +11,6 @@ export type {
   ForkPorts,
   Pending,
   PendingPrompt,
-  PushPorts,
   Role,
   RosterEntry,
   RosterStorage,

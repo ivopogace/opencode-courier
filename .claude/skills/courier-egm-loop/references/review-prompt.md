@@ -10,7 +10,7 @@ checkout.
 ## Scope
 - The text under review: `SKILL_DESCRIPTION` and `SKILL_CONTENT` in `src/skill.ts`, read with
   the texts it relies on: the brief and role lines (`childBrief`, `rolePart` in
-  `src/tree/text.ts`), the split-line forms (`src/kernel/protocol.ts`), the tool descriptions
+  `src/tree/text.ts`), the envelope and status forms (`src/kernel/protocol.ts`), the tool descriptions
   (`src/*/tools.ts`) and the notices and refusals a model gets at the moment of use
   (`src/**/text.ts`). `docs/reference.md` ("The courier-orchestrate skill") states what the
   skill is meant to add.

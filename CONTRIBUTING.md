@@ -43,8 +43,7 @@ open an issue first so we can agree on the shape before you write it.
 
 CI runs the unit tests and the live suites; a PR that changes only documentation skips the live
 suites. The SonarCloud scan runs only on branches of this repository, so a fork's PR has none until
-it is merged. Pull requests from outside contributors also get an automated review by Claude Code,
-which reads the diff and runs none of its code. A maintainer reviews and merges.
+it is merged. A maintainer reviews and merges.
 
 ## License
 

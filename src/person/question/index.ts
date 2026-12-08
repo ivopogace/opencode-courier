@@ -1,6 +1,5 @@
 export { answerForPerson, answerFromForm, answerQuestion, asksQuestion, noticeCutOff, pendingQuestions } from "./answer.js"
-export type { QuestionAnswerInput } from "./pure.js"
 export { isQuestionForm, questionAsked, questionCallFailed, questionCancelled, questionReplied, relayOpenQuestions } from "./relay.js"
 export { isQuestion, joinRelay, MAX_STORED, portsThrough } from "./shared.js"
-export type { Answers, Asked, Elsewhere, Outcome, Prompt, QuestionPorts, QuestionTiming } from "./types.js"
+export type { Answers, Asked, Elsewhere, Prompt, QuestionPorts, QuestionTiming } from "./types.js"
 export type { QuestionAnswered } from "./answer.js"

@@ -28,8 +28,8 @@ export function readLimits(options: unknown) {
 type Times = Awaited<ReturnType<Context["session"]["get"]>>["time"]
 
 const REMOVED_OPTIONS: Readonly<Record<string, string>> = {
-  memory: "memory was removed in 0.17.0. Remove it from the config.",
-  nativeChildren: "it was removed in 0.17.0. Remove it from the config.",
+  memory: "courier has no such option. Remove it from the config.",
+  nativeChildren: "courier has no such option. Remove it from the config.",
 }
 
 export function readRemovedOptions(options: unknown) {

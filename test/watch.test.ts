@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { envelope } from "../src/kernel/protocol.js"
 import { BRIEF_FIRST_LINE, failureNotice, silentNotice, typedNotice, withdrawnNotice } from "../src/tree/text.js"
-import { formNotice, formSettledNotice, permissionNotice, permissionSettledNotice as settledNotice } from "../src/person/text.js"
 import { personEvents } from "../src/person/events.js"
 import type { PersonState } from "../src/person/index.js"
 import { asksPermission, type PermissionAsked } from "../src/person/permission.js"

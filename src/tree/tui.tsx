@@ -247,12 +247,6 @@ export function waitLine(wait: Wait) {
   return wait.type === "form" ? `shows a form: ${wait.title}` : `asks: ${wait.question}`
 }
 
-export function statusLine(row: Row, now = Date.now()) {
-  return statusParts(row, now)
-    .map((part) => part.text)
-    .join(" · ")
-}
-
 export function statusParts(row: Row, now = Date.now()) {
   const parts: Array<{ text: string; kind: "state" | "report" | "plain" }> = [
     { text: stateWord(row, now), kind: "state" },

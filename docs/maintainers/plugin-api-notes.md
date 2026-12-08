@@ -1,10 +1,10 @@
 # Plugin API traps
 
 What the OpenCode V2 plugin API and host do that the plugin works around or relies on, at
-`@opencode/plugin@2.4.5` and OpenCode 2.4.5. Only two kinds are listed: traps no unit or e2e test
+`@opencode/plugin@2.4.6` and OpenCode 2.4.6. Only two kinds are listed: traps no unit or e2e test
 catches, and facts a pin bump must re-check. A trap a test fails on lives in that test. OpenCode's
 source is on the `v2` branch of https://github.com/anomalyco/opencode, each release tagged
-(`v2.4.5`); a host path is given where a pin bump must find the code again. Each release is pinned
+(`v2.4.6`); a host path is given where a pin bump must find the code again. Each release is pinned
 to one host version, so no trap says since when it holds. How the modules fit together:
 [architecture.md](architecture.md).
 
@@ -414,8 +414,8 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
   (`packages/cli/src/run/noninteractive.ts`). A child still running then holds the run. So a
   scenario prompts a session that has such a child through the API. Where: `api_prompt` in
   `e2e/run.sh`.
-- **`opencode_session_interrupt`** (`packages/core/src/tool/plugin/session-interrupt.ts`, only with
-  the `full_codemode` flag) stops any session of the project but the caller and the sessions above
+- **`opencode_session_interrupt`** (`packages/core/src/tool/plugin/session-interrupt.ts`, on every
+  host, no flag) stops any session of the project but the caller and the sessions above
   it by `parentID`, and that session's children by `parentID`. `CHILD_RULES` denies it on `*`, as
   it does `automation_*`, so a spawned session cannot stop its courier parent or a sibling; a root
   keeps it.

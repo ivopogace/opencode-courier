@@ -1709,30 +1709,14 @@ run_schedules() {
     "$(jq -sr --arg child "$child" '[.[] | select(.session == $child and (.tools | length > 0))]
       | length > 0 and all(.automations | not)' <(model_log))"
 
-  scenario "with experimental.full_codemode on, a spawned session is not offered OpenCode's session interrupt, and its root is"
-  first_parent=$parent
-  child_delay 1000
-  stop_server
-  jq '.experimental.full_codemode = true' "$WORK/project/opencode.json" >"$WORK/project/opencode.json.new"
-  mv "$WORK/project/opencode.json.new" "$WORK/project/opencode.json"
-  git -C "$WORK/project" -c user.email=e2e@example.com -c user.name=e2e commit -qam "full_codemode on"
-  start_server
-  out=$(prompt "COURIER-TEST")
-  parent=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
-  child=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
-  check "the child reported back, waking the parent" "$([ -n "$(reply_time "$parent" "PARENT WOKE" 45)" ] && echo true || echo false)"
+  scenario "a spawned session is not offered OpenCode's session interrupt, and its root is"
   check "the root's requests offered it" \
-    "$(jq -sr --arg parent "$parent" --arg first "$first_parent" '
-      ([.[] | select(.session == $first) | .opencodeTools] | max) as $before
-      | any(.[]; .session == $parent and (.sessionInterrupt or ($before >= 0 and .opencodeTools > $before)))' <(model_log))"
+    "$(jq -sr --arg parent "$parent" --arg child "$child" '
+      ([.[] | select(.session == $child) | .opencodeTools] | max) as $below
+      | any(.[]; .session == $parent and (.sessionInterrupt or ($below >= 0 and .opencodeTools > $below)))' <(model_log))"
   check "no request of the child offered it" \
     "$(jq -sr --arg child "$child" '[.[] | select(.session == $child and (.tools | length > 0))]
       | length > 0 and all(.sessionInterrupt | not)' <(model_log))"
-  stop_server
-  jq 'del(.experimental)' "$WORK/project/opencode.json" >"$WORK/project/opencode.json.new"
-  mv "$WORK/project/opencode.json.new" "$WORK/project/opencode.json"
-  git -C "$WORK/project" -c user.email=e2e@example.com -c user.name=e2e commit -qam "full_codemode off"
-  start_server
 }
 
 run_roster() {

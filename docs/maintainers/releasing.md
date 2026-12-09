@@ -100,8 +100,8 @@ is `latest` when it runs, once per version. To bump the pin:
 2. Run both live suites on the new version. CI's live jobs on the pull request do, since they
    install the CLI from the peer; locally, install `@opencode/cli@<new>` and set `OPENCODE_BIN` to
    it as [development.md](development.md#commands) does.
-3. Move every hand-written mention of the pinned version: README.md (the Quickstart, the Install
-   section's "tested on" line and install command, the terminal part's line under the table), the
+3. Move every hand-written mention of the pinned version: README.md (the Quickstart's install
+   command, the "tested on" line and the terminal part's line under the table), the
    `@opencode/cli` install commands in CLAUDE.md, [development.md](development.md) and
    [real-model.md](real-model.md), the terminal part's "tested on" line in
    [reference.md](../reference.md#the-opencode-version), and CLAUDE.md's pin rule.
@@ -114,7 +114,7 @@ is `latest` when it runs, once per version. To bump the pin:
 5. Release a patch, so the published package names the new version and hosts on it stop logging
    the version line.
 
-The version tables in README.md (newest three rows, `rows=3` in the marker) and
+The version tables in README.md (the newest row, `rows=1` in the marker) and
 [reference.md](../reference.md#the-opencode-version) (every row) are generated from the release tags
 by `bun script/compat-table.ts`. Start a release runs it. Never edit them by hand. CI checks them
 with `bun script/compat-table.ts --check`, which needs `git fetch --tags`.

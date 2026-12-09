@@ -1,0 +1,52 @@
+<!DOCTYPE html><html><head><style>
+*{margin:0;box-sizing:border-box}
+body{width:1280px;height:640px;overflow:hidden;font-family:Inter,system-ui,sans-serif;background:#0a0b10;color:#e9eaf2;position:relative}
+.glow{position:absolute;inset:0;background:radial-gradient(600px 420px at 930px 320px,rgba(124,140,255,.16),transparent 70%),radial-gradient(500px 300px at 120px 640px,rgba(120,220,170,.07),transparent 70%)}
+.grid{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1px);background-size:24px 24px;mask-image:radial-gradient(700px 500px at 930px 320px,#000 30%,transparent 80%)}
+.left{position:absolute;left:80px;top:96px;width:540px}
+.brand{display:flex;align-items:center;gap:12px;font:600 22px Inter,system-ui,sans-serif;color:#b9bdf5;letter-spacing:.2px}
+.mark{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#8b97ff,#5f6bd8);display:grid;place-items:center}
+h1{font:700 62px/1.04 'Inter Display',Inter,system-ui,sans-serif;letter-spacing:-1.6px;margin-top:30px;color:#f6f7fb}
+h1 em{font-style:normal;background:linear-gradient(90deg,#9aa5ff,#7fe0b0);-webkit-background-clip:text;color:transparent}
+p{font:400 23px/1.45 Inter,system-ui,sans-serif;color:#a3a7bd;margin-top:24px}
+p b{color:#dfe1ee;font-weight:500}
+.install{margin-top:36px;display:inline-flex;align-items:center;gap:12px;padding:14px 20px;border-radius:12px;background:#151726;border:1px solid #2c3050;font:500 20px 'DejaVu Sans Mono',ui-monospace,monospace;color:#c8cdff}
+.install span{color:#5d6390}
+svg{position:absolute;left:0;top:0}
+.node{position:absolute;transform:translate(-50%,-50%);padding:10px 16px;border-radius:12px;background:#141624;border:1px solid #2f3355;font:600 17px Inter,system-ui,sans-serif;color:#e3e5f3;white-space:nowrap;display:flex;align-items:center;gap:9px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.node i{width:9px;height:9px;border-radius:50%;background:#8b97ff;display:block}
+.node.top{background:#1b1e36;border-color:#6c78e6;font-size:19px;padding:12px 20px}
+.node.w{font-weight:500;font-size:15px;color:#b9bccf;padding:8px 13px}
+.node.w i{background:#5a5f80}
+.node.busy i{background:#f0c36a;box-shadow:0 0 10px #f0c36a}
+.chip{position:absolute;transform:translate(-50%,-50%);padding:6px 11px;border-radius:999px;font:600 13.5px 'DejaVu Sans Mono',ui-monospace,monospace;white-space:nowrap}
+.done{background:#122a25;border:1px solid rgba(127,224,176,.5);color:#8fe8bb}
+.find{background:#2b2517;border:1px solid rgba(240,195,106,.5);color:#f3cd80}
+.ask{background:#1b1f3d;border:1px solid rgba(154,165,255,.5);color:#b4bcff}
+</style></head><body><div class="glow"></div><div class="grid"></div>
+<div class="left">
+ <div class="brand"><div class="mark"><svg width="16" height="16" viewBox="0 0 16 16" style="position:static"><path d="M2 8h9M8 4l4 4-4 4" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>opencode-courier</div>
+ <h1>OpenCode sessions that <em>talk while they work.</em></h1>
+ <p><b>Start many sessions from your main one.</b> <b style="white-space:nowrap">Findings arrive mid-turn</b>, reports carry a status, and <b>every question reaches you</b>.</p>
+ <div class="install"><span>$</span>opencode plugin add opencode-courier</div>
+</div>
+<svg width="1280" height="640"><g stroke="#3a3f6a" stroke-width="2" fill="none">
+<path d="M930 150 C930 220,790 210,790 290"/><path d="M930 150 C930 220,1070 210,1070 290"/>
+<path d="M790 290 C790 380,720 380,720 470"/><path d="M790 290 C790 380,860 380,860 470"/>
+<path d="M1070 290 C1070 380,1000 380,1000 470"/><path d="M1070 290 C1070 380,1140 380,1140 470"/>
+</g>
+<path d="M860 470 C860 380,790 380,790 290" stroke="#f0c36a" stroke-width="2.5" fill="none" stroke-dasharray="6 6"/>
+<path d="M790 290 C790 220,930 220,930 150" stroke="#7fe0b0" stroke-width="2.5" fill="none" stroke-dasharray="6 6"/>
+<path d="M790 290 C790 380,720 380,720 470" stroke="#9aa5ff" stroke-width="2.5" fill="none" stroke-dasharray="6 6"/>
+</svg>
+<div class="node top" style="left:930px;top:150px"><i></i>main session</div>
+<div class="node busy" style="left:790px;top:290px"><i></i>lead · #41</div>
+<div class="node" style="left:1070px;top:290px"><i></i>lead · #42</div>
+<div class="node w busy" style="left:720px;top:470px"><i></i>worker</div>
+<div class="node w busy" style="left:860px;top:470px"><i></i>worker</div>
+<div class="node w" style="left:1000px;top:470px"><i></i>worker</div>
+<div class="node w" style="left:1140px;top:470px"><i></i>worker</div>
+<div class="chip done" style="left:836px;top:212px">report · done ✓</div>
+<div class="chip find" style="left:872px;top:385px">finding ↑</div>
+<div class="chip ask" style="left:706px;top:385px">passed on ↓</div>
+</body></html>

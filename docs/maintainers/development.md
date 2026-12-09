@@ -90,6 +90,19 @@ while something animates), `ZOOM` (`1` for none) and the fonts as `MONO_FONT`, `
 picture costs 50 to 80 KB, which is why the zoom magnifies the spotlight alone, not the screen.
 `render-gif.py` prints the size; over the limit, render with `MOTION_FPS=10` or `ZOOM=1`.
 
+## The social preview
+
+`docs/social-preview.html` is the repository's social preview card, a 1280×640 page. Render it after
+a change, then upload the PNG under the repository's Settings, General, Social preview:
+
+```bash
+uv run script/render-social-preview.py   # docs/social-preview.html to docs/social-preview.png
+```
+
+The script screenshots the page at twice the size with headless Chrome (`CHROME` names the binary,
+default `chromium`) and reduces it to 256 colours, since GitHub takes a card under 1 MB. The page
+uses the Inter, Inter Display and DejaVu Sans Mono fonts installed locally.
+
 ## CI
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request, and as the first

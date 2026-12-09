@@ -30,7 +30,7 @@ describe("the @opencode/plugin pin", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8")
     const peer = manifest.peerDependencies["@opencode/plugin"]
     const installs = [...readme.matchAll(/@opencode\/cli@(\S+)/g)].map((match) => match[1])
-    expect(installs.length).toBeGreaterThanOrEqual(2)
+    expect(installs.length).toBeGreaterThanOrEqual(1)
     expect(new Set(installs)).toEqual(new Set([peer]))
     expect(readme).toContain(`tested on **OpenCode ${peer}**`)
   })

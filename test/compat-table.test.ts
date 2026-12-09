@@ -52,7 +52,7 @@ test("rows=N in the start marker keeps the header and the newest N rows", () => 
 test("the README holds the newest rows, linking to docs/reference.md, which holds them all", () => {
   const [readme, reference] = FILES.map((file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8"))
   expect(FILES).toEqual(["README.md", "docs/reference.md"])
-  expect(readme).toContain(`<!-- compat-table:start rows=3${START}\n| opencode-courier | OpenCode V2`)
+  expect(readme).toContain(`<!-- compat-table:start rows=1${START}\n| opencode-courier | OpenCode V2`)
   expect(readme).toContain("(docs/reference.md#the-opencode-version)")
   expect(reference).toContain(`<!-- compat-table:start${START}\n| opencode-courier | OpenCode V2`)
   for (const text of [readme!, reference!]) expect(text).toContain(`|\n${END}\n`)

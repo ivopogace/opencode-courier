@@ -488,8 +488,9 @@ writes: [architecture.md](architecture.md#instruction-entries).
   instruction update, so it moves no entry. A part a `context` hook pushes comes after the baseline.
   Where: `src/tree/context.ts`.
 - **The baseline is fixed at the first step**, moved only by a compaction or by a revert that takes
-  that step: any other revert keeps it and folds the updates that survive
-  (`rewind` in `packages/core/src/session/instruction-state.ts`). So `role`,
+  the baseline's start, which is that step or the last compaction: any other revert keeps it and
+  folds the updates that survive, unless one of them was stored without its delta, as a host
+  before 2.5.0 stored it (`rewind` in `packages/core/src/session/instruction-state.ts`). So `role`,
   put before the first prompt, costs no cached prefix. A later `put` is announced at the next step
   by `session.instructions.updated`: the block for a new key, "The context under "<key>" changed and
   supersedes the previous value:" and the block for a changed one, "The context under "<key>" no
@@ -502,7 +503,8 @@ writes: [architecture.md](architecture.md#instruction-entries).
 - **A fork copies the entries and takes the original's baseline**, with the updates announced in
   the copied history folded in, so its prompt matches the original's up to the fork
   (`projectFork` in `packages/core/src/session/projector.ts`); a copy that ends before the
-  original's last compaction is seeded from the entries' current values instead. `session.create`
+  original's last compaction, or holds an update stored without its delta, is seeded from the
+  entries' current values instead. `session.create`
   copies nothing. The `fork` session hook runs after the copy;
   `onFork` removes `role` and `standing`, announced as one update where the fork's state holds
   them, and admits a `resume: false` notice. The stale block stays until a compaction, so `context.ts` adds no part. Where:

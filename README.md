@@ -1,7 +1,6 @@
 # opencode-courier
 
-OpenCode sessions that talk while they work. Start sessions in parallel from one: findings arrive
-mid-turn, reports carry a status, and every question reaches you.
+OpenCode sessions that talk while they work: findings arrive mid-turn, every question reaches you.
 
 [![CI](https://github.com/ivopogace/opencode-courier/actions/workflows/ci.yml/badge.svg)](https://github.com/ivopogace/opencode-courier/actions/workflows/ci.yml)
 [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=ivopogace_opencode-courier&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=ivopogace_opencode-courier)

@@ -14,14 +14,16 @@ source = Path(sys.argv[1] if len(sys.argv) > 1 else "docs/social-preview.html").
 target = Path(sys.argv[2] if len(sys.argv) > 2 else "docs/social-preview.png")
 chrome = os.environ.get("CHROME", "chromium")
 
-with tempfile.TemporaryDirectory() as work:
+with tempfile.TemporaryDirectory(dir=target.resolve().parent) as work:
     shot = Path(work) / "shot.png"
-    subprocess.run(
+    run = subprocess.run(
         [chrome, "--headless", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
          "--force-device-scale-factor=2", "--window-size=1280,640",
          f"--screenshot={shot}", source.as_uri()],
-        check=True, capture_output=True,
+        capture_output=True, text=True,
     )
+    if run.returncode != 0 or not shot.exists():
+        raise SystemExit(f"{chrome} failed:\n{run.stderr}")
     image = Image.open(shot).convert("RGB")
     if image.size != (2560, 1280):
         raise SystemExit(f"the screenshot is {image.size[0]}x{image.size[1]}, not 2560x1280")

@@ -1,6 +1,6 @@
 # opencode-courier
 
-Start many OpenCode sessions from your main one, and they talk to it while they work.
+Start many OpenCode V2 sessions from your main one, and they talk to it while they work.
 
 [![CI](https://github.com/ivopogace/opencode-courier/actions/workflows/ci.yml/badge.svg)](https://github.com/ivopogace/opencode-courier/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/opencode-courier)](https://www.npmjs.com/package/opencode-courier)
@@ -27,8 +27,8 @@ The parent starts both children and ends its turn. Each report wakes it, and it 
 `RESULTS 391 1024`. Free models sometimes stall; if nothing moves for a few minutes, send the
 prompt again.
 
-Install it by name, without a version, as above: OpenCode offers updates only for an entry without
-an exact version ([updating](docs/reference.md#updating-the-plugin)).
+Install it by name, without a version (`opencode plugin add opencode-courier`): OpenCode offers
+updates only for an entry without an exact version ([updating](docs/reference.md#updating-the-plugin)).
 
 ## Why courier
 

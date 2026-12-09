@@ -1,10 +1,10 @@
 # Plugin API traps
 
 What the OpenCode V2 plugin API and host do that the plugin works around or relies on, at
-`@opencode/plugin@2.4.6` and OpenCode 2.4.6. Only two kinds are listed: traps no unit or e2e test
+`@opencode/plugin@2.5.0` and OpenCode 2.5.0. Only two kinds are listed: traps no unit or e2e test
 catches, and facts a pin bump must re-check. A trap a test fails on lives in that test. OpenCode's
 source is on the `v2` branch of https://github.com/anomalyco/opencode, each release tagged
-(`v2.4.6`); a host path is given where a pin bump must find the code again. Each release is pinned
+(`v2.5.0`); a host path is given where a pin bump must find the code again. Each release is pinned
 to one host version, so no trap says since when it holds. How the modules fit together:
 [architecture.md](architecture.md).
 
@@ -487,7 +487,10 @@ writes: [architecture.md](architecture.md#instruction-entries).
   Plan mode's rules are one) come after the entries there, and an agent switch is announced as an
   instruction update, so it moves no entry. A part a `context` hook pushes comes after the baseline.
   Where: `src/tree/context.ts`.
-- **The baseline is fixed at the first step**, moved only by a compaction or a revert. So `role`,
+- **The baseline is fixed at the first step**, moved only by a compaction or by a revert that takes
+  the baseline's start, which is that step or the last compaction: any other revert keeps it and
+  folds the updates that survive, unless one of them was stored without its delta, as a host
+  before 2.5.0 stored it (`rewind` in `packages/core/src/session/instruction-state.ts`). So `role`,
   put before the first prompt, costs no cached prefix. A later `put` is announced at the next step
   by `session.instructions.updated`: the block for a new key, "The context under "<key>" changed and
   supersedes the previous value:" and the block for a changed one, "The context under "<key>" no
@@ -497,10 +500,14 @@ writes: [architecture.md](architecture.md#instruction-entries).
   keyed on "the last message is a tool result" must skip it. A pin bump re-checks these cache rules. Where: `src/tree/spawn.ts`, `src/tree/standing.ts`.
 - **A compaction folds the current value into the baseline**, and its request runs the `compaction`
   hook, not `context`, so a leaf's compaction model sees every tool.
-- **A fork copies the entries and seeds its baseline from their current values**; `session.create`
+- **A fork copies the entries and takes the original's baseline**, with the updates announced in
+  the copied history folded in, so its prompt matches the original's up to the fork
+  (`projectFork` in `packages/core/src/session/projector.ts`); a copy that ends before the
+  original's last compaction, or holds an update stored without its delta, is seeded from the
+  entries' current values instead. `session.create`
   copies nothing. The `fork` session hook runs after the copy;
-  `onFork` removes `role` and `standing`, announced as one update, and admits a `resume: false`
-  notice. The stale block stays until a compaction, so `context.ts` adds no part. Where:
+  `onFork` removes `role` and `standing`, announced as one update where the fork's state holds
+  them, and admits a `resume: false` notice. The stale block stays until a compaction, so `context.ts` adds no part. Where:
   `src/tree/fork.ts`, `src/index.ts`.
 - **`put`, `list` and `remove` boot no location**, but need the session to exist. Where:
   `src/tree/context.ts`.

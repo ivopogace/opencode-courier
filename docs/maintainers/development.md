@@ -92,8 +92,9 @@ picture costs 50 to 80 KB, which is why the zoom magnifies the spotlight alone, 
 
 ## The social preview
 
-`docs/social-preview.html` is the repository's social preview card, a 1280×640 page. Render it after
-a change, then upload the PNG under the repository's Settings, General, Social preview:
+`docs/social-preview.html` is the repository's social preview card, a 1280×640 page with its content
+at least 80 px from each edge, so no site crops it. Render it after a change, then upload the PNG
+under the repository's Settings, General, Social preview:
 
 ```bash
 uv run script/render-social-preview.py   # docs/social-preview.html to docs/social-preview.png

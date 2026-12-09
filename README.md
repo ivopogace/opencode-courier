@@ -1,6 +1,7 @@
 # opencode-courier
 
-Start multiple OpenCode V2 sessions from one and coordinate them in parallel.
+OpenCode sessions that talk while they work. Start sessions in parallel from one: findings arrive
+mid-turn, reports carry a status, and every question reaches you.
 
 [![CI](https://github.com/ivopogace/opencode-courier/actions/workflows/ci.yml/badge.svg)](https://github.com/ivopogace/opencode-courier/actions/workflows/ci.yml)
 [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=ivopogace_opencode-courier&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=ivopogace_opencode-courier)
@@ -39,16 +40,15 @@ OpenCode's own [`subagent` tool](https://opencode.ai/docs/agents) runs a child i
 wakes an idle parent when the child's turn ends, and shows the child's permission prompts in the
 top session's view. Use it when a child's final answer is all you need. Courier adds:
 
-- **Messages before a turn ends.** A child sends its parent a finding or a question at any time,
-  and each report wakes the parent as it comes. The parent passes a finding on to the children it
-  affects, into their running turns.
-- **Reports with a status.** A child reports `done`, `partial`, `blocked` or `failed`, with the
-  branch, commits and checks of its work.
+- **Findings arrive mid-turn.** A child sends its parent a finding or a question at any time, and
+  the parent passes a finding on to the children it affects, into their running turns.
+- **Reports carry a status.** A child reports `done`, `partial`, `blocked` or `failed`, with the
+  branch, commits and checks of its work, and each report wakes the parent as it comes.
+- **Every question reaches you.** A child's permission request or question opens in your terminal
+  by itself, and is a form in the top session for the desktop and web apps. You answer the child's
+  own request, and no model spends a turn on it.
 - **Waking an idle session.** A message or a schedule starts a new turn.
 - **Parallel edits.** `isolate: true` gives a child its own git worktree and branch to merge.
-- **Asks reach you.** A child's permission request or question opens in your terminal by itself,
-  and is a form in the top session for the desktop and web apps. You answer the child's own
-  request, and no model spends a turn on it.
 - **Trees.** A child may start sessions of its own, within limits you set, with no change to
   OpenCode's config.
 

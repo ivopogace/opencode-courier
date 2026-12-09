@@ -101,7 +101,7 @@ is `latest` when it runs, once per version. To bump the pin:
    install the CLI from the peer; locally, install `@opencode/cli@<new>` and set `OPENCODE_BIN` to
    it as [development.md](development.md#commands) does.
 3. Move every hand-written mention of the pinned version: README.md (the Quickstart's install
-   command, the terminal part's line under the table), the
+   command, the "tested on" line and the terminal part's line under the table), the
    `@opencode/cli` install commands in CLAUDE.md, [development.md](development.md) and
    [real-model.md](real-model.md), the terminal part's "tested on" line in
    [reference.md](../reference.md#the-opencode-version), and CLAUDE.md's pin rule.

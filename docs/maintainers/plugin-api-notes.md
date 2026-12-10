@@ -1,10 +1,10 @@
 # Plugin API traps
 
 What the OpenCode V2 plugin API and host do that the plugin works around or relies on, at
-`@opencode/plugin@2.5.0` and OpenCode 2.5.0. Only two kinds are listed: traps no unit or e2e test
+`@opencode/plugin@2.5.1` and OpenCode 2.5.1. Only two kinds are listed: traps no unit or e2e test
 catches, and facts a pin bump must re-check. A trap a test fails on lives in that test. OpenCode's
 source is on the `v2` branch of https://github.com/anomalyco/opencode, each release tagged
-(`v2.5.0`); a host path is given where a pin bump must find the code again. Each release is pinned
+(`v2.5.1`); a host path is given where a pin bump must find the code again. Each release is pinned
 to one host version, so no trap says since when it holds. How the modules fit together:
 [architecture.md](architecture.md).
 

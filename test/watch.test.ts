@@ -89,6 +89,35 @@ describe("reportFailure", () => {
     expect(sent[0].text).not.toContain("will not report back on its own")
   })
 
+  test("leaves the event unclaimed when the parent cannot be told, so another watcher tells it (#750)", async () => {
+    const { ports, sent } = fakePorts()
+    await childStore(ports.storage).record(child())
+    const seen = new Set<string>()
+    const synthetic = ports.session.synthetic
+    ;(ports.session as any).synthetic = async () => Promise.reject(new Error("inbox closed"))
+
+    await expect(reportFailure(ports, seen, failed())).rejects.toThrow("inbox closed")
+    expect(seen.has("evt_1")).toBe(false)
+    ;(ports.session as any).synthetic = synthetic
+
+    expect(await reportFailure(ports, seen, failed())).toEqual(["ses_parent"])
+    expect(sent).toHaveLength(1)
+    expect(await reportFailure(ports, seen, failed())).toEqual([])
+  })
+
+  test("leaves the event unclaimed when the roster cannot be read (#750)", async () => {
+    const { ports } = fakePorts()
+    await childStore(ports.storage).record(child())
+    const seen = new Set<string>()
+    const get = ports.storage.get
+    ;(ports.storage as any).get = async () => Promise.reject(new Error("disk gone"))
+
+    await expect(reportFailure(ports, seen, failed())).rejects.toThrow("disk gone")
+    ;(ports.storage as any).get = get
+
+    expect(await reportFailure(ports, seen, failed())).toEqual(["ses_parent"])
+  })
+
   test("leaves out a status the error does not carry", () => {
     expect(failureNotice("t", { type: "unknown", message: "boom" })).toContain("failed: boom (unknown).")
   })
@@ -233,6 +262,22 @@ describe("reportSilent", () => {
         delivery: "steer",
       },
     ])
+  })
+
+  test("leaves the event unclaimed when the parent cannot be told, so another watcher tells it (#750)", async () => {
+    const { ports, sent } = fakePorts()
+    await childStore(ports.storage).record(child())
+    await notePrompt(ports, delivered("evt_d", 100))
+    const seen = new Set<string>()
+    const synthetic = ports.session.synthetic
+    ;(ports.session as any).synthetic = async () => Promise.reject(new Error("inbox closed"))
+
+    await expect(reportSilent(ports, seen, succeeded("evt_s", 200), outside)).rejects.toThrow("inbox closed")
+    expect(seen.has("evt_s")).toBe(false)
+    ;(ports.session as any).synthetic = synthetic
+
+    expect(await reportSilent(ports, seen, succeeded("evt_s", 200), outside)).toEqual(["ses_parent"])
+    expect(sent).toHaveLength(1)
   })
 
   test("tells nothing of a turn that ended after courier_stop stopped the child, even before the interrupt was noted", async () => {

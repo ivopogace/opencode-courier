@@ -127,7 +127,7 @@ export interface StandingPorts {
 }
 
 export interface CourierPorts {
-  readonly session: Pick<Context["session"], "create" | "prompt" | "synthetic" | "get" | "context" | "interrupt"> & Instructions & Lister
+  readonly session: Pick<Context["session"], "create" | "prompt" | "synthetic" | "get" | "context" | "interrupt" | "remove"> & Instructions & Lister
   readonly agent: Pick<Context["agent"], "get">
   readonly worktree: Pick<Context["worktree"], "create" | "remove">
   readonly assert: Context["permission"]["assert"]

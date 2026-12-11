@@ -183,17 +183,19 @@ describe("roster", () => {
       expect(await lineage(storage, "ses_nobody")).toEqual([])
     })
 
-    test("keeps a child on the roster when its reverse key cannot be written", async () => {
+    test("takes the roster entry back and fails when its reverse key cannot be written, so no child is on the roster without one (#753)", async () => {
       const { storage, store } = fakeStorage()
       const failing: RosterStorage = {
         ...storage,
         set: async (key, value) => (key.startsWith("roster-by-child/") ? Promise.reject(new Error("disk full")) : storage.set(key, value)),
       }
 
-      await childStore(failing).record(entry("ses_child", "ses_top", 1))
+      await expect(childStore(failing).record(entry("ses_child", "ses_top", 1))).rejects.toThrow("disk full")
 
       expect(store.has(reverseKey("ses_child"))).toBe(false)
-      expect(ids(await lineage(storage, "ses_child"))).toEqual(["ses_child"])
+      expect(await lineage(storage, "ses_child")).toEqual([])
+      await childStore(storage).record(entry("ses_child", "ses_top", 1))
+      expect(await childStore(storage).indexedParent("ses_child")).toBe("ses_top")
     })
 
     test("removes the reverse key with the entry, and leaves a group key an earlier release wrote", async () => {

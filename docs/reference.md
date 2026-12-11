@@ -458,8 +458,9 @@ gets a worktree of that folder's repository, from the commit the folder is on.
 (by default the caller), which may be any session. A message arrives within about a second of its
 time, waits behind a running turn and survives a restart; a crash at the wrong moment can deliver it
 twice. With [two servers](#two-servers-on-one-data-directory), one scheduled less than 15 seconds
-ahead on the server that does not deliver can be up to 15 seconds late. One that cannot be delivered
-is logged and dropped. OpenCode loads plugins when a project is first used after a start, so
+ahead on the server that does not deliver can be up to 15 seconds late. One whose delivery fails
+is tried again at each tick, five times in all, and then logged and dropped; one for a session that
+no longer exists is dropped at once. OpenCode loads plugins when a project is first used after a start, so
 messages that fell due meanwhile arrive then.
 
 A spawned session cannot use OpenCode's automations (`automation_create` and the rest): a wake-up of

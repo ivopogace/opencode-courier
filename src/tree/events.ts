@@ -1,5 +1,6 @@
 import { envelope } from "../kernel/protocol.js"
 import { claim, SEEN_MAX, setBounded } from "../platform/bounded.js"
+import { undoOnFailure } from "../platform/undo.js"
 import type { EventModule, EventType, HostEvent } from "../platform/events.js"
 import { retryDelay } from "./domain.js"
 import { forgetChild, forgetDeleted } from "./forget.js"
@@ -31,6 +32,10 @@ export interface SessionEvent {
 
 export async function reportFailure(ports: WatchPorts, seen: Set<string>, event: ExecutionFailed) {
   if (!claim(seen, event.id)) return []
+  return undoOnFailure(() => tellFailure(ports, event), () => seen.delete(event.id))
+}
+
+async function tellFailure(ports: WatchPorts, event: ExecutionFailed) {
   const { sessionID, error } = event.data
   const children = childStore(ports.storage)
   const entries = await children.entriesOf(sessionID)
@@ -162,10 +167,12 @@ export async function reportSilent(ports: WatchPorts, seen: Set<string>, event: 
   const children = childStore(ports.storage)
   const entry = await children.indexedEntry(sessionID)
   if (!entry || !claim(seen, event.id)) return []
-  const report = await owedUnwaited(ports, children, outside, sessionID)
-  if (!report) return []
-  await tellSilent(ports, entry, report.progressed, event.created ?? ports.now())
-  return [entry.parentID]
+  return undoOnFailure(async () => {
+    const report = await owedUnwaited(ports, children, outside, sessionID)
+    if (!report) return []
+    await tellSilent(ports, entry, report.progressed, event.created ?? ports.now())
+    return [entry.parentID]
+  }, () => seen.delete(event.id))
 }
 
 const TURN_ENDS = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])

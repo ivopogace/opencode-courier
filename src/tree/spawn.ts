@@ -59,17 +59,16 @@ async function start(ports: CourierPorts, parentID: string, input: SpawnInput, a
     ...(model ? { model } : {}),
     ...(placed ? { placed } : {}),
   }
-  const rosterError = await enrol(ports, entry)
+  await enrol(ports, entry, worktree)
   await nameBoth(ports, entry, admitted.depth)
   try {
-    await handOver(ports, entry, admitted.depth, input.task, !rosterError)
+    await handOver(ports, entry, admitted.depth, input.task)
   } finally {
     await syncStanding(ports, parentID)
   }
   return {
     sessionID: entry.sessionID,
     directory: entry.directory,
-    ...(rosterError ? { rosterError } : {}),
     ...(handedDown?.from ? { fromParent: true } : {}),
     ...(handedDown?.uncommitted ? { uncommitted: true } : {}),
     ...(model ? { model } : {}),
@@ -128,20 +127,25 @@ async function ownCommit(ports: CourierPorts, directory: string, isolated: boole
   return { directory: root, head }
 }
 
-function enrol(ports: CourierPorts, entry: RosterEntry) {
-  return childStore(ports.storage).record(entry).then(
-    () => undefined,
-    (error: unknown) => describeFailure("roster", error).message,
-  )
+async function enrol(ports: CourierPorts, entry: RosterEntry, worktree: string | undefined) {
+  try {
+    await childStore(ports.storage).record(entry)
+  } catch (error) {
+    await ports.session.remove({ sessionID: entry.sessionID }).catch((removal: unknown) =>
+      ports.log(`courier_spawn: ${entry.sessionID}, which the roster could not record, was not removed: ${String(removal)}`),
+    )
+    if (worktree) await dropWorktree(ports, worktree)
+    throw describeFailure("roster", error)
+  }
 }
 
-async function handOver(ports: CourierPorts, entry: RosterEntry, depth: number, task: string, rostered: boolean) {
+async function handOver(ports: CourierPorts, entry: RosterEntry, depth: number, task: string) {
   const children = childStore(ports.storage)
-  if (rostered) await children.prompted(entry.sessionID, ports.now()).catch(() => undefined)
+  await children.prompted(entry.sessionID, ports.now()).catch(() => undefined)
   try {
     await ports.session.prompt({ sessionID: entry.sessionID, text: childBrief(entry.parentID, task, depth, ports.limits, entry.isolated ? childBranch(entry.sessionID) : undefined), metadata: { source: "courier", task: true } })
   } catch (error) {
-    if (rostered) await children.settled(entry.sessionID, "failed", ports.now()).catch(() => undefined)
+    await children.settled(entry.sessionID, "failed", ports.now()).catch(() => undefined)
     throw error
   }
 }

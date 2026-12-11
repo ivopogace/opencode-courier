@@ -14,7 +14,7 @@ export interface SendInput {
 
 export async function send(ports: CourierPorts, from: string, input: SendInput): Promise<Sent> {
   const { status, dropped } = await statusFor(ports, from, input)
-  const noted = await noteReport(ports, from, input.sessionID, status).catch(() => undefined)
+  const noted = await noteReport(ports, from, input.sessionID, status)
   try {
     if (noted) await syncStanding(ports, input.sessionID)
     const delivered = await deliver(ports, from, input, status)
@@ -65,7 +65,7 @@ async function isBelow(ports: CourierPorts, from: string, to: string) {
 
 async function noteReport(ports: CourierPorts, from: string, to: string, status: Status | undefined) {
   const children = childStore(ports.storage)
-  const entry = await children.indexedEntry(from)
+  const entry = await children.indexedEntry(from).catch(() => undefined)
   if (entry?.parentID !== to) return undefined
   const report = status !== undefined || entry.reports !== "status"
   const field = report ? "settled" : "progress"

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { envelope } from "../src/kernel/protocol.js"
 import { TICK_MS } from "../src/platform/hub.js"
 import { cancel, cancelScheduled, deliverDue, schedule, type LaterPorts } from "../src/scheduling/index.js"
+import { DELIVERY_TRIES } from "../src/scheduling/later.js"
 import { dueTimer, NEAR_MS } from "../src/scheduling/timer.js"
 
 const MINUTE = 60_000
@@ -18,13 +19,20 @@ function fakeAlarm(wake: () => Promise<void> = async () => {}) {
   return { timer, alarms, waiting, wakes: () => wakes }
 }
 
-function fakePorts(options: { pageSize?: number; failDelivery?: boolean; wake?: () => Promise<void> } = {}) {
+function fakePorts(options: { pageSize?: number; failDelivery?: boolean | number | Error; wake?: () => Promise<void> } = {}) {
   const alarm = fakeAlarm(options.wake)
   const store = new Map<string, unknown>()
   const delivered: any[] = []
   const logs: string[] = []
   const clock = { now: 1_000_000 }
   let ids = 0
+  let failures = 0
+  const failing = () => {
+    const given = options.failDelivery
+    if (given instanceof Error) return given
+    if (given === true || (typeof given === "number" && failures++ < given)) return new Error("inbox closed")
+    return undefined
+  }
   const ports: LaterPorts = {
     storage: {
       get: async (key) => store.get(key) as any,
@@ -42,7 +50,8 @@ function fakePorts(options: { pageSize?: number; failDelivery?: boolean; wake?: 
     session: {
       synthetic: (async (input: any) => {
         await Promise.resolve()
-        if (options.failDelivery) throw new Error("session gone")
+        const error = failing()
+        if (error) throw error
         delivered.push(input)
         return { id: `msg_${delivered.length}` }
       }) as any,
@@ -228,15 +237,72 @@ describe("deliverDue", () => {
     expect(delivered).toHaveLength(5)
   })
 
-  test("logs and drops a message that cannot be delivered", async () => {
+  test("keeps a message whose delivery fails and delivers it at a later tick (#747)", async () => {
+    const { ports, store, logs, clock, delivered } = fakePorts({ failDelivery: 2 })
+    await schedule(ports, "ses_parent", { message: "m", delayMinutes: 1 })
+    clock.now += 2 * MINUTE
+
+    await deliverDue(ports, new Set())
+    expect(store.has("later/later_1")).toBe(true)
+    await deliverDue(ports, new Set())
+    await deliverDue(ports, new Set())
+
+    expect(delivered).toHaveLength(1)
+    expect(store.size).toBe(0)
+    expect(logs).toEqual([
+      `courier_later later_1 to ses_parent not delivered, tried again at the next tick (1 of ${DELIVERY_TRIES}): Error: inbox closed`,
+      `courier_later later_1 to ses_parent not delivered, tried again at the next tick (2 of ${DELIVERY_TRIES}): Error: inbox closed`,
+    ])
+  })
+
+  test("drops a message whose delivery keeps failing, after the last try", async () => {
     const { ports, store, logs, clock } = fakePorts({ failDelivery: true })
+    await schedule(ports, "ses_parent", { message: "m", delayMinutes: 1 })
+    clock.now += 2 * MINUTE
+
+    for (let tick = 0; tick < DELIVERY_TRIES; tick++) await deliverDue(ports, new Set())
+
+    expect(store.size).toBe(0)
+    expect(logs).toHaveLength(DELIVERY_TRIES)
+    expect(logs.at(-1)).toBe("courier_later later_1 to ses_parent not delivered, dropped: Error: inbox closed")
+  })
+
+  test("drops a message for a session that no longer exists at once", async () => {
+    const gone = Object.assign(new Error("session gone"), { _tag: "Session.NotFoundError" })
+    const { ports, store, logs, clock } = fakePorts({ failDelivery: gone })
     await schedule(ports, "ses_parent", { message: "m", delayMinutes: 1 })
     clock.now += 2 * MINUTE
 
     await deliverDue(ports, new Set())
 
     expect(store.size).toBe(0)
-    expect(logs).toEqual(["courier_later later_1 to ses_parent not delivered: Error: session gone"])
+    expect(logs).toEqual(["courier_later later_1 to ses_parent not delivered, dropped: Error: session gone"])
+  })
+
+  test("courier_cancel also forgets the failed tries of a message", async () => {
+    const { ports, store, clock } = fakePorts({ failDelivery: true })
+    await schedule(ports, "ses_parent", { message: "m", delayMinutes: 1 })
+    clock.now += 2 * MINUTE
+    await deliverDue(ports, new Set())
+    expect(store.get("later-failed/later_1")).toBe(1)
+
+    expect(await cancel(ports, "later_1")).toBe(true)
+    expect(store.size).toBe(0)
+  })
+
+  test("still tries a message whose failed try cannot be counted", async () => {
+    const { ports, store, logs, clock } = fakePorts({ failDelivery: 1 })
+    await schedule(ports, "ses_parent", { message: "m", delayMinutes: 1 })
+    clock.now += 2 * MINUTE
+    const set = ports.storage.set
+    ;(ports.storage as any).set = async () => Promise.reject(new Error("disk full"))
+
+    await deliverDue(ports, new Set())
+    ;(ports.storage as any).set = set
+    await deliverDue(ports, new Set())
+
+    expect(store.size).toBe(0)
+    expect(logs[1]).toBe("courier_later later_1: the failed try is not counted: Error: disk full")
   })
 })
 

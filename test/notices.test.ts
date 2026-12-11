@@ -287,7 +287,6 @@ describe("envelope and child brief", () => {
 describe("tool results", () => {
   test("spawnText", () => {
     expect(tree.spawnText({ sessionID: "ses_child", directory: "/repo" })).toMatchSnapshot()
-    expect(tree.spawnText({ sessionID: "ses_child", directory: "/wt", rosterError: "roster failed: disk full" })).toMatchSnapshot()
     expect(tree.spawnText({ sessionID: "ses_child", directory: "/repo", model: "mock/small#high" })).toMatchSnapshot()
   })
   test("spawnText for a child started below the top", () => {

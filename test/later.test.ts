@@ -290,6 +290,20 @@ describe("deliverDue", () => {
     expect(store.size).toBe(0)
   })
 
+  test("leaves no count behind for a message cancelled while its delivery failed", async () => {
+    const { ports, store, clock } = fakePorts()
+    await schedule(ports, "ses_parent", { message: "m", delayMinutes: 1 })
+    clock.now += 2 * MINUTE
+    ;(ports.session as any).synthetic = async () => {
+      await cancel(ports, "later_1")
+      throw new Error("inbox closed")
+    }
+
+    await deliverDue(ports, new Set())
+
+    expect(store.size).toBe(0)
+  })
+
   test("still tries a message whose failed try cannot be counted", async () => {
     const { ports, store, logs, clock } = fakePorts({ failDelivery: 1 })
     await schedule(ports, "ses_parent", { message: "m", delayMinutes: 1 })

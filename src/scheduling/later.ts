@@ -140,6 +140,7 @@ async function forget(ports: Pick<LaterPorts, "storage">, id: string) {
 
 async function failed(ports: LaterPorts, due: LaterEntry, error: unknown) {
   const tries = (num(await ports.storage.get(FAILED_PREFIX + due.id).catch(() => undefined)) ?? 0) + 1
+  if ((await ports.storage.get(PREFIX + due.id).catch(() => due)) === undefined) return true
   if (isSessionNotFound(error) || tries >= DELIVERY_TRIES) {
     ports.log(`courier_later ${due.id} to ${due.sessionID} not delivered, dropped: ${String(error)}`)
     return true

@@ -899,7 +899,7 @@ run_person_up() {
   check "more text typed there adds no line while the first waits unread" \
     "$(wait_log "courier fan-up: text typed into $leaf reached nobody: the tree has finished, and 0 sessions were told that it was typed" 30)"
   check "the middle and the root got one line each, as a steer that starts no turn" \
-    "$(jq -sr --arg mid "$mid" --arg root "$root" '[.[] | select(.type == "session.inbox.enqueued" and .item.metadata.withheld == true)] | unique_by(.id) |
+    "$(jq -sr --arg mid "$mid" --arg root "$root" --arg leaf "$leaf" '[.[] | select(.type == "session.inbox.enqueued" and .item.metadata.withheld == true and .item.metadata.in == $leaf)] | unique_by(.id) |
       (map(.sessionID) | sort) == ([$mid, $root] | sort) and all(.[]; .item.metadata.resume == false and .item.delivery == "steer")' <(probe_log))"
   check "neither was woken: both are at rest and their models were not called" \
     "$([ "$(finished "$mid")" = true ] && [ "$(finished "$root")" = true ] && [ "$(model_requests "$mid")" = "$mid_requests" ] && [ "$(model_requests "$root")" = "$root_requests" ] && echo true || echo false)"

@@ -1426,7 +1426,7 @@ describe("the fan-up of text typed into a spawned session", () => {
       const made = await finished()
       await typeMany(made, 4)
       expect(envelopes(made.sent)).toEqual(["ses_mid", "ses_root"])
-      expect(made.logged.filter((line) => line.includes("and 0 sessions were told that it was typed")).length).toBe(3)
+      expect(made.logged.filter((line) => line.includes("and 0 sessions were told that it was typed"))).toHaveLength(3)
       expect(made.store.get(withheldKey("ses_leaf"))).toEqual({ lines: [{ to: "ses_mid", id: "msg_c1", at: 601 }, { to: "ses_root", id: "msg_c2", at: 601 }] })
     })
 

@@ -129,7 +129,7 @@ async function unreadAt(ports: WatchPorts, ancestor: string, earlier: ReadonlyAr
   )
 }
 
-async function rests(ports: WatchPorts, sessionID: string) {
+function rests(ports: WatchPorts, sessionID: string) {
   return ports.session.get({ sessionID }).then(
     async (info) => !(await runs(ports.session, sessionID, info.time, ports.now())),
     () => false,
@@ -164,7 +164,7 @@ async function fanUp(ports: WatchPorts, ancestors: ReadonlyArray<string>, sessio
   return { to, ids }
 }
 
-async function waitsUnread(ports: WatchPorts, line: Withheld) {
+function waitsUnread(ports: WatchPorts, line: Withheld) {
   return readIn(ports, line.to).then(
     (read) => !read(line.id, line.at),
     () => true,

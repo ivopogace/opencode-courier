@@ -146,6 +146,6 @@ async function failed(ports: LaterPorts, due: LaterEntry, error: unknown) {
     return true
   }
   ports.log(`courier_later ${due.id} to ${due.sessionID} not delivered, tried again at the next tick (${tries} of ${DELIVERY_TRIES}): ${String(error)}`)
-  await ports.storage.set(FAILED_PREFIX + due.id, tries).catch((noted: unknown) => ports.log(`courier_later ${due.id}: the failed try is not counted: ${String(noted)}`))
+  await ports.storage.set(FAILED_PREFIX + due.id, tries).catch((error_: unknown) => ports.log(`courier_later ${due.id}: the failed try is not counted: ${String(error_)}`))
   return false
 }

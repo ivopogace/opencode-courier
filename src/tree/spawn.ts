@@ -131,8 +131,8 @@ async function enrol(ports: CourierPorts, entry: RosterEntry, worktree: string |
   try {
     await childStore(ports.storage).record(entry)
   } catch (error) {
-    await ports.session.remove({ sessionID: entry.sessionID }).catch((removal: unknown) =>
-      ports.log(`courier_spawn: ${entry.sessionID}, which the roster could not record, was not removed: ${String(removal)}`),
+    await ports.session.remove({ sessionID: entry.sessionID }).catch((error_: unknown) =>
+      ports.log(`courier_spawn: ${entry.sessionID}, which the roster could not record, was not removed: ${String(error_)}`),
     )
     if (worktree) await dropWorktree(ports, worktree)
     throw describeFailure("roster", error)

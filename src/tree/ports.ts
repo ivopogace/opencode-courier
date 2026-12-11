@@ -40,7 +40,14 @@ export interface Typed {
 export interface Passed extends Typed {
   readonly inboxID: string
   readonly to: ReadonlyArray<string>
+  readonly ids?: ReadonlyArray<string>
   readonly delivered: number
+}
+
+export interface Withheld {
+  readonly to: string
+  readonly id: string
+  readonly at: number
 }
 
 export interface ChildStore {
@@ -83,6 +90,8 @@ export interface ChildStore {
   passedOf(sessionID: string): Promise<Passed[]>
   forgetPassed(sessionID: string, inboxIDs?: ReadonlyArray<string>): Promise<void>
   passedSessions(): Promise<ReadonlySet<string>>
+  withheld(sessionID: string, lines: ReadonlyArray<Withheld>): Promise<void>
+  withheldOf(sessionID: string): Promise<Withheld[]>
 }
 
 export interface Wake {

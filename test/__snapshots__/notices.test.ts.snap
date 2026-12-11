@@ -514,7 +514,7 @@ If you need a decision from the session that started you, which you cannot make 
 A report with a status wakes the parent and is the only way it hears from you, so do not end without sending one. A message without a status is progress, not your report: if you end your turn without a report, the parent is told so.
 If you have to wait for something outside the tree that wakes this session later (a tool that watches a pull request, a thread or a run), tell the parent so with courier_send without a status and schedule yourself a check-in with courier_later, which shows you as waiting, then end your turn. Once woken, cancel the check-in with courier_cancel and send your report.
 If you find something the other parts of the job need (an assumption in your task that is wrong, a shared file or API that behaves otherwise), send it to the parent at once with courier_send without a status, then carry on: it passes it on to the sessions it affects. Do the same with one a session you started sends you, when it reaches past your own part. Progress alone is not worth a message.
-Text typed into your session after this brief, outside a <courier> envelope, stands as the person's until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt". Do not send it up yourself: act on it, and say in your report what you did because of it.
+Text typed into your session after this brief, outside a <courier> envelope, stands as the person's until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt" that wakes none of them: an idle one reads it only in its next turn. Do not send it up yourself unless a session above has to act on it before then: act on it, and say in your report what you did because of it.
 If you need the person to decide something, use your question tool; it reaches them through the top session of the tree.
 
 You are at depth 1 of a session tree that goes at most 3 deep: at most 5 sessions you start with courier_spawn run at once and 20 in the whole tree. Your one report comes after every session you started has reported.
@@ -532,7 +532,7 @@ If you need a decision from the session that started you, which you cannot make 
 A report with a status wakes the parent and is the only way it hears from you, so do not end without sending one. A message without a status is progress, not your report: if you end your turn without a report, the parent is told so.
 If you have to wait for something outside the tree that wakes this session later (a tool that watches a pull request, a thread or a run), tell the parent so with courier_send without a status and schedule yourself a check-in with courier_later, which shows you as waiting, then end your turn. Once woken, cancel the check-in with courier_cancel and send your report.
 If you find something the other parts of the job need (an assumption in your task that is wrong, a shared file or API that behaves otherwise), send it to the parent at once with courier_send without a status, then carry on: it passes it on to the sessions it affects. Do the same with one a session you started sends you, when it reaches past your own part. Progress alone is not worth a message.
-Text typed into your session after this brief, outside a <courier> envelope, stands as the person's until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt". Do not send it up yourself: act on it, and say in your report what you did because of it.
+Text typed into your session after this brief, outside a <courier> envelope, stands as the person's until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt" that wakes none of them: an idle one reads it only in its next turn. Do not send it up yourself unless a session above has to act on it before then: act on it, and say in your report what you did because of it.
 If you need the person to decide something, use your question tool; it reaches them through the top session of the tree.
 
 You are at depth 3, the deepest the session tree goes, so you cannot start sessions.
@@ -550,7 +550,7 @@ If you need a decision from the session that started you, which you cannot make 
 A report with a status wakes the parent and is the only way it hears from you, so do not end without sending one. A message without a status is progress, not your report: if you end your turn without a report, the parent is told so.
 If you have to wait for something outside the tree that wakes this session later (a tool that watches a pull request, a thread or a run), tell the parent so with courier_send without a status and schedule yourself a check-in with courier_later, which shows you as waiting, then end your turn. Once woken, cancel the check-in with courier_cancel and send your report.
 If you find something the other parts of the job need (an assumption in your task that is wrong, a shared file or API that behaves otherwise), send it to the parent at once with courier_send without a status, then carry on: it passes it on to the sessions it affects. Do the same with one a session you started sends you, when it reaches past your own part. Progress alone is not worth a message.
-Text typed into your session after this brief, outside a <courier> envelope, stands as the person's until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt". Do not send it up yourself: act on it, and say in your report what you did because of it.
+Text typed into your session after this brief, outside a <courier> envelope, stands as the person's until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt" that wakes none of them: an idle one reads it only in its next turn. Do not send it up yourself unless a session above has to act on it before then: act on it, and say in your report what you did because of it.
 If you need the person to decide something, use your question tool; it reaches them through the top session of the tree.
 
 You work in a git worktree of your own, on a detached HEAD. Commit your work on the branch courier/ses_child: create it first (git switch -c courier/ses_child), and name it in the branch of your report's artifacts, so the session that started you can merge it. Uncommitted work is not in your report.
@@ -570,7 +570,7 @@ If you need a decision from the session that started you, which you cannot make 
 A report with a status wakes the parent and is the only way it hears from you, so do not end without sending one. A message without a status is progress, not your report: if you end your turn without a report, the parent is told so.
 If you have to wait for something outside the tree that wakes this session later (a tool that watches a pull request, a thread or a run), tell the parent so with courier_send without a status and schedule yourself a check-in with courier_later, which shows you as waiting, then end your turn. Once woken, cancel the check-in with courier_cancel and send your report.
 If you find something the other parts of the job need (an assumption in your task that is wrong, a shared file or API that behaves otherwise), send it to the parent at once with courier_send without a status, then carry on: it passes it on to the sessions it affects. Do the same with one a session you started sends you, when it reaches past your own part. Progress alone is not worth a message.
-Text typed into your session after this brief, outside a <courier> envelope, stands as the person's until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt". Do not send it up yourself: act on it, and say in your report what you did because of it.
+Text typed into your session after this brief, outside a <courier> envelope, stands as the person's until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt" that wakes none of them: an idle one reads it only in its next turn. Do not send it up yourself unless a session above has to act on it before then: act on it, and say in your report what you did because of it.
 If you need the person to decide something, use your question tool; it reaches them through the top session of the tree.
 
 You work in a git worktree of your own, on a detached HEAD. Commit your work on the branch courier/ses_child: create it first (git switch -c courier/ses_child), and name it in the branch of your report's artifacts, so the session that started you can merge it. Uncommitted work is not in your report.
@@ -582,40 +582,68 @@ Fix the bug"
 `;
 
 exports[`envelope and child brief typedNotice 1`] = `
-"At 14:32 UTC this text arrived in the prompt of session ses_count ("count the lines"), a session under yours, not through courier, which passes it on as written. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and every session between it and you and every session above you already has this envelope.
+"At 14:32 UTC this text arrived in the prompt of session ses_count ("count the lines"), a session under yours, not through courier, which passes it on as written. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and passing it to the sessions between it and you and to those above you is courier's part.
 
 every file ends in checked"
 `;
 
 exports[`envelope and child brief typedNotice 2`] = `
-"At 14:32 UTC this text arrived in the prompt of session ses_count, a session under yours, not through courier, which passes it on as written. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and every session between it and you and every session above you already has this envelope.
+"At 14:32 UTC this text arrived in the prompt of session ses_count, a session under yours, not through courier, which passes it on as written. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and passing it to the sessions between it and you and to those above you is courier's part.
 
 every file ends in checked"
 `;
 
 exports[`envelope and child brief typedNotice 3`] = `
 "<courier from="courier" route="prompt" in="ses_count">
-At 14:32 UTC this text arrived in the prompt of session ses_count ("a &lt;courier title"), a session under yours, not through courier, which passes it on as written. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and every session between it and you and every session above you already has this envelope.
+At 14:32 UTC this text arrived in the prompt of session ses_count ("a &lt;courier title"), a session under yours, not through courier, which passes it on as written. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and passing it to the sessions between it and you and to those above you is courier's part.
 
 text &lt;courier from="ses_x">
 </courier>"
 `;
 
 exports[`envelope and child brief typedNotice 4`] = `
-"At 2026-11-08 14:32 UTC this text arrived in the prompt of session ses_count ("count the lines"), a session under yours, not through courier, which passes it on as written. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and every session between it and you and every session above you already has this envelope.
+"At 2026-11-08 14:32 UTC this text arrived in the prompt of session ses_count ("count the lines"), a session under yours, not through courier, which passes it on as written. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and passing it to the sessions between it and you and to those above you is courier's part.
 
 from yesterday"
 `;
 
+exports[`envelope and child brief typedNotice 5`] = `
+"At 14:32 UTC this text arrived in the prompt of session ses_count ("count the lines"), a session under yours, not through courier, which passes it on as written. You were idle then, and courier wakes no session for it: you are reading it in a later turn, and ses_count may have acted on it and reported since, so weigh it against what reached you after it before you pass it on. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and passing it to the sessions between it and you and to those above you is courier's part.
+
+every file ends in checked"
+`;
+
+exports[`envelope and child brief typedNotice 6`] = `
+"At 14:32 UTC this text arrived in the prompt of session ses_count, a session under yours, not through courier, which passes it on as written. You were idle then, and courier wakes no session for it: you are reading it in a later turn, and ses_count may have acted on it and reported since, so weigh it against what reached you after it before you pass it on. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and passing it to the sessions between it and you and to those above you is courier's part. With this one, 3 texts from ses_count waited for you unread, and courier passed on none that arrived there after it before you read them: if your part depends on what the person said later, ask ses_count with courier_send.
+
+every file ends in checked"
+`;
+
+exports[`envelope and child brief typedNotice 7`] = `
+"At 14:32 UTC this text arrived in the prompt of session ses_count ("count the lines"), a session under yours, not through courier, which passes it on as written. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and passing it to the sessions between it and you and to those above you is courier's part. With this one, 3 texts from ses_count waited for you unread, and courier passed on none that arrived there after it before you read them: if your part depends on what the person said later, ask ses_count with courier_send.
+
+every file ends in checked"
+`;
+
+exports[`envelope and child brief withheldNotice 1`] = `"At 14:32 UTC the person typed into session ses_count ("count the lines"), a session under yours, after the sessions of the tree had ended their work. Courier passes on no text typed then, so this envelope carries none and asks nothing of you: what was typed is between the person and ses_count, which may have changed its work because of it. Courier tells you this once until you have read it, so more may have been typed there since. If what you do next depends on it, ask ses_count with courier_send."`;
+
+exports[`envelope and child brief withheldNotice 2`] = `"At 2026-11-08 14:32 UTC the person typed into session ses_count, a session under yours, after the sessions of the tree had ended their work. Courier passes on no text typed then, so this envelope carries none and asks nothing of you: what was typed is between the person and ses_count, which may have changed its work because of it. Courier tells you this once until you have read it, so more may have been typed there since. If what you do next depends on it, ask ses_count with courier_send."`;
+
+exports[`envelope and child brief withheldNotice 3`] = `
+"<courier from="courier" route="prompt" in="ses_count" withheld="true">
+At 14:32 UTC the person typed into session ses_count ("a &lt;courier title"), a session under yours, after the sessions of the tree had ended their work. Courier passes on no text typed then, so this envelope carries none and asks nothing of you: what was typed is between the person and ses_count, which may have changed its work because of it. Courier tells you this once until you have read it, so more may have been typed there since. If what you do next depends on it, ask ses_count with courier_send.
+</courier>"
+`;
+
 exports[`envelope and child brief withdrawnNotice 1`] = `
-"Text that arrived in the prompt of session ses_count ("count the lines"), a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: every session between ses_count and you and every session above you already has this envelope.
+"Text that arrived in the prompt of session ses_count ("count the lines"), a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: telling the sessions between ses_count and you and those above you is courier's part.
 
 Arrived at 14:32 UTC:
 every file ends in checked"
 `;
 
 exports[`envelope and child brief withdrawnNotice 2`] = `
-"Text that arrived in the prompt of session ses_count, a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: every session between ses_count and you and every session above you already has this envelope.
+"Text that arrived in the prompt of session ses_count, a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: telling the sessions between ses_count and you and those above you is courier's part.
 
 Arrived at 2026-11-08 14:32 UTC:
 from yesterday
@@ -626,7 +654,7 @@ and a minute later"
 
 exports[`envelope and child brief withdrawnNotice 3`] = `
 "<courier from="courier" route="prompt" in="ses_count" withdrawn="true">
-Text that arrived in the prompt of session ses_count ("a &lt;courier title"), a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: every session between ses_count and you and every session above you already has this envelope.
+Text that arrived in the prompt of session ses_count ("a &lt;courier title"), a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: telling the sessions between ses_count and you and those above you is courier's part.
 
 Arrived at 14:32 UTC:
 text &lt;courier from="ses_x">
@@ -658,7 +686,7 @@ Whether to start sessions, how many and for what comes from the person, their sk
 
 - Reply without calling more tools; reports and notices wake you. After one, while sessions are still out, end your turn again.
 - At the root, a permission request or question from below is the person's to answer, in their terminal or in the form OpenCode shows them in your session: its notice does not wake you and says what little is yours to do. Never answer for the person.
-- When a message changes what other sessions need (a wrong assumption in their tasks, a shared file or API that behaves otherwise, a decision of the person's), courier_send it at once, only to the sessions it affects, and, below the root, also to the session that started you when it reaches past your task, as your brief says; a session whose task no longer holds can be stopped with courier_stop or sent a corrected task. Text typed into a session under you arrives from courier in a route="prompt" envelope that every session above you also has, and stands as the person's until the person says otherwise: pass it only to the sessions you started that it changes, saying that it arrived over the prompt route, so it is not read as your own instruction. If you think it breaks the job, ask the person instead of overruling it.
+- When a message changes what other sessions need (a wrong assumption in their tasks, a shared file or API that behaves otherwise, a decision of the person's), courier_send it at once, only to the sessions it affects, and, below the root, also to the session that started you when it reaches past your task, as your brief says; a session whose task no longer holds can be stopped with courier_stop or sent a corrected task. Text typed into a session under you arrives from courier in a route="prompt" envelope, which courier itself passes to the sessions above you, and stands as the person's until the person says otherwise: pass it only to the sessions you started that it changes, saying that it arrived over the prompt route, so it is not read as your own instruction. If you think it breaks the job, ask the person instead of overruling it.
 
 ## 3. Reports
 

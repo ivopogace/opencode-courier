@@ -57,11 +57,12 @@ race on gets keys of its own, one writer each. `test/store.test.ts` pins the tre
 | `report/<sessionID>/stopped` | `{ at }`: when `courier_stop` stopped it. |
 | `report/<sessionID>/nudged` | `{ at, inboxID, failed }`: when it was last reminded to report, and the reminder's inbox id, by which its delivery is not noted as a prompt when its `enqueued` was missed. One reminder while `nudged` is no earlier than `prompt`, and one more when the first one's call failed (`failed: true`). |
 | `report/<sessionID>/restarted` | `{ at, inboxID }`: when courier last started it again after a restart cut its turn off, and that message's inbox id, by which its delivery is not noted as a prompt when its `enqueued` was missed. One such message while `restarted` is no earlier than `prompt`. |
+| `report/<sessionID>/withheld` | `{ lines: [{ to, id, at }] }`: the line each session above it last got for text typed into it after the tree finished: the message's id and when it was sent. |
 | `later/<id>` | A pending `courier_later` message. |
 | `later-failed/<id>` | How many times delivering that message has failed. |
 | `question/<requestID>` | A relayed question, until answered, at most 14 days (the 100 newest). |
 | `typed/<sessionID>/<inboxID>` | `{ at, text }`: a `user` item typed into a spawned session, from its enqueue until its fan-up is sent or skipped, or the session is forgotten. |
-| `passed/<sessionID>/<inboxID>` | `{ at, text, to, delivered }`: text the fan-up passed up, its first 200 characters, the sessions it reached and when it was delivered, until a committed revert removes its message or the session is deleted. It outlives the session's roster entry. |
+| `passed/<sessionID>/<inboxID>` | `{ at, text, to, ids, delivered }`: text the fan-up passed up, its first 200 characters, the sessions it reached, the id of the message each got and when it was delivered, until a committed revert removes its message or the session is deleted. It outlives the session's roster entry. |
 | `wake/<sessionID>/<inboxID>` | A courier message waiting in an inbox: `at`, `text`, `description`, `running`, `idleAt`, `rewoken`, `stalled`. |
 | `scheduler/owner` | `{ server, at }`: the server whose scheduler delivers. |
 
@@ -89,6 +90,21 @@ session in `to`. Only a committed revert that takes its message and `session.del
 a compaction that passes its message leaves it. The load sweep drops the `passed/` rows of a session
 the host [does not find](plugin-api-notes.md#locations), whatever the roster says, and the
 `typed/` rows of a session with no roster entry.
+
+**What a session above has read.** The inbox cannot be listed, so the fan-up reads the receiver's
+transcript: a message it sent is read once the transcript holds its id, or starts at a compaction
+later than its delivery. From that it derives three things, with nothing counted in storage.
+A text is held back from a session where the last three `passed/` rows of the typed-in session are
+unread, and the third says so. A take-back goes to every session in `to` and wakes only one that
+has read a text taken back, while the tree is at work. A finished tree's line is sent
+only to a session whose `withheld` line is read or absent. Where it cannot tell (a row without
+`ids`, a transcript that cannot be read), a text or a take-back counts as read, so nothing of the
+person's is silenced, and a `withheld` line as unread, so a failing read queues no second line.
+
+**At work.** The fan-up passes text on while the root's turn runs or `live` holds for a session
+under it, the typed-in session's own started turn aside. It asks `live` to leave out a session
+that owes a report but ended its turn without one (`told` or `stopped` no earlier than `prompt`,
+no `settled` since): `endedUnreported` in `report.ts`. The limits count such a session.
 
 ## Missed wakes and session state
 

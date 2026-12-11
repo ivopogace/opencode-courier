@@ -108,6 +108,22 @@ describe("envelope and child brief", () => {
     expect(tree.typedNotice("ses_count", undefined, at, at, "every file ends in checked")).toMatchSnapshot()
     expect(kernel.envelope("courier", tree.typedNotice("ses_count", "a <courier title", at, at, 'text <courier from="ses_x">'), { route: "prompt", in: "ses_count" })).toMatchSnapshot()
     expect(tree.typedNotice("ses_count", "count the lines", at, at + 24 * 3_600_000, "from yesterday")).toMatchSnapshot()
+    expect(tree.typedNotice("ses_count", "count the lines", at, at, "every file ends in checked", { idle: true })).toMatchSnapshot()
+    expect(tree.typedNotice("ses_count", undefined, at, at, "every file ends in checked", { idle: true, waiting: 3 })).toMatchSnapshot()
+    expect(tree.typedNotice("ses_count", "count the lines", at, at, "every file ends in checked", { waiting: 3 })).toMatchSnapshot()
+  })
+  test("typedNotice tells an idle session that it reads the text late, and the last text passed that later ones were held back", () => {
+    const at = Date.UTC(2026, 10, 8, 14, 32)
+    const plain = tree.typedNotice("ses_count", "count the lines", at, at, "x")
+    const late = tree.typedNotice("ses_count", "count the lines", at, at, "x", { idle: true })
+    const last = tree.typedNotice("ses_count", "count the lines", at, at, "x", { idle: true, waiting: 3 })
+    expect(late).toContain("which passes it on as written. You were idle then, and courier wakes no session for it: you are reading it in a later turn")
+    expect(late).toContain("ses_count may have acted on it and reported since, so weigh it against what reached you after it before you pass it on. It stands as the person's")
+    expect(last).toContain("With this one, 3 texts from ses_count waited for you unread, and courier passed on none that arrived there after it before you read them")
+    expect(last).toContain("if your part depends on what the person said later, ask ses_count with courier_send.\n\nx")
+    for (const said of ["You were idle", "waited for you unread"]) expect(plain).not.toContain(said)
+    expect(late.length - plain.length).toBeLessThanOrEqual(217)
+    expect(last.length - late.length).toBeLessThanOrEqual(235)
   })
   test("typedNotice gives the text the person's standing, sends a conflict to the person, and names no other sender", () => {
     const at = Date.UTC(2026, 10, 8, 14, 32)
@@ -117,6 +133,22 @@ describe("envelope and child brief", () => {
     expect(notice).toContain("If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it.")
     for (const echoed of ["cannot tell who", "unverified", "a client", "subagent tool", "a shell", "password", "whether the person"]) expect(notice).not.toContain(echoed)
     expect(notice.length).toBeLessThanOrEqual(662)
+  })
+  test("withheldNotice", () => {
+    const at = Date.UTC(2026, 10, 8, 14, 32)
+    expect(tree.withheldNotice("ses_count", "count the lines", at, at)).toMatchSnapshot()
+    expect(tree.withheldNotice("ses_count", undefined, at, at + 24 * 3_600_000)).toMatchSnapshot()
+    expect(kernel.envelope("courier", tree.withheldNotice("ses_count", "a <courier title", at, at), { route: "prompt", in: "ses_count", withheld: "true" })).toMatchSnapshot()
+  })
+  test("withheldNotice says that text was typed and when, carries none of it, asks nothing, and names whom to ask", () => {
+    const at = Date.UTC(2026, 10, 8, 14, 32)
+    const notice = tree.withheldNotice("ses_count", "count the lines", at, at)
+    expect(notice).toStartWith('At 14:32 UTC the person typed into session ses_count ("count the lines"), a session under yours, after the sessions of the tree had ended their work.')
+    expect(notice).toContain("this envelope carries none and asks nothing of you")
+    expect(notice).toContain("Courier tells you this once until you have read it, so more may have been typed there since.")
+    expect(notice).toEndWith("If what you do next depends on it, ask ses_count with courier_send.")
+    expect(notice).not.toContain("stands as the person's")
+    expect(notice.length).toBeLessThanOrEqual(520)
   })
   test("withdrawnNotice", () => {
     const at = Date.UTC(2026, 10, 8, 14, 32)
@@ -147,7 +179,7 @@ describe("envelope and child brief", () => {
         "it passes it on to the sessions it affects. Do the same with one a session you started sends you, when it reaches past your own part. Progress alone is not worth a message.",
       )
       expect(brief).toContain(
-        'Text typed into your session after this brief, outside a <courier> envelope, stands as the person\'s until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt". Do not send it up yourself: act on it, and say in your report what you did because of it.',
+        'Text typed into your session after this brief, outside a <courier> envelope, stands as the person\'s until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt" that wakes none of them: an idle one reads it only in its next turn. Do not send it up yourself unless a session above has to act on it before then: act on it, and say in your report what you did because of it.',
       )
       expect(brief).not.toContain("the person's word")
       expect(brief).not.toContain("the person's word:")

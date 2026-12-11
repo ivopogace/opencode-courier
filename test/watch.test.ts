@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { envelope } from "../src/kernel/protocol.js"
-import { BRIEF_FIRST_LINE, failureNotice, silentNotice, typedNotice, withdrawnNotice } from "../src/tree/text.js"
+import { BRIEF_FIRST_LINE, failureNotice, silentNotice, typedNotice, withdrawnNotice, withheldNotice, type TypedReader } from "../src/tree/text.js"
 import { personEvents } from "../src/person/events.js"
 import type { PersonState } from "../src/person/index.js"
 import { asksPermission, type PermissionAsked } from "../src/person/permission.js"
@@ -10,7 +10,7 @@ import { send } from "../src/tree/send.js"
 import { awaited, reportOf } from "../src/tree/report.js"
 import { cleanup } from "../src/tree/cleanup.js"
 import { forgetChild } from "../src/tree/forget.js"
-import { childStore, passedKey, promptKey, settledKey, toldKey, typedKey, wakeStore } from "../src/tree/store.js"
+import { childStore, passedKey, promptKey, settledKey, toldKey, typedKey, wakeStore, withheldKey } from "../src/tree/store.js"
 import {
   noteDeleted,
   noteInterrupted,
@@ -1199,11 +1199,28 @@ describe("the fan-up of text typed into a spawned session", () => {
     data: { sessionID, inboxID, item: { type: "user", payload: { text, metadata, ...extra }, delivery: "steer" } },
   })
   const taken = (inboxID: string, sessionID = "ses_leaf") => ({ id: `evt_d_${inboxID}`, type: "session.inbox.delivered", created: 600, data: { sessionID, inboxID } })
-  const envelopeOf = (text: string) => envelope("courier", typedNotice("ses_leaf", "Leaf", 500, 1_000_000, text), { route: "prompt", in: "ses_leaf" })
+  const envelopeOf = (text: string, reader: TypedReader = { idle: true }) =>
+    envelope("courier", typedNotice("ses_leaf", "Leaf", 500, 1_000_000, text, reader), { route: "prompt", in: "ses_leaf" })
   const ROW = typedKey("ses_leaf", "msg_1")
+  const QUIET = { source: "courier", route: "prompt", in: "ses_leaf", resume: false }
+  const RUNNING = { created: 1, updated: 40, idle: 30, busy: 40 }
+  const TOLD_BOTH = "courier fan-up: text typed into ses_leaf reached nobody: the tree has finished, and 2 sessions were told that it was typed"
 
   async function finished() {
     const made = fakePorts()
+    const got = new Map<string, string[]>()
+    const synthetic = made.ports.session.synthetic
+    let messages = 0
+    ;(made.ports.session as any).synthetic = async (input: { sessionID: string }) => {
+      await synthetic(input as never)
+      const id = `msg_c${++messages}`
+      got.set(input.sessionID, [...(got.get(input.sessionID) ?? []), id])
+      return { id }
+    }
+    const reads = (...sessionIDs: string[]) => {
+      for (const sessionID of sessionIDs)
+        made.transcripts.set(sessionID, [{ id: "msg_task", type: "user", text: "go", time: { created: 1 } }, ...(got.get(sessionID) ?? []).map((id) => ({ id, type: "synthetic", time: { created: 650 } })), { type: "idle" }])
+    }
     const state = fresh() as unknown as WatchState & PersonState
     const children = childStore(made.ports.storage)
     await children.record(entry("ses_mid", "ses_root", "Mid"))
@@ -1215,16 +1232,16 @@ describe("the fan-up of text typed into a spawned session", () => {
     }
     const module = treeEvents(state, outside)
     const handle = (event: unknown) => module.handle!(made.ports, event as never)
-    const type = async (text = "PERSON-SAYS", metadata: Record<string, unknown> | null = null) => {
-      await handle(item("msg_1", text, metadata))
-      return handle(taken("msg_1"))
+    const type = async (text = "PERSON-SAYS", metadata: Record<string, unknown> | null = null, inboxID = "msg_1") => {
+      await handle(item(inboxID, text, metadata))
+      return handle(taken(inboxID))
     }
-    return { ...made, state, children, handle, type }
+    return { ...made, state, children, handle, type, reads }
   }
 
   const envelopes = (sent: any[]) => sent.map((message) => message.sessionID)
 
-  test("a user item writes the row; delivery with the tree at work sends one envelope per ancestor, parent first", async () => {
+  test("a user item writes the row; delivery with the tree at work sends one envelope per ancestor, parent first, and wakes none", async () => {
     const { sent, store, logged, handle, children, ports } = await finished()
     await children.prompted("ses_leaf", 100)
 
@@ -1238,12 +1255,13 @@ describe("the fan-up of text typed into a spawned session", () => {
         sessionID,
         text: envelopeOf("PERSON-SAYS"),
         description: "Text typed into ses_leaf",
-        metadata: { source: "courier", route: "prompt", in: "ses_leaf" },
+        metadata: QUIET,
         delivery: "steer",
+        resume: false,
       })),
     )
     expect(sent[0].text).toStartWith('<courier from="courier" route="prompt" in="ses_leaf">\n')
-    for (const sessionID of ["ses_mid", "ses_root"]) expect(await wakeStore(ports.storage).of(sessionID)).toHaveLength(1)
+    for (const sessionID of ["ses_mid", "ses_root"]) expect(await wakeStore(ports.storage).of(sessionID)).toEqual([])
     expect(store.has(ROW)).toBe(false)
     expect(logged).toContain("courier fan-up: text typed into ses_leaf passed to 2 sessions")
   })
@@ -1256,8 +1274,246 @@ describe("the fan-up of text typed into a spawned session", () => {
     expect(store.get(ROW)).toEqual({ at: 1_000_000, text: "PERSON-SAYS" })
     store.delete("roster/ses_mid/ses_leaf")
     await handle(taken("msg_1"))
-    expect(sent[0].text).toBe(envelope("courier", typedNotice("ses_leaf", undefined, 1_000_000, 1_000_000, "PERSON-SAYS"), { route: "prompt", in: "ses_leaf" }))
+    expect(sent[0].text).toBe(envelope("courier", typedNotice("ses_leaf", undefined, 1_000_000, 1_000_000, "PERSON-SAYS", { idle: true }), { route: "prompt", in: "ses_leaf" }))
     expect(sent[0].text).not.toContain('("')
+  })
+
+  describe("what the envelope says of the session that gets it", () => {
+    const IDLE = "You were idle then, and courier wakes no session for it"
+
+    test("one whose turn runs gets the text as it is, an idle one is told it reads it in a later turn", async () => {
+      const { sent, times, transcripts, children, type } = await finished()
+      await children.prompted("ses_leaf", 100)
+      times.set("ses_root", RUNNING)
+      transcripts.set("ses_root", [{ type: "user", text: "go" }])
+      await type()
+      expect(sent.map((message) => [message.sessionID, message.text.includes(IDLE)])).toEqual([["ses_mid", true], ["ses_root", false]])
+      expect(sent[1].text).toBe(envelopeOf("PERSON-SAYS", {}))
+      expect(sent.every((message) => message.resume === false && message.metadata.resume === false)).toBe(true)
+    })
+
+    test("a session that cannot be read gets the text as it is", async () => {
+      const { sent, times, children, type } = await finished()
+      await children.prompted("ses_leaf", 100)
+      times.delete("ses_mid")
+      await type()
+      expect(sent[0].text).toBe(envelopeOf("PERSON-SAYS", {}))
+    })
+  })
+
+  describe("texts that wait unread", () => {
+    const typeMany = async (made: Awaited<ReturnType<typeof finished>>, count: number, from = 1) => {
+      for (let n = from; n < from + count; n++) {
+        await made.handle(item(`msg_${n}`, `TEXT-${n}`))
+        await made.handle({ ...taken(`msg_${n}`), created: 600 + n })
+      }
+    }
+    const working = async () => {
+      const made = await finished()
+      await made.children.prompted("ses_leaf", 100)
+      return made
+    }
+    const CAPPED = "With this one, 3 texts from ses_leaf waited for you unread"
+
+    test("the third says it is the last, a fourth is held back and logged, and nothing of it is kept", async () => {
+      const made = await working()
+      await typeMany(made, 4)
+      expect(envelopes(made.sent)).toEqual(["ses_mid", "ses_root", "ses_mid", "ses_root", "ses_mid", "ses_root"])
+      expect(made.sent.map((message) => message.text.includes(CAPPED))).toEqual([false, false, false, false, true, true])
+      expect(made.sent[4].text).toBe(envelope("courier", typedNotice("ses_leaf", "Leaf", 500, 1_000_000, "TEXT-3", { idle: true, waiting: 3 }), { route: "prompt", in: "ses_leaf" }))
+      for (const sessionID of ["ses_mid", "ses_root"])
+        expect(made.logged).toContain(`courier fan-up: text typed into ses_leaf not passed to ${sessionID}: 3 texts from it wait there unread`)
+      expect(made.logged).toContain("courier fan-up: text typed into ses_leaf passed to 0 sessions")
+      expect(made.store.has(passedKey("ses_leaf", "msg_4"))).toBe(false)
+      expect(made.store.has(typedKey("ses_leaf", "msg_4"))).toBe(false)
+    })
+
+    test("a session that has read them gets the next text, one that has not does not", async () => {
+      const made = await working()
+      await typeMany(made, 3)
+      made.reads("ses_mid")
+      made.sent.length = 0
+      await typeMany(made, 1, 4)
+      expect(envelopes(made.sent)).toEqual(["ses_mid"])
+      expect(made.sent[0].text).not.toContain(CAPPED)
+      expect(made.store.get(passedKey("ses_leaf", "msg_4"))).toMatchObject({ to: ["ses_mid"], ids: ["msg_c7"] })
+    })
+
+    test("texts passed before the compaction a transcript starts at count as read", async () => {
+      const made = await working()
+      await typeMany(made, 3)
+      made.transcripts.set("ses_mid", [{ id: "msg_c", type: "compaction", time: { created: 700 } }])
+      made.sent.length = 0
+      await typeMany(made, 1, 4)
+      expect(envelopes(made.sent)).toEqual(["ses_mid"])
+    })
+
+    test("a transcript that cannot be read holds nothing back", async () => {
+      const made = await working()
+      await typeMany(made, 3)
+      const context = made.ports.session.context
+      ;(made.ports.session as any).context = (input: { sessionID: string }) => (input.sessionID === "ses_root" ? Promise.reject(new Error("down")) : context(input as never))
+      made.sent.length = 0
+      await typeMany(made, 1, 4)
+      expect(envelopes(made.sent)).toEqual(["ses_root"])
+    })
+
+    test("text passed without its message ids, and what was passed that cannot be read, hold nothing back", async () => {
+      const made = await working()
+      await typeMany(made, 3)
+      for (const n of [1, 2, 3]) {
+        const { ids: _, ...row } = made.store.get(passedKey("ses_leaf", `msg_${n}`)) as { ids: string[] }
+        made.store.set(passedKey("ses_leaf", `msg_${n}`), row)
+      }
+      made.sent.length = 0
+      await typeMany(made, 1, 4)
+      expect(envelopes(made.sent)).toEqual(["ses_mid", "ses_root"])
+
+      const unread = await working()
+      await typeMany(unread, 3)
+      const scan = unread.ports.storage.scan
+      ;(unread.ports.storage as any).scan = (input: { prefix: string }) => (input.prefix === "passed/ses_leaf/" ? Promise.reject(new Error("down")) : scan(input))
+      unread.sent.length = 0
+      await typeMany(unread, 1, 4)
+      expect(envelopes(unread.sent)).toEqual(["ses_mid", "ses_root"])
+    })
+
+    test("text typed into another session is counted apart", async () => {
+      const made = await working()
+      await made.children.record(entry("ses_twin", "ses_mid", "Twin"))
+      made.times.set("ses_twin", REST)
+      await made.children.prompted("ses_twin", 100)
+      await typeMany(made, 3)
+      made.sent.length = 0
+      await made.handle(item("msg_9", "TWIN-TEXT", null, "ses_twin"))
+      await made.handle(taken("msg_9", "ses_twin"))
+      expect(envelopes(made.sent)).toEqual(["ses_mid", "ses_root"])
+      expect(made.sent[0].text).not.toContain("waited for you unread")
+    })
+  })
+
+  describe("text typed into a finished tree", () => {
+    const LINE = envelope("courier", withheldNotice("ses_leaf", "Leaf", 500, 1_000_000), { route: "prompt", in: "ses_leaf", withheld: "true" })
+    const typeMany = async (made: Awaited<ReturnType<typeof finished>>, count: number, from = 1) => {
+      for (let n = from; n < from + count; n++) {
+        await made.handle(item(`msg_${n}`, `TEXT-${n}`))
+        await made.handle({ ...taken(`msg_${n}`), created: 600 + n })
+      }
+    }
+
+    test("each session above gets one line that carries no text and wakes none, parent first, and which message it was is kept", async () => {
+      const { sent, store, logged, ports, type } = await finished()
+      await type()
+      expect(sent).toEqual(
+        ["ses_mid", "ses_root"].map((sessionID) => ({
+          sessionID,
+          text: LINE,
+          description: "Text was typed into ses_leaf after the tree finished",
+          metadata: { ...QUIET, withheld: true },
+          delivery: "steer",
+          resume: false,
+        })),
+      )
+      expect(LINE).toStartWith('<courier from="courier" route="prompt" in="ses_leaf" withheld="true">\n')
+      expect(LINE).not.toContain("PERSON-SAYS")
+      for (const sessionID of ["ses_mid", "ses_root"]) expect(await wakeStore(ports.storage).of(sessionID)).toEqual([])
+      expect(store.get(withheldKey("ses_leaf"))).toEqual({ lines: [{ to: "ses_mid", id: "msg_c1", at: 600 }, { to: "ses_root", id: "msg_c2", at: 600 }] })
+      expect([...store.keys()].filter((key) => key.startsWith("passed/"))).toEqual([])
+      expect(logged).toContain(TOLD_BOTH)
+    })
+
+    test("more text adds no line while the first waits unread, and is logged", async () => {
+      const made = await finished()
+      await typeMany(made, 4)
+      expect(envelopes(made.sent)).toEqual(["ses_mid", "ses_root"])
+      expect(made.logged.filter((line) => line.includes("and 0 sessions were told that it was typed")).length).toBe(3)
+      expect(made.store.get(withheldKey("ses_leaf"))).toEqual({ lines: [{ to: "ses_mid", id: "msg_c1", at: 601 }, { to: "ses_root", id: "msg_c2", at: 601 }] })
+    })
+
+    test("a session that has read its line gets a new one for the next text, one that has not does not", async () => {
+      const made = await finished()
+      await typeMany(made, 2)
+      made.reads("ses_root")
+      made.sent.length = 0
+      await typeMany(made, 2, 3)
+      expect(envelopes(made.sent)).toEqual(["ses_root"])
+      expect(made.store.get(withheldKey("ses_leaf"))).toEqual({ lines: [{ to: "ses_mid", id: "msg_c1", at: 601 }, { to: "ses_root", id: "msg_c3", at: 603 }] })
+    })
+
+    test("a line from before the compaction a transcript starts at counts as read", async () => {
+      const made = await finished()
+      await typeMany(made, 1)
+      made.transcripts.set("ses_mid", [{ id: "msg_c", type: "compaction", time: { created: 700 } }])
+      made.sent.length = 0
+      await typeMany(made, 1, 2)
+      expect(envelopes(made.sent)).toEqual(["ses_mid"])
+    })
+
+    test("a transcript that cannot be read gets no second line", async () => {
+      const made = await finished()
+      await typeMany(made, 1)
+      made.reads("ses_mid", "ses_root")
+      const context = made.ports.session.context
+      ;(made.ports.session as any).context = (input: { sessionID: string }) => (input.sessionID === "ses_root" ? Promise.reject(new Error("down")) : context(input as never))
+      made.sent.length = 0
+      await typeMany(made, 1, 2)
+      expect(envelopes(made.sent)).toEqual(["ses_mid"])
+      expect(made.store.get(withheldKey("ses_leaf"))).toEqual({ lines: [{ to: "ses_mid", id: "msg_c3", at: 602 }, { to: "ses_root", id: "msg_c2", at: 601 }] })
+    })
+
+    test("when what was told cannot be read, nobody is told, and it is logged", async () => {
+      const made = await finished()
+      const get = made.ports.storage.get
+      ;(made.ports.storage as any).get = (key: string) => (key === withheldKey("ses_leaf") ? Promise.reject(new Error("down")) : get(key))
+      await made.type()
+      expect(made.sent).toEqual([])
+      expect(made.logged).toContain("courier fan-up: could not read which sessions were told of text typed into ses_leaf after the tree finished, so none is told: Error: down")
+      expect(made.logged).toContain("courier fan-up: text typed into ses_leaf reached nobody: the tree has finished, and 0 sessions were told that it was typed")
+      expect(made.store.has(ROW)).toBe(false)
+    })
+
+    test("a failing send does not stop the others, and a failing note is logged", async () => {
+      const made = await finished()
+      const synthetic = made.ports.session.synthetic
+      ;(made.ports.session as any).synthetic = (input: { sessionID: string }) => (input.sessionID === "ses_mid" ? Promise.reject(new Error("gone")) : synthetic(input as never))
+      const set = made.ports.storage.set
+      ;(made.ports.storage as any).set = (key: string, value: never) => (key === withheldKey("ses_leaf") ? Promise.reject(new Error("full")) : set(key, value))
+      await made.type()
+      expect(envelopes(made.sent)).toEqual(["ses_root"])
+      expect(made.logged).toContain("courier fan-up: could not tell ses_mid that text was typed into ses_leaf after the tree finished: Error: gone")
+      expect(made.logged).toContain("courier fan-up: could not note which sessions were told of text typed into ses_leaf after the tree finished: Error: full")
+      expect(made.logged).toContain("courier fan-up: text typed into ses_leaf reached nobody: the tree has finished, and 1 sessions were told that it was typed")
+    })
+
+    test("text typed into another session is told apart", async () => {
+      const made = await finished()
+      await made.children.record(entry("ses_twin", "ses_mid", "Twin"))
+      made.times.set("ses_twin", REST)
+      await made.children.prompted("ses_twin", 10)
+      await made.children.settled("ses_twin", "report", 20, "done")
+      await typeMany(made, 1)
+      made.sent.length = 0
+      await made.handle(item("msg_9", "TWIN-TEXT", null, "ses_twin"))
+      await made.handle(taken("msg_9", "ses_twin"))
+      expect(made.sent.map((message) => [message.sessionID, message.metadata.in])).toEqual([["ses_mid", "ses_twin"], ["ses_root", "ses_twin"]])
+    })
+
+    test("the line is unowed at an ancestor: delivering it asks for no new report", async () => {
+      const { handle, store } = await finished()
+      await handle({ id: "evt_e", type: "session.inbox.enqueued", created: 700, data: { sessionID: "ses_mid", inboxID: "msg_e", item: { type: "synthetic", payload: { text: "t", metadata: { ...QUIET, withheld: true } } } } })
+      await handle({ id: "evt_d", type: "session.inbox.delivered", created: 800, data: { sessionID: "ses_mid", inboxID: "msg_e" } })
+      expect(store.get(promptKey("ses_mid"))).toEqual({ at: 10 })
+    })
+
+    test("with the tree back at work, the next text is passed on as written", async () => {
+      const made = await finished()
+      await typeMany(made, 1)
+      await made.children.prompted("ses_leaf", 700)
+      made.sent.length = 0
+      await typeMany(made, 1, 2)
+      expect(made.sent.map((message) => message.metadata.withheld)).toEqual([undefined, undefined])
+      expect(made.sent[0].text).toContain("TEXT-2")
+    })
   })
 
   describe("what counts as typed", () => {
@@ -1321,15 +1577,16 @@ describe("the fan-up of text typed into a spawned session", () => {
     }
     const expectOpen = (sent: any[]) => expect(envelopes(sent)).toEqual(["ses_mid", "ses_root"])
     const expectClosed = (sent: any[], logged: string[], store: Map<string, unknown>) => {
-      expect(sent).toEqual([])
-      expect(logged).toContain("courier fan-up: text typed into ses_leaf reached nobody: the tree has finished")
+      expect(sent.map((message) => [message.sessionID, message.metadata.withheld])).toEqual([["ses_mid", true], ["ses_root", true]])
+      expect(logged).toContain(TOLD_BOTH)
       expect(store.has(ROW)).toBe(false)
     }
 
-    test("a finished tree sends nothing, logs it and removes the row", async () => {
+    test("a finished tree passes on no text, tells each session above that it was typed, logs it and removes the row", async () => {
       const { sent, logged, store, type } = await finished()
       await type()
       expectClosed(sent, logged, store)
+      expect(sent.every((message) => !message.text.includes("PERSON-SAYS"))).toBe(true)
     })
 
     test("a live subtree of a sibling alone keeps it open", async () => {
@@ -1407,6 +1664,65 @@ describe("the fan-up of text typed into a spawned session", () => {
       expectOpen(waiting.sent)
     })
 
+    test("the typed-in session that ended its turn without reporting, or was stopped owing its report, does not keep it open", async () => {
+      const told = await finished()
+      await told.children.prompted("ses_leaf", 100)
+      await told.children.told("ses_leaf", 150)
+      await told.type()
+      expectClosed(told.sent, told.logged, told.store)
+
+      const stopped = await finished()
+      await stopped.children.prompted("ses_leaf", 100)
+      await stopped.children.stopped("ses_leaf", 150)
+      await stopped.type()
+      expectClosed(stopped.sent, stopped.logged, stopped.store)
+    })
+
+    test("a task or message that reached it after it ended that way keeps it open again", async () => {
+      const { sent, children, type } = await finished()
+      await children.prompted("ses_leaf", 100)
+      await children.told("ses_leaf", 150)
+      await children.stopped("ses_leaf", 160)
+      await children.prompted("ses_leaf", 200)
+      await type()
+      expectOpen(sent)
+    })
+
+    test("another session that ended its turn without reporting does not keep it open, unless its turn runs or a courier message waits for it", async () => {
+      const ended = async () => {
+        const made = await finished()
+        await sibling(made.children, made.times)
+        await made.children.prompted("ses_sib", 100)
+        await made.children.told("ses_sib", 150)
+        return made
+      }
+      const rests = await ended()
+      await rests.type()
+      expectClosed(rests.sent, rests.logged, rests.store)
+
+      const runs = await ended()
+      runs.times.set("ses_sib", { created: 1, updated: 600, idle: 150, busy: 600 })
+      runs.transcripts.set("ses_sib", [{ type: "user", text: "carry on" }])
+      await runs.type()
+      expectOpen(runs.sent)
+
+      const waits = await ended()
+      await wakeStore(waits.ports.storage).put({ sessionID: "ses_sib", inboxID: "msg_w", at: 1, text: "t", running: false, idleAt: 1 })
+      await waits.type()
+      expectOpen(waits.sent)
+    })
+
+    test("a session whose notes cannot be read counts as at work", async () => {
+      const { sent, children, times, ports, type } = await finished()
+      await sibling(children, times)
+      await children.prompted("ses_sib", 100)
+      await children.told("ses_sib", 150)
+      const get = ports.storage.get
+      ;(ports.storage as any).get = (key: string) => (key === "report/ses_sib/told" ? Promise.reject(new Error("down")) : get(key))
+      await type()
+      expectOpen(sent)
+    })
+
     test("a rejected session.get counts as not running, and is logged", async () => {
       const { sent, logged, store, times, type } = await finished()
       times.delete("ses_root")
@@ -1476,8 +1792,7 @@ describe("the fan-up of text typed into a spawned session", () => {
 
   test("the envelope is unowed at an ancestor: delivering it asks for no new report", async () => {
     const { handle, store } = await finished()
-    const metadata = { source: "courier", route: "prompt", in: "ses_leaf" }
-    await handle({ id: "evt_e", type: "session.inbox.enqueued", created: 700, data: { sessionID: "ses_mid", inboxID: "msg_e", item: { type: "synthetic", payload: { text: "t", metadata } } } })
+    await handle({ id: "evt_e", type: "session.inbox.enqueued", created: 700, data: { sessionID: "ses_mid", inboxID: "msg_e", item: { type: "synthetic", payload: { text: "t", metadata: QUIET } } } })
     await handle({ id: "evt_d", type: "session.inbox.delivered", created: 800, data: { sessionID: "ses_mid", inboxID: "msg_e" } })
     expect(store.get(promptKey("ses_mid"))).toEqual({ at: 10 })
   })
@@ -1509,18 +1824,25 @@ describe("the fan-up of text typed into a spawned session", () => {
       }
       made.sent.length = 0
       made.transcripts.set("ses_leaf", [before])
+      made.reads("ses_mid", "ses_root")
       return made
     }
+    const unread = async (texts?: Record<string, string>) => {
+      const made = await passed(texts)
+      for (const sessionID of ["ses_mid", "ses_root"]) made.transcripts.delete(sessionID)
+      return made
+    }
+    const QUIETLY = { source: "courier", route: "prompt", in: "ses_leaf", withdrawn: true, resume: false }
 
-    test("the fan-up keeps what it passed, to whom and when, with the start of a long text", async () => {
+    test("the fan-up keeps what it passed, to whom, as which messages and when, with the start of a long text", async () => {
       const { store } = await passed()
-      expect(store.get(PASSED)).toEqual({ at: 500, text: "PERSON-SAYS", to: ["ses_mid", "ses_root"], delivered: 601 })
+      expect(store.get(PASSED)).toEqual({ at: 500, text: "PERSON-SAYS", to: ["ses_mid", "ses_root"], ids: ["msg_c1", "msg_c2"], delivered: 601 })
 
       const long = await passed({ msg_1: `${"word ".repeat(60)}end` })
       expect((long.store.get(PASSED) as { text: string }).text).toBe(`${"word ".repeat(40).trimEnd()}… [104 more characters]`)
     })
 
-    test("a revert that removes passed text tells each session it was passed to once, parent first, and forgets it", async () => {
+    test("a revert that removes passed text wakes each session that has read it once, parent first, and forgets it", async () => {
       const { sent, store, logged, handle, ports } = await passed()
       await handle(reverted("msg_1"))
 
@@ -1536,7 +1858,7 @@ describe("the fan-up of text typed into a spawned session", () => {
       expect(sent[0].text).toStartWith('<courier from="courier" route="prompt" in="ses_leaf" withdrawn="true">\n')
       for (const sessionID of ["ses_mid", "ses_root"]) expect(await wakeStore(ports.storage).of(sessionID)).toHaveLength(1)
       expect(store.has(PASSED)).toBe(false)
-      expect(logged).toContain("courier fan-up: text taken back in ses_leaf told to 2 sessions")
+      expect(logged).toContain("courier fan-up: text taken back in ses_leaf told to 2 sessions, 2 of them woken for it")
 
       await handle(reverted("msg_1", "evt_r2"))
       expect(sent).toHaveLength(2)
@@ -1548,7 +1870,7 @@ describe("the fan-up of text typed into a spawned session", () => {
       await Promise.all([handle(reverted("msg_1")), handle(reverted("msg_1"))])
       expect(envelopes(sent)).toEqual(["ses_mid", "ses_root"])
       expect(get(PASSED)).toBeUndefined()
-      expect(logged.filter((line) => line.includes("taken back in ses_leaf"))).toEqual(["courier fan-up: text taken back in ses_leaf told to 2 sessions"])
+      expect(logged.filter((line) => line.includes("taken back in ses_leaf"))).toEqual(["courier fan-up: text taken back in ses_leaf told to 2 sessions, 2 of them woken for it"])
     })
 
     test("a revert that leaves the message tells nobody and keeps what was passed", async () => {
@@ -1600,14 +1922,79 @@ describe("the fan-up of text typed into a spawned session", () => {
       expect(state.seen.size).toBe(0)
     })
 
-    test("a finished tree tells nobody, logs it and forgets what was passed", async () => {
-      const { sent, store, logged, children, ports, handle } = await passed()
+    test("in a finished tree the sessions that have read the text are told without being woken, and what was passed is forgotten", async () => {
+      const { sent, store, logged, children, handle, ports } = await passed()
       await children.settled("ses_leaf", "report", 700, "done")
-      for (const sessionID of ["ses_mid", "ses_root"]) await wakeStore(ports.storage).remove(sessionID, "msg_1")
       await handle(reverted("msg_1"))
-      expect(sent).toEqual([])
-      expect(logged).toContain("courier fan-up: text taken back in ses_leaf reached nobody: the tree has finished")
+      expect(sent.map((message) => [message.sessionID, message.resume, message.metadata])).toEqual([["ses_mid", false, QUIETLY], ["ses_root", false, QUIETLY]])
+      for (const sessionID of ["ses_mid", "ses_root"]) expect(await wakeStore(ports.storage).of(sessionID)).toEqual([])
+      expect(logged).toContain("courier fan-up: text taken back in ses_leaf told to 2 sessions, 0 of them woken for it")
       expect(store.has(PASSED)).toBe(false)
+    })
+
+    test("a session that has not read the text is told without being woken, so it reads both in one turn", async () => {
+      const { sent, store, logged, handle, ports } = await unread()
+      await handle(reverted("msg_1"))
+      expect(sent).toEqual(
+        ["ses_mid", "ses_root"].map((sessionID) => ({
+          sessionID,
+          text: noticeOf({ at: 500, text: "PERSON-SAYS" }),
+          description: "Text typed into ses_leaf was taken back",
+          metadata: QUIETLY,
+          delivery: "steer",
+          resume: false,
+        })),
+      )
+      for (const sessionID of ["ses_mid", "ses_root"]) expect(await wakeStore(ports.storage).of(sessionID)).toEqual([])
+      expect(logged).toContain("courier fan-up: text taken back in ses_leaf told to 2 sessions, 0 of them woken for it")
+      expect(store.has(PASSED)).toBe(false)
+    })
+
+    test("in a finished tree it is told without being woken too, as is the session that has read the text", async () => {
+      const { sent, logged, children, reads, handle } = await unread()
+      reads("ses_mid")
+      await children.settled("ses_leaf", "report", 700, "done")
+      await handle(reverted("msg_1"))
+      expect(sent.map((message) => [message.sessionID, message.resume])).toEqual([["ses_mid", false], ["ses_root", false]])
+      expect(logged).toContain("courier fan-up: text taken back in ses_leaf told to 2 sessions, 0 of them woken for it")
+    })
+
+    test("with the tree at work, the session that has read it is woken and the one that has not is not", async () => {
+      const { sent, reads, ports, handle } = await unread()
+      reads("ses_root")
+      await handle(reverted("msg_1"))
+      expect(sent.map((message) => [message.sessionID, message.resume, message.metadata.resume])).toEqual([["ses_mid", false, false], ["ses_root", undefined, undefined]])
+      expect(await wakeStore(ports.storage).of("ses_mid")).toEqual([])
+      expect(await wakeStore(ports.storage).of("ses_root")).toHaveLength(1)
+    })
+
+    test("a session that has read one of two texts taken back counts as having read", async () => {
+      const made = await passed({ msg_1: "FIRST" })
+      await made.handle(item("msg_2", "SECOND"))
+      await made.handle({ ...taken("msg_2"), created: 602 })
+      made.sent.length = 0
+      await made.handle(reverted("msg_0"))
+      expect(made.sent.map((message) => [message.sessionID, message.resume])).toEqual([["ses_mid", undefined], ["ses_root", undefined]])
+      expect(made.sent[0].text).toBe(noticeOf({ at: 500, text: "FIRST" }, { at: 500, text: "SECOND" }))
+    })
+
+    test("text read before the compaction a transcript starts at, text passed without its message ids and a transcript that cannot be read count as read", async () => {
+      const compacted = await unread()
+      for (const sessionID of ["ses_mid", "ses_root"]) compacted.transcripts.set(sessionID, [{ id: "msg_c", type: "compaction", time: { created: 700 } }])
+      await compacted.handle(reverted("msg_1"))
+      expect(compacted.sent.map((message) => message.resume)).toEqual([undefined, undefined])
+
+      const old = await unread()
+      const { ids: _, ...row } = old.store.get(PASSED) as { ids: string[] }
+      old.store.set(PASSED, row)
+      await old.handle(reverted("msg_1"))
+      expect(old.sent.map((message) => message.resume)).toEqual([undefined, undefined])
+
+      const down = await unread()
+      const context = down.ports.session.context
+      ;(down.ports.session as any).context = (input: { sessionID: string }) => (input.sessionID === "ses_mid" ? Promise.reject(new Error("down")) : context(input as never))
+      await down.handle(reverted("msg_1"))
+      expect(down.sent.map((message) => [message.sessionID, message.resume])).toEqual([["ses_mid", undefined], ["ses_root", false]])
     })
 
     test("a session the text did not reach is not told, and a failing notice does not stop the others", async () => {
@@ -1630,7 +2017,7 @@ describe("the fan-up of text typed into a spawned session", () => {
       await handle(reverted("msg_1"))
       expect(envelopes(sent)).toEqual(["ses_root"])
       expect(logged).toContain("courier fan-up: could not tell ses_mid that text typed into ses_leaf was taken back: Error: gone")
-      expect(logged).toContain("courier fan-up: text taken back in ses_leaf told to 1 sessions")
+      expect(logged).toContain("courier fan-up: text taken back in ses_leaf told to 1 sessions, 1 of them woken for it")
     })
 
     test("text that reached nobody leaves nothing to take back", async () => {
@@ -1657,7 +2044,7 @@ describe("the fan-up of text typed into a spawned session", () => {
       test("the cleanup leaves what was passed, and the take-back tells each session the text reached once, naming the session without a title", async () => {
         const { sent, store, logged, handle } = await cleanedUp()
         expect(rows(store, "report/ses_leaf/")).toEqual([])
-        expect(store.get(PASSED)).toEqual({ at: 500, text: "PERSON-SAYS", to: ["ses_mid", "ses_root"], delivered: 601 })
+        expect(store.get(PASSED)).toEqual({ at: 500, text: "PERSON-SAYS", to: ["ses_mid", "ses_root"], ids: ["msg_c1", "msg_c2"], delivered: 601 })
 
         await handle(reverted("msg_1"))
 
@@ -1672,7 +2059,7 @@ describe("the fan-up of text typed into a spawned session", () => {
         )
         expect(sent[0].text).toContain("the prompt of session ses_leaf, a session under yours")
         expect(sent[0].text).not.toContain('("')
-        expect(logged).toContain("courier fan-up: text taken back in ses_leaf told to 2 sessions")
+        expect(logged).toContain("courier fan-up: text taken back in ses_leaf told to 2 sessions, 2 of them woken for it")
         expect(store.has(PASSED)).toBe(false)
 
         await Promise.all([handle(reverted("msg_1")), handle(reverted("msg_1", "evt_r2"))])
@@ -1688,12 +2075,12 @@ describe("the fan-up of text typed into a spawned session", () => {
         expect(rows(store, "passed/")).toEqual([PASSED])
       })
 
-      test("a finished tree tells nobody, logs it and forgets what was passed", async () => {
+      test("in a finished tree the sessions that have read the text are told without being woken, and what was passed is forgotten", async () => {
         const { sent, store, logged, children, handle } = await cleanedUp()
         await children.settled("ses_mid", "report", 900, "done")
         await handle(reverted("msg_1"))
-        expect(sent).toEqual([])
-        expect(logged).toContain("courier fan-up: text taken back in ses_leaf reached nobody: the tree has finished")
+        expect(sent.map((message) => [message.sessionID, message.resume])).toEqual([["ses_mid", false], ["ses_root", false]])
+        expect(logged).toContain("courier fan-up: text taken back in ses_leaf told to 2 sessions, 0 of them woken for it")
         expect(store.has(PASSED)).toBe(false)
       })
 
@@ -1704,7 +2091,8 @@ describe("the fan-up of text typed into a spawned session", () => {
         ;(made.ports.session as any).synthetic = (input: { sessionID: string }) => (input.sessionID === "ses_root" ? Promise.reject(new Error("busy")) : synthetic(input as never))
         await made.type()
         ;(made.ports.session as any).synthetic = synthetic
-        expect(made.store.get(PASSED)).toMatchObject({ to: ["ses_mid"] })
+        expect(made.store.get(PASSED)).toMatchObject({ to: ["ses_mid"], ids: ["msg_c1"] })
+        made.reads("ses_mid")
         await made.children.settled("ses_leaf", "report", 700, "done")
         await forgetChild(made.ports.storage, "ses_mid", "ses_leaf")
         made.sent.length = 0
@@ -1714,22 +2102,22 @@ describe("the fan-up of text typed into a spawned session", () => {
 
         await made.handle(reverted("msg_1"))
 
-        expect(envelopes(made.sent)).toEqual(["ses_mid"])
+        expect(made.sent.map((message) => [message.sessionID, message.resume])).toEqual([["ses_mid", undefined]])
       })
 
       test("when the session above it has been cleaned up too, the highest session the text reached is the top", async () => {
         const { sent, logged, ports, handle } = await cleanedUp()
         await forgetChild(ports.storage, "ses_root", "ses_mid")
         await handle(reverted("msg_1"))
-        expect(sent).toEqual([])
-        expect(logged).toContain("courier fan-up: text taken back in ses_leaf reached nobody: the tree has finished")
+        expect(sent.map((message) => [message.sessionID, message.resume])).toEqual([["ses_mid", false], ["ses_root", false]])
+        expect(logged).toContain("courier fan-up: text taken back in ses_leaf told to 2 sessions, 0 of them woken for it")
 
         const running = await cleanedUp()
         await forgetChild(running.ports.storage, "ses_root", "ses_mid")
         running.times.set("ses_root", { created: 1, updated: 40, idle: 30, busy: 40 })
         running.transcripts.set("ses_root", [{ type: "user", text: "go" }])
         await running.handle(reverted("msg_1"))
-        expect(envelopes(running.sent)).toEqual(["ses_mid", "ses_root"])
+        expect(running.sent.map((message) => [message.sessionID, message.resume])).toEqual([["ses_mid", undefined], ["ses_root", false]])
       })
 
       test("passed text that names no session it reached tells nobody, logs it and is forgotten", async () => {

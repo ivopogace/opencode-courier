@@ -55,7 +55,7 @@ race on gets keys of its own, one writer each. `test/store.test.ts` pins the tre
 | `report/<sessionID>/progress` | `{ at }`: when it last messaged its parent without a status. |
 | `report/<sessionID>/told` | `{ at }`: when its parent was last told of a silent end. |
 | `report/<sessionID>/stopped` | `{ at }`: when `courier_stop` stopped it. |
-| `report/<sessionID>/nudged` | `{ at, inboxID }`: when it was last reminded to report, and the reminder's inbox id, by which its delivery is not noted as a prompt when its `enqueued` was missed. One reminder while `nudged` is no earlier than `prompt`. |
+| `report/<sessionID>/nudged` | `{ at, inboxID, failed }`: when it was last reminded to report, and the reminder's inbox id, by which its delivery is not noted as a prompt when its `enqueued` was missed. One reminder while `nudged` is no earlier than `prompt`, and one more when the first one's call failed (`failed: true`). |
 | `report/<sessionID>/restarted` | `{ at, inboxID }`: when courier last started it again after a restart cut its turn off, and that message's inbox id, by which its delivery is not noted as a prompt when its `enqueued` was missed. One such message while `restarted` is no earlier than `prompt`. |
 | `later/<id>` | A pending `courier_later` message. |
 | `later-failed/<id>` | How many times delivering that message has failed. |

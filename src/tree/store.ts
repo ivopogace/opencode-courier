@@ -88,7 +88,7 @@ const noteOf = (value: unknown): ReportNote => ({ at: timeOf(value), by: obj(val
 
 const markOf = (value: unknown): Marked => {
   const inboxID = str(obj(value).inboxID)
-  return { at: timeOf(value), ...(inboxID === undefined ? {} : { inboxID }) }
+  return { at: timeOf(value), ...(inboxID === undefined ? {} : { inboxID }), ...(obj(value).failed === true ? { failed: true as const } : {}) }
 }
 
 const mark = (at: number, inboxID?: string) => ({ at, ...(inboxID === undefined ? {} : { inboxID }) })
@@ -238,6 +238,9 @@ export function childStore(storage: Storage): ChildStore {
     },
     async nudged(sessionID, at, inboxID) {
       await storage.set(nudgedKey(sessionID), mark(at, inboxID))
+    },
+    async nudgeFailed(sessionID, at) {
+      await storage.set(nudgedKey(sessionID), { at, failed: true })
     },
     nudgeOf: async (sessionID) => markOf(await storage.get(nudgedKey(sessionID))),
     async restarted(sessionID, at, inboxID) {

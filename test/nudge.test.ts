@@ -246,16 +246,67 @@ describe("nudgeSilent", () => {
       },
     } as WatchPorts
     expect(await onIdle(failing, new Set(), outside, idle())).toBe(false)
-    expect(store.get(nudgedKey("ses_child"))).toEqual({ at: 1_000_000 })
+    expect(store.get(nudgedKey("ses_child"))).toEqual({ at: 1_000_000, failed: true })
     const inbox = new Map<string, string>()
     const { sessionID, text, description, metadata } = admitted[0]
 
     await noteEnqueued(ports, inbox, { data: { sessionID, inboxID: "inb_r", item: { type: "synthetic", payload: { text, description, metadata } } } })
     expect(await notePrompt(ports, delivered("evt_n", 1_000_100, "inb_r"), inbox)).toBe(false)
     expect(store.get(promptKey("ses_child"))).toEqual({ at: 100 })
+    expect(await nudgeSilent(ports, new Set(), outside, idle())).toBe(true)
     expect(await nudgeSilent(ports, new Set(), outside, idle())).toBe(false)
     expect(await reportSilent(ports, new Set(), succeeded("evt_s", 1_000_200), outside)).toEqual(["ses_parent"])
-    expect(sent.map((item: any) => item.sessionID)).toEqual(["ses_parent"])
+    expect(sent.map((item: any) => item.sessionID)).toEqual(["ses_child", "ses_parent"])
+  })
+
+  test("a reminder whose call fails is tried once more at the next idle, and never a third time (#749)", async () => {
+    const { ports, sent, store } = await prompted()
+    const seen = new Set<string>()
+    const calls: any[] = []
+    const failing = {
+      ...ports,
+      session: {
+        ...ports.session,
+        synthetic: async (input: any) => {
+          calls.push(input)
+          throw new Error("inbox closed")
+        },
+      },
+    } as WatchPorts
+
+    expect(await onIdle(failing, seen, outside, idle())).toBe(false)
+    expect(store.get(nudgedKey("ses_child"))).toEqual({ at: 1_000_000, failed: true })
+    expect(await onIdle(failing, seen, outside, idle())).toBe(false)
+    expect(store.get(nudgedKey("ses_child"))).toEqual({ at: 1_000_000 })
+    expect(await onIdle(failing, seen, outside, idle())).toBe(false)
+    expect(await nudgeSilent(ports, seen, outside, idle())).toBe(false)
+
+    expect(calls).toHaveLength(2)
+    expect(sent).toEqual([])
+  })
+
+  test("a reminder that fails once and then goes through is noted by its inbox id, and not sent again", async () => {
+    const { ports, sent, store } = await prompted()
+    const seen = new Set<string>()
+    const failing = { ...ports, session: { ...ports.session, synthetic: async () => Promise.reject(new Error("inbox closed")) } } as WatchPorts
+
+    expect(await onIdle(failing, seen, outside, idle())).toBe(false)
+    expect(await nudgeSilent(ports, seen, outside, idle())).toBe(true)
+    expect(await nudgeSilent(ports, seen, outside, idle())).toBe(false)
+
+    expect(sent).toHaveLength(1)
+    expect(store.get(nudgedKey("ses_child"))).toEqual({ at: 1_000_000, inboxID: "msg_1" })
+  })
+
+  test("a failed reminder for an older prompt does not hold back the one for a new prompt", async () => {
+    const { ports, sent } = await prompted()
+    const failing = { ...ports, session: { ...ports.session, synthetic: async () => Promise.reject(new Error("inbox closed")) } } as WatchPorts
+    await onIdle(failing, new Set(), outside, idle())
+    await onIdle(failing, new Set(), outside, idle())
+    await notePrompt(ports, delivered("evt_d2", 1_000_200, "msg_other"))
+
+    expect(await nudgeSilent(ports, new Set(), outside, idle())).toBe(true)
+    expect(sent).toHaveLength(1)
   })
 
   test("reminds again once a new prompt reaches the child", async () => {

@@ -18,6 +18,7 @@ export type ReportNotes = { readonly [K in ReportField]: ReportNote }
 export interface Marked {
   readonly at: number | undefined
   readonly inboxID?: string
+  readonly failed?: true
 }
 
 export interface ReportNote {
@@ -63,6 +64,7 @@ export interface ChildStore {
   untold(sessionID: string, at: number): Promise<void>
   stopped(sessionID: string, at: number): Promise<void>
   nudged(sessionID: string, at: number, inboxID?: string): Promise<void>
+  nudgeFailed(sessionID: string, at: number): Promise<void>
   nudgeOf(sessionID: string): Promise<Marked>
   restarted(sessionID: string, at: number, inboxID?: string): Promise<void>
   unrestarted(sessionID: string, at: number): Promise<void>

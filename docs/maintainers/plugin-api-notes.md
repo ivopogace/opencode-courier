@@ -148,7 +148,8 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
 `sessionID` and each `background` item's `sessionID`) and its order.
 
 - **Admitted input keeps the execution going**, so a hook that always admits loops forever. The
-  reminder goes with `resume: false`, and the `nudged` note bounds it to one per prompt. The hook is
+  reminder goes with `resume: false`, and the `nudged` note bounds it to one per prompt, or two when
+  the first call failed. The hook is
   awaited before delivery, but a `synthetic` call that fails after admitting the item, or a stop
   before its id is noted, still delivers it; `notePrompt` skips it by its enqueued metadata, and by
   the noted id for an instance that missed `enqueued`. Where: `src/tree/nudge.ts`,

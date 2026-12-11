@@ -232,9 +232,9 @@ does not make it owe one, nor does a message from its own child without a status
 its own check-in, after it has reported.
 
 Before it goes idle owing a report, the child is reminded once, in the same turn, and the parent is
-not woken. If it still ends its turn without a report, the parent gets a message saying so, with the
-start of the child's last reply, and can tell the child to carry on or report, or start a
-replacement.
+not woken. A reminder that fails to send is retried at its next idle. If it still ends its turn
+without a report, the parent gets a message saying so, with the start of the child's last reply,
+and can tell the child to carry on or report, or start a replacement.
 
 The parent is not told while the child waits on its own children's reports, a permission request
 or question, a scheduled message, or its own background work (a shell, a subagent). A plain
@@ -458,9 +458,9 @@ gets a worktree of that folder's repository, from the commit the folder is on.
 (by default the caller), which may be any session. A message arrives within about a second of its
 time, waits behind a running turn and survives a restart; a crash at the wrong moment can deliver it
 twice. With [two servers](#two-servers-on-one-data-directory), one scheduled less than 15 seconds
-ahead on the server that does not deliver can be up to 15 seconds late. One that cannot be delivered
-is logged and dropped. OpenCode loads plugins when a project is first used after a start, so
-messages that fell due meanwhile arrive then.
+ahead on the server that does not deliver can be up to 15 seconds late. A failed delivery is
+retried each tick, five tries in all; one to a deleted session is dropped at once. OpenCode loads
+plugins when a project is first used after a start, so messages that fell due meanwhile arrive then.
 
 A spawned session cannot use OpenCode's automations (`automation_create` and the rest): a wake-up of
 theirs goes round the tree, so the child would read as having ended without a report.

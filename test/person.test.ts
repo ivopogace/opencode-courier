@@ -34,6 +34,25 @@ describe("reportAsked", () => {
     expect(state.waiting).toEqual(new Set(["per_1"]))
   })
 
+  test("releases its claims when the notice cannot be sent, so the relay of waiting requests tells the top (#748)", async () => {
+    const { ports, sent } = fakePorts([], [request])
+    await childStore(ports.storage).record(child())
+    const state = fresh()
+    const synthetic = ports.session.synthetic
+    ;(ports.session as any).synthetic = async () => Promise.reject(new Error("inbox closed"))
+
+    await expect(reportAsked(ports, state, asked())).rejects.toThrow("inbox closed")
+    expect(state.waiting.size).toBe(0)
+    expect(state.seen.has("evt_a")).toBe(false)
+    ;(ports.session as any).synthetic = synthetic
+
+    await relayPending(ports, state)
+    expect(sent.map((notice: any) => notice.metadata.requestID)).toEqual(["per_1"])
+    expect(state.waiting).toEqual(new Set(["per_1"]))
+    await reportReplied(ports, state, replied())
+    expect(sent[1].description).toBe("Fix the bug no longer asks for permission")
+  })
+
   test("names a child without a title by its id", async () => {
     const { ports, sent } = fakePorts()
     await childStore(ports.storage).record({ ...child(), title: "" })

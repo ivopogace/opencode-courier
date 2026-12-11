@@ -1,5 +1,6 @@
 import { envelope } from "../kernel/protocol.js"
 import { claim } from "../platform/bounded.js"
+import { undoOnFailure } from "../platform/undo.js"
 import type { EventModule, EventType, HostEvent } from "../platform/events.js"
 import { allEntries, lineage, nameOfSession } from "../tree/index.js"
 import { reportForm, reportFormSettled, type FormCreated, type FormSettled } from "./form.js"
@@ -39,15 +40,23 @@ export async function reportAsked(ports: PersonPorts, state: PersonState, event:
   const showing = showRequest(ports, request, topOf(chain), chain[0]!.title)
   if (!claim(state.waiting, request.id)) return []
   const startedBy = chain.length > 1 ? chain[0]!.parentID : undefined
-  await showing
-  await ports.session.synthetic({
-    sessionID: topOf(chain),
-    text: envelope(request.sessionID, permissionNotice(chain[0]!.title, request, startedBy), { asks: "permission", request: request.id }),
-    description: `${nameOfSession(chain[0]!.title, request.sessionID)} asks for permission`,
-    metadata: { source: "courier", from: request.sessionID, asks: "permission", requestID: request.id, resume: false },
-    delivery: "steer",
-    resume: false,
-  })
+  await undoOnFailure(
+    async () => {
+      await showing
+      await ports.session.synthetic({
+        sessionID: topOf(chain),
+        text: envelope(request.sessionID, permissionNotice(chain[0]!.title, request, startedBy), { asks: "permission", request: request.id }),
+        description: `${nameOfSession(chain[0]!.title, request.sessionID)} asks for permission`,
+        metadata: { source: "courier", from: request.sessionID, asks: "permission", requestID: request.id, resume: false },
+        delivery: "steer",
+        resume: false,
+      })
+    },
+    () => {
+      state.waiting.delete(request.id)
+      state.seen.delete(event.id)
+    },
+  )
   return [topOf(chain)]
 }
 

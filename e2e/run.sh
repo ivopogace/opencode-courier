@@ -306,7 +306,7 @@ remove_phone() {
     api experimental/push | jq -r '.data.devices | length == 0' || echo false
 }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:34 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 restart:85 nest:6 directory:21 stall:84 inbox:27 unattended:630 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:50 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 restart:85 nest:6 directory:21 stall:84 inbox:27 unattended:630 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {
@@ -1690,6 +1690,15 @@ run_later() {
   late=$(late_ms "$far" 45)
   check "the one due in 33 seconds, scheduled before the scenarios above, arrived no earlier than its time and at most 2 seconds after (${late:-never arrived}${late:+ ms})" \
     "$(on_time "$late")"
+
+  scenario "a scheduled message for a session that no longer exists is dropped at its first try"
+  gone=$(api_post session "{\"location\":{\"directory\":\"$WORK/project\"}}" | jq -r '.data.id // empty')
+  curl -s -o /dev/null -u "opencode:$OPENCODE_PASSWORD" -X DELETE "$SERVER/api/session/$gone"
+  kv set "later/later_e2e_gone" "{\"id\":\"later_e2e_gone\",\"sessionID\":\"$gone\",\"from\":\"$gone\",\"message\":\"LATER-TO-GONE\",\"fireAt\":$(now_ms),\"createdAt\":$(now_ms)}" @courier
+  check "the server log says it was dropped" "$([ -n "$gone" ] && wait_log "courier_later later_e2e_gone to $gone not delivered, dropped:" 40)"
+  check "it was not tried again, and nothing of it is left in storage" \
+    "$(! grep -qF "courier_later later_e2e_gone to $gone not delivered, tried again" "$WORK/server.log" &&
+      [ -z "$(kv get later/later_e2e_gone)" ] && [ -z "$(kv get later-failed/later_e2e_gone)" ] && echo true || echo false)"
 }
 
 run_schedules() {

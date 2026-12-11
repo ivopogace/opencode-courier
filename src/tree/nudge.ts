@@ -1,5 +1,6 @@
 import { envelope } from "../kernel/protocol.js"
 import { claim } from "../platform/bounded.js"
+import { undoOnFailure } from "../platform/undo.js"
 import type { ChildStore, RosterEntry, Waits, WatchPorts } from "./ports.js"
 import { awaited, reportOf, stoppedSincePrompt } from "./report.js"
 import { syncStanding } from "./standing.js"
@@ -58,18 +59,27 @@ export async function nudgeSilent(ports: NudgePorts, seen: Set<string>, outside:
   if (parentID === undefined) return false
   const report = await owedUnwaited(ports, children, outside, sessionID)
   if (!report) return false
-  const { at: nudgedAt } = await children.nudgeOf(sessionID)
-  if ((nudgedAt !== undefined && nudgedAt >= report.prompt) || !claim(seen, `nudge/${sessionID}/${report.prompt}`)) return false
+  const nudge = await children.nudgeOf(sessionID)
+  const reminded = nudge.at !== undefined && nudge.at >= report.prompt
+  const claimed = `nudge/${sessionID}/${report.prompt}`
+  if ((reminded && !nudge.failed) || !claim(seen, claimed)) return false
   const at = Math.max(ports.now(), report.prompt)
   await children.nudged(sessionID, at)
-  const { id } = await ports.session.synthetic({
-    sessionID,
-    text: envelope("courier", reportReminder(parentID), { reminder: "report" }),
-    description: "Reminded to report",
-    metadata: { source: "courier", reminder: "report", resume: false },
-    delivery: "steer",
-    resume: false,
-  })
+  const { id } = await undoOnFailure(
+    () =>
+      ports.session.synthetic({
+        sessionID,
+        text: envelope("courier", reportReminder(parentID), { reminder: "report" }),
+        description: "Reminded to report",
+        metadata: { source: "courier", reminder: "report", resume: false },
+        delivery: "steer",
+        resume: false,
+      }),
+    async () => {
+      seen.delete(claimed)
+      if (!reminded) await children.nudgeFailed(sessionID, at)
+    },
+  )
   await children.nudged(sessionID, at, id)
   return true
 }

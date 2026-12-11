@@ -1,6 +1,7 @@
 import { num, obj, str } from "../platform/json.js"
 import type { Status } from "../kernel/protocol.js"
 import { scanAll, scanEntries, type Storage } from "../platform/storage.js"
+import { undoOnFailure } from "../platform/undo.js"
 import { lineageIn, type RosterEntry } from "./domain.js"
 import type { ChildStore, Marked, Passed, ReportField, ReportNote, ReportNotes, Settled, Typed, Wake, WakeStore } from "./ports.js"
 
@@ -87,7 +88,7 @@ const noteOf = (value: unknown): ReportNote => ({ at: timeOf(value), by: obj(val
 
 const markOf = (value: unknown): Marked => {
   const inboxID = str(obj(value).inboxID)
-  return { at: timeOf(value), ...(inboxID === undefined ? {} : { inboxID }) }
+  return { at: timeOf(value), ...(inboxID === undefined ? {} : { inboxID }), ...(obj(value).failed === true ? { failed: true as const } : {}) }
 }
 
 const mark = (at: number, inboxID?: string) => ({ at, ...(inboxID === undefined ? {} : { inboxID }) })
@@ -163,8 +164,9 @@ export function childStore(storage: Storage): ChildStore {
 
   return {
     async record(child) {
-      await storage.set(rosterKey(child.parentID, child.sessionID), { ...child })
-      await index(child).catch(() => undefined)
+      const key = rosterKey(child.parentID, child.sessionID)
+      await storage.set(key, { ...child })
+      await undoOnFailure(() => index(child), () => storage.remove(key))
     },
     async remove(parentID, sessionID) {
       await Promise.all([
@@ -236,6 +238,9 @@ export function childStore(storage: Storage): ChildStore {
     },
     async nudged(sessionID, at, inboxID) {
       await storage.set(nudgedKey(sessionID), mark(at, inboxID))
+    },
+    async nudgeFailed(sessionID, at) {
+      await storage.set(nudgedKey(sessionID), { at, failed: true })
     },
     nudgeOf: async (sessionID) => markOf(await storage.get(nudgedKey(sessionID))),
     async restarted(sessionID, at, inboxID) {

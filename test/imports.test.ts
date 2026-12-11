@@ -82,6 +82,10 @@ test("platform/bounded.ts imports nothing of the plugin's, so any module can hol
   expect(imports().get("platform/bounded")).toEqual([])
 })
 
+test("platform/undo.ts imports nothing of the plugin's, so any module can undo a claim or a mark with it", () => {
+  expect(imports().get("platform/undo")).toEqual([])
+})
+
 test("the question relay's modules are found, so the checks above cover them", () => {
   expect(imports().get("index")).toContain("person/index")
   expect(imports().get("person/index")).toContain("person/question/index")

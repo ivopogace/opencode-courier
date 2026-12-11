@@ -34,7 +34,7 @@ the top-level files of `src/`, which files may import the TUI's packages):
   `platform/**` and `kernel/**`; `platform/` imports nothing outside itself.
 - What must stay pure does: `kernel/` and `tree/domain.ts` import only `kernel/**` and
   `platform/json.ts`; `skill.ts` only `kernel/**`; a module's `text.ts` those and its own module's
-  `ports.ts` and `domain.ts`. `tree/mascot.ts` and `platform/bounded.ts` import nothing.
+  `ports.ts` and `domain.ts`. `tree/mascot.ts`, `platform/bounded.ts` and `platform/undo.ts` import nothing.
 - `tree/store.ts` is the only file that knows its storage keys; no file outside `tree/` imports it,
   and no other file names its key prefixes.
 - `effect` is imported only by `person/question/`, the `tools.ts` and the `rpc.ts` files.
@@ -55,9 +55,10 @@ race on gets keys of its own, one writer each. `test/store.test.ts` pins the tre
 | `report/<sessionID>/progress` | `{ at }`: when it last messaged its parent without a status. |
 | `report/<sessionID>/told` | `{ at }`: when its parent was last told of a silent end. |
 | `report/<sessionID>/stopped` | `{ at }`: when `courier_stop` stopped it. |
-| `report/<sessionID>/nudged` | `{ at, inboxID }`: when it was last reminded to report, and the reminder's inbox id, by which its delivery is not noted as a prompt when its `enqueued` was missed. One reminder while `nudged` is no earlier than `prompt`. |
+| `report/<sessionID>/nudged` | `{ at, inboxID, failed }`: when it was last reminded to report, and the reminder's inbox id, by which its delivery is not noted as a prompt when its `enqueued` was missed. One reminder while `nudged` is no earlier than `prompt`, and one more when the first one's call failed (`failed: true`). |
 | `report/<sessionID>/restarted` | `{ at, inboxID }`: when courier last started it again after a restart cut its turn off, and that message's inbox id, by which its delivery is not noted as a prompt when its `enqueued` was missed. One such message while `restarted` is no earlier than `prompt`. |
 | `later/<id>` | A pending `courier_later` message. |
+| `later-failed/<id>` | How many times delivering that message has failed. |
 | `question/<requestID>` | A relayed question, until answered, at most 14 days (the 100 newest). |
 | `typed/<sessionID>/<inboxID>` | `{ at, text }`: a `user` item typed into a spawned session, from its enqueue until its fan-up is sent or skipped, or the session is forgotten. |
 | `passed/<sessionID>/<inboxID>` | `{ at, text, to, delivered }`: text the fan-up passed up, its first 200 characters, the sessions it reached and when it was delivered, until a committed revert removes its message or the session is deleted. It outlives the session's roster entry. |

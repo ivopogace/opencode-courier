@@ -756,9 +756,7 @@ Artifacts:
 
 exports[`tool results spawnText 1`] = `"Started session ses_child in /repo. It will report back with courier_send, which starts a new turn for you. Once you have started every session you need, end your turn: reply without calling more tools. That does not drop the task; you carry on with it when the reports arrive."`;
 
-exports[`tool results spawnText 2`] = `"Started session ses_child in /wt. It will report back with courier_send, which starts a new turn for you. Once you have started every session you need, end your turn: reply without calling more tools. That does not drop the task; you carry on with it when the reports arrive. It is not among your children: roster failed: disk full"`;
-
-exports[`tool results spawnText 3`] = `"Started session ses_child in /repo, on mock/small#high. It will report back with courier_send, which starts a new turn for you. Once you have started every session you need, end your turn: reply without calling more tools. That does not drop the task; you carry on with it when the reports arrive."`;
+exports[`tool results spawnText 2`] = `"Started session ses_child in /repo, on mock/small#high. It will report back with courier_send, which starts a new turn for you. Once you have started every session you need, end your turn: reply without calling more tools. That does not drop the task; you carry on with it when the reports arrive."`;
 
 exports[`tool results spawnText for a child started below the top 1`] = `"Started session ses_child in /repo. It will report back with courier_send, which starts a new turn for you. Its permission requests and questions go to the top session of the tree, not to you, so a child slow to report may be waiting on the person. Once you have started every session you need, end your turn: reply without calling more tools. That does not drop the task; you carry on with it when the reports arrive."`;
 

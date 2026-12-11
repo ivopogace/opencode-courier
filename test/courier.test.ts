@@ -51,6 +51,7 @@ function fakePorts(
       create: record("session.create", { id: "ses_child", location: { directory: "/repo" } }),
       prompt: record("session.prompt", { id: "msg_1" }),
       synthetic: record("session.synthetic", { id: "msg_2" }),
+      remove: record("session.remove", undefined),
       get: record("session.get", {
         id: "ses_child",
         title: "Fix the bug",
@@ -176,34 +177,76 @@ describe("spawn", () => {
     })
   })
 
-  test("still prompts the child when the roster cannot be written, and says so", async () => {
+  test("fails the spawn and removes the unprompted child when the roster cannot be written (#752)", async () => {
+    const { ports, calls: all, logs } = fakePorts()
+    ;(ports.storage as any).set = async () => {
+      throw new Error("disk full")
+    }
+
+    await expect(spawn(ports, "ses_parent", { task: "t" })).rejects.toThrow("roster failed: disk full")
+    const calls = afterLookups(all)
+
+    expect(calls.map((call) => call.method)).toEqual(["session.create", "session.remove"])
+    expect(calls[1]!.input).toEqual({ sessionID: "ses_child" })
+    expect(logs).toEqual([])
+    expect(ports.gate.reserved.size).toBe(0)
+  })
+
+  test("a child the roster could not record holds no slot, so the limit still admits the next one (#752)", async () => {
+    const { ports, store } = fakePorts()
+    const limited = { ...ports, limits: { ...ports.limits, maxChildren: 1 } }
+    const set = ports.storage.set
+    let failing = true
+    ;(ports.storage as any).set = async (key: string, value: any) => {
+      if (failing && key.startsWith("roster/")) throw new Error("disk full")
+      return set(key, value)
+    }
+
+    await expect(spawn(limited, "ses_parent", { task: "t" })).rejects.toThrow("roster failed")
+    failing = false
+    await spawn(limited, "ses_parent", { task: "t" })
+
+    expect([...store.keys()].filter((key) => key.startsWith("roster/"))).toEqual([rosterKey("ses_parent", "ses_child")])
+  })
+
+  test("with isolate, also removes the worktree of a child the roster could not record", async () => {
     const { ports, calls: all } = fakePorts()
     ;(ports.storage as any).set = async () => {
       throw new Error("disk full")
     }
 
-    const child = await spawn(ports, "ses_parent", { task: "t" })
+    await expect(spawn(ports, "ses_parent", { task: "t", isolate: true })).rejects.toThrow("roster failed: disk full")
     const calls = afterLookups(all)
 
-    expect(calls.map((call) => call.method)).toEqual(["session.create", "session.prompt"])
-    expect(child).toEqual({ sessionID: "ses_child", directory: "/repo", rosterError: "roster failed: disk full" })
+    expect(calls.map((call) => call.method)).toContain("worktree.remove")
+    expect(calls.map((call) => call.method)).not.toContain("session.prompt")
   })
 
-  test("keeps no report state for a child the roster could not record, which nothing would ever remove", async () => {
-    const { ports, store } = fakePorts()
+  test("logs a child it could not remove after the roster failed, and still fails the spawn", async () => {
+    const { ports, logs } = fakePorts()
+    ;(ports.storage as any).set = async () => {
+      throw new Error("disk full")
+    }
+    ;(ports.session as any).remove = async () => {
+      throw new Error("busy")
+    }
+
+    await expect(spawn(ports, "ses_parent", { task: "t" })).rejects.toThrow("roster failed: disk full")
+    expect(logs).toEqual(["courier_spawn: ses_child, which the roster could not record, was not removed: Error: busy"])
+  })
+
+  test("fails the spawn and leaves no roster entry when the reverse index cannot be written (#753)", async () => {
+    const { ports, store, calls: all } = fakePorts()
     const set = ports.storage.set
     ;(ports.storage as any).set = async (key: string, value: any) => {
-      if (key.startsWith("roster/")) throw new Error("disk full")
+      if (key.startsWith("roster-by-child/")) throw new Error("disk full")
       return set(key, value)
     }
 
-    await spawn(ports, "ses_parent", { task: "t" })
-    ;(ports.session as any).prompt = async () => {
-      throw new Error("prompt failed")
-    }
-    await expect(spawn(ports, "ses_parent", { task: "t" })).rejects.toThrow("prompt failed")
+    await expect(spawn(ports, "ses_parent", { task: "t" })).rejects.toThrow("roster failed: disk full")
 
-    expect([...store.keys()].filter((key) => key.startsWith("report/"))).toEqual([])
+    expect([...store.keys()].filter((key) => key.startsWith("roster"))).toEqual([])
+    expect(afterLookups(all).map((call) => call.method)).toEqual(["session.create", "session.remove"])
   })
 
   test("passes the agent and title through", async () => {
@@ -869,7 +912,7 @@ describe("send", () => {
     expect(noted).toEqual({ at: 1_000, by: "report", status: "done" })
   })
 
-  test("takes the note back when the message is not delivered, and delivers it when the report cannot be noted", async () => {
+  test("takes the note back when the message is not delivered", async () => {
     const { ports, store } = fakePorts()
     await childStore(ports.storage).record(spawned)
     ;(ports.session as any).synthetic = async () => Promise.reject(new Error("parent is gone"))
@@ -888,10 +931,23 @@ describe("send", () => {
     await expect(send(ports, "ses_child", report)).rejects.toThrow("parent is gone")
     expect(store.get(settledKey("ses_child"))).toEqual({ at: 2_000, by: "report", status: "done" })
 
-    store.delete(settledKey("ses_child"))
-    ;(ports.session as any).synthetic = async () => ({ id: "msg_3" })
+  })
+
+  test("does not deliver a report it cannot note, so the child sends it again instead of reading as silent (#751)", async () => {
+    const { ports, store } = fakePorts()
+    await childStore(ports.storage).record(spawned)
+    const delivered: unknown[] = []
+    ;(ports.session as any).synthetic = async (input: unknown) => (delivered.push(input), { id: "msg_3" })
+    const set = ports.storage.set
     ;(ports.storage as any).set = async () => Promise.reject(new Error("disk full"))
-    expect(await send(ports, "ses_child", report)).toEqual({ messageID: "msg_3", status: "done" })
+
+    await expect(send(ports, "ses_child", report)).rejects.toThrow("disk full")
+    await expect(send(ports, "ses_child", { sessionID: "ses_parent", message: "halfway" })).rejects.toThrow("disk full")
+    expect(delivered).toEqual([])
+
+    ;(ports.storage as any).set = set
+    expect(await send(ports, "ses_child", report)).toEqual({ messageID: "msg_3", status: "done", report: true })
+    expect(store.get(settledKey("ses_child"))).toMatchObject({ by: "report", status: "done" })
   })
 })
 

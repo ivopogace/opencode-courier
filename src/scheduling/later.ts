@@ -1,11 +1,14 @@
 import type { Plugin } from "@opencode/plugin"
 import { envelope } from "../kernel/protocol.js"
+import { isSessionNotFound, num } from "../platform/json.js"
 import { scanAll, type Storage } from "../platform/storage.js"
 import { ownTimer, type DueTimer } from "./timer.js"
 
 type Context = Plugin.Context
 
 const PREFIX = "later/"
+const FAILED_PREFIX = "later-failed/"
+export const DELIVERY_TRIES = 5
 const LATEST = 8.64e15
 const DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/
 
@@ -77,6 +80,7 @@ export async function schedule(ports: LaterPorts, from: string, input: LaterInpu
 export async function cancel(ports: LaterPorts, id: string) {
   const found = (await ports.storage.get(PREFIX + id)) !== undefined
   if (found) await ports.storage.remove(PREFIX + id)
+  await ports.storage.remove(FAILED_PREFIX + id)
   timerOf(ports).disarm(id)
   return found
 }
@@ -109,7 +113,7 @@ export async function deliverDue(ports: LaterPorts, claimed: Set<string>) {
     claimed.add(due.id)
     try {
       if ((await ports.storage.get(PREFIX + due.id)) === undefined) continue
-      await ports.session
+      const done = await ports.session
         .synthetic({
           sessionID: due.sessionID,
           text: envelope(due.from, due.message, { scheduled: new Date(due.createdAt).toISOString() }),
@@ -117,11 +121,31 @@ export async function deliverDue(ports: LaterPorts, claimed: Set<string>) {
           metadata: { source: "courier", from: due.from, scheduled: due.id, scheduledAt: due.createdAt },
           delivery: "queue",
         })
-        .catch((error: unknown) => ports.log(`courier_later ${due.id} to ${due.sessionID} not delivered: ${String(error)}`))
-      await ports.storage.remove(PREFIX + due.id)
+        .then(
+          () => true,
+          (error: unknown) => failed(ports, due, error),
+        )
+      if (done) await forget(ports, due.id)
     } finally {
       claimed.delete(due.id)
       timer.disarm(due.id)
     }
   }
+}
+
+async function forget(ports: Pick<LaterPorts, "storage">, id: string) {
+  await ports.storage.remove(PREFIX + id)
+  await ports.storage.remove(FAILED_PREFIX + id)
+}
+
+async function failed(ports: LaterPorts, due: LaterEntry, error: unknown) {
+  const tries = (num(await ports.storage.get(FAILED_PREFIX + due.id).catch(() => undefined)) ?? 0) + 1
+  if ((await ports.storage.get(PREFIX + due.id).catch(() => due)) === undefined) return true
+  if (isSessionNotFound(error) || tries >= DELIVERY_TRIES) {
+    ports.log(`courier_later ${due.id} to ${due.sessionID} not delivered, dropped: ${String(error)}`)
+    return true
+  }
+  ports.log(`courier_later ${due.id} to ${due.sessionID} not delivered, tried again at the next tick (${tries} of ${DELIVERY_TRIES}): ${String(error)}`)
+  await ports.storage.set(FAILED_PREFIX + due.id, tries).catch((error_: unknown) => ports.log(`courier_later ${due.id}: the failed try is not counted: ${String(error_)}`))
+  return false
 }

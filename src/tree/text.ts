@@ -238,7 +238,6 @@ export function reportBody(message: string, artifacts: Artifacts | undefined) {
 export function spawnText(child: {
   readonly sessionID: string
   readonly directory: string
-  readonly rosterError?: string
   readonly fromParent?: boolean
   readonly uncommitted?: boolean
   readonly model?: string
@@ -248,8 +247,7 @@ export function spawnText(child: {
     (child.fromParent ? " Its worktree starts from the commit your own worktree is on." : "") +
     (child.uncommitted
       ? " Your working tree has uncommitted changes, which it does not see: commit them and tell it, or send them to it, if it needs them."
-      : "") +
-    (child.rosterError ? ` It is not among your children: ${child.rosterError}` : "")
+      : "")
   const asks = child.belowTop
     ? " Its permission requests and questions go to the top session of the tree, not to you, so a child slow to report may be waiting on the person."
     : ""

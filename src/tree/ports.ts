@@ -18,6 +18,7 @@ export type ReportNotes = { readonly [K in ReportField]: ReportNote }
 export interface Marked {
   readonly at: number | undefined
   readonly inboxID?: string
+  readonly failed?: true
 }
 
 export interface ReportNote {
@@ -63,6 +64,7 @@ export interface ChildStore {
   untold(sessionID: string, at: number): Promise<void>
   stopped(sessionID: string, at: number): Promise<void>
   nudged(sessionID: string, at: number, inboxID?: string): Promise<void>
+  nudgeFailed(sessionID: string, at: number): Promise<void>
   nudgeOf(sessionID: string): Promise<Marked>
   restarted(sessionID: string, at: number, inboxID?: string): Promise<void>
   unrestarted(sessionID: string, at: number): Promise<void>
@@ -127,7 +129,7 @@ export interface StandingPorts {
 }
 
 export interface CourierPorts {
-  readonly session: Pick<Context["session"], "create" | "prompt" | "synthetic" | "get" | "context" | "interrupt"> & Instructions & Lister
+  readonly session: Pick<Context["session"], "create" | "prompt" | "synthetic" | "get" | "context" | "interrupt" | "remove"> & Instructions & Lister
   readonly agent: Pick<Context["agent"], "get">
   readonly worktree: Pick<Context["worktree"], "create" | "remove">
   readonly assert: Context["permission"]["assert"]

@@ -190,7 +190,7 @@ describe("envelope and child brief", () => {
         "it passes it on to the sessions it affects. Do the same with one a session you started sends you, when it reaches past your own part. Progress alone is not worth a message.",
       )
       expect(brief).toContain(
-        'Text typed into your session after this brief, outside a <courier> envelope, stands as the person\'s until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt" that wakes none of them: an idle one reads it only in its next turn. Do not send it up yourself unless a session above has to act on it before then: act on it, and say in your report what you did because of it.',
+        'Text typed into your session after this brief, outside a <courier> envelope, stands as the person\'s until the person says otherwise. Courier passes it to the sessions above you, in an envelope marked route="prompt". Do not send it up yourself: act on it, and say in your report what you did because of it.',
       )
       expect(brief).not.toContain("the person's word")
       expect(brief).not.toContain("the person's word:")

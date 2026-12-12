@@ -380,8 +380,7 @@ in any chat. A running session takes it into its current turn, and it stands as 
 otherwise. Courier passes it to every session above without waking one: a running session takes it
 at its next step, an idle one in its next turn, told that it was idle when the text arrived. A
 parent passes it to the parts it changes, and one that thinks it breaks the job asks you instead of
-overruling it. The session you typed into sends it up itself when a session above has to act
-sooner.
+overruling it.
 
 **What is passed.** Only the text, cut at 4000 characters: files, agents and skills attached to it
 stay behind. Courier passes any prompt that arrives as text, whoever wrote it: what you type in the

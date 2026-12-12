@@ -30,8 +30,7 @@ export function childBrief(parentID: string, task: string, depth: number, limits
       "part. Progress alone is not worth a message.",
     "Text typed into your session after this brief, outside a <courier> envelope, stands as the person's until the person says " +
       "otherwise. Courier passes it to " +
-      'the sessions above you, in an envelope marked route="prompt" that wakes none of them: an idle one reads it only in its next turn. ' +
-      "Do not send it up yourself unless a session above has to act on it before then: act on it, and say in your report what you did because of it.",
+      'the sessions above you, in an envelope marked route="prompt". Do not send it up yourself: act on it, and say in your report what you did because of it.',
     "If you need the person to decide something, use your question tool; it reaches them through the top session of the tree.",
     "",
     ...(branch ? [...isolationRule(branch, depth < limits.maxDepth), ""] : []),

@@ -843,8 +843,8 @@ run_person_up() {
   turn_ended "$mid"
   check "so the tree is at work: its parent was not told that it ended without a report" \
     "$(end_handled "$leaf" "$mid" && [ -n "$(kv get "report/$leaf/prompt")" ] && [ -z "$(kv get "report/$leaf/told")" ] && echo true || echo false)"
-  check "the grandchild's brief says courier passes the text up without waking a session above, and when to send it up itself" \
-    "$([ "$(has_text "$leaf" "that wakes none of them: an idle one reads it only in its next turn. Do not send it up yourself unless a session above has to act on it before then" 10)" = true ] && ! texts "$leaf" | grep -qF "the person's word" && echo true || echo false)"
+  check "the grandchild's brief says courier passes it up, and does not ask it to" \
+    "$([ "$(has_text "$leaf" "Do not send it up yourself" 10)" = true ] && ! texts "$leaf" | grep -qF "the person's word" && echo true || echo false)"
   check "the grandchild's task prompt reached its inbox marked as courier's" \
     "$(jq -sr --arg leaf "$leaf" '[.[] | select(.type == "session.inbox.enqueued" and .sessionID == $leaf and .item.type == "user")] | first | .item.metadata.source == "courier" and .item.metadata.task == true' <(probe_log))"
   mid_requests=$(model_requests "$mid")

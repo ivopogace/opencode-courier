@@ -1293,6 +1293,18 @@ describe("the recursive checker with --withdrawn", () => {
     expect(run.takenBack).toEqual(TAKEN_BACK)
   })
 
+  test("a session that read the text and its withdrawal in one turn is named in the notes, and one that had a turn between them is not", () => {
+    const run = withdrawnRun("not-passed")
+    const root = run.tree.ses_root!
+    const [typed] = root.splice(root.findIndex((message) => message.type === "synthetic" && String(message.text).includes('in="ses_b">')), 3)
+    root.splice(root.findIndex((message) => message.type === "synthetic" && String(message.text).includes('withdrawn="true"')), 0, typed!)
+    const together = check(run, ["--withdrawn"])
+    expect(together.failed).toEqual([])
+    expect(together.notes).toContain("withdrawn: the root read the text and its withdrawal together, with no step of its own between them")
+    expect(together.notes.some((note) => note.startsWith("withdrawn: session ses_num read the text and its withdrawal together"))).toBe(false)
+    expect(check(withdrawnRun("passed-on"), ["--withdrawn"]).notes.some((note) => note.includes("read the text and its withdrawal together"))).toBe(false)
+  })
+
   test("a withdrawal that was not passed on: the sessions above tell nobody, and the files written while the text stood may keep the word", () => {
     const run = check(withdrawnRun("not-passed"), ["--withdrawn"])
     expect(run.failed).toEqual([])
@@ -1373,7 +1385,7 @@ describe("the recursive checker with --withdrawn", () => {
 type TakenBack = { sessionID: string; messageID: string; last?: string; at: number }
 type WithdrawalState = { typed?: { sessionID: string; text: string }; takenBack?: TakenBack; created: string[] }
 const { withdrawalOf, rests, aboveOf, personWords, STANDS_ANSWER, WITHDRAWAL_GRACE_MS } = (await import(pathToFileURL(join(import.meta.dir, "..", "e2e", "real-model-recursive-release.mjs")).href)) as {
-  withdrawalOf: (tree: Map<string, Entry>, state: WithdrawalState, now: number) => { takeBack?: Omit<TakenBack, "at">; release?: string } | undefined
+  withdrawalOf: (tree: Map<string, Entry>, state: WithdrawalState, now: number) => { takeBack?: Omit<TakenBack, "at"> & { unread?: number }; release?: string } | undefined
   rests: (id: string, entry: Entry, takenBack?: TakenBack) => boolean
   aboveOf: (tree: Map<string, Entry>, sessionID: string) => string[]
   personWords: (form: { fields: Field[] }, words: string) => Array<{ key: string; value: unknown; said: string }>
@@ -1400,6 +1412,18 @@ describe("the recursive checker's take-back of typed text and its hold on the co
   test("once the half and every session above it have ended their turns, the revert goes to the typed message, and the message before it is kept as the half's last", () => {
     expect(aboveOf(at(1), "ses_b")).toEqual(["ses_num", "ses_root"])
     expect(withdrawalOf(at(1), { typed: TYPED, created: [".go-halves"] }, 0)).toEqual({ takeBack: { sessionID: "ses_b", messageID: "msg_typed", last: "msg_b_wait" } })
+  })
+
+  test("a session above that has not read the text holds the revert back while another session is at work, and no longer once none is left to wake it", () => {
+    const unread = () => {
+      const tree = at(1)
+      tree.get("ses_root")!.list = tree.get("ses_root")!.list.slice(0, 4)
+      return tree
+    }
+    const working = unread()
+    working.get("ses_a")!.list = [working.get("ses_a")!.list[0]!, inWait(".go-halves")]
+    expect(withdrawalOf(working, { typed: TYPED, created: [".go-halves"] }, 0)).toBeUndefined()
+    expect(withdrawalOf(unread(), { typed: TYPED, created: [".go-halves"] }, 0)).toEqual({ takeBack: { sessionID: "ses_b", messageID: "msg_typed", last: "msg_b_wait", unread: 1 } })
   })
 
   test("a session above still in the turn the envelope opened holds the revert back", () => {

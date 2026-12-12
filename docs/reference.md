@@ -377,8 +377,10 @@ told it did not report.
 You steer a running tree by talking to any session in it. In the `/courier tree` panel
 ([In the terminal](#in-the-terminal)), `enter` opens any session, and what you type goes to it like
 in any chat. A running session takes it into its current turn, and it stands as yours until you say
-otherwise. Courier passes it to every session above: a parent passes it to the parts it changes, and
-one that thinks it breaks the job asks you instead of overruling it.
+otherwise. Courier passes it to every session above without waking one: a running session takes it
+at its next step, an idle one in its next turn, told that it was idle when the text arrived. A
+parent passes it to the parts it changes, and one that thinks it breaks the job asks you instead of
+overruling it.
 
 **What is passed.** Only the text, cut at 4000 characters: files, agents and skills attached to it
 stay behind. Courier passes any prompt that arrives as text, whoever wrote it: what you type in the
@@ -386,16 +388,23 @@ TUI or send with `opencode run --session` or the API, a slash command's whole te
 part of a prompt with a skill attached. The TUI's `!` shell commands, courier's
 own messages and OpenCode's automations are not passed.
 
-**When.** The text is passed only while the tree is at work: a session under the top is running or
-`blocked`, the session you typed into owes a report or has a courier message waiting, or the top
-session's turn is running. Once the top has ended its turn and every session has reported, text you
-type into a session under it stays there.
+**When.** The text is passed only while the tree is at work: the top session's turn is running, or
+a session under it is [live](#session-trees-and-their-limits), the turn your text starts aside. A
+session that ended its turn without reporting, or was stopped, counts toward the limits but not as
+at work.
 
-The sessions above get it as progress, so they owe no report for it.
+**How much.** At most three texts from one session wait unread at a session above. The third says
+so, and what you type before that session has read them is not passed to it.
+
+**In a finished tree.** Text typed into a tree that is not at work stays there. Each session above
+gets one line, without being woken, saying that you typed there and when, not what, and no second
+one before it has read the first.
+
+The sessions above get all of this as progress, so they owe no report for it.
 
 Taking the text back, with the TUI's stop before the model answers or with `/undo` and your next
-prompt, is passed on too: while the tree is at work, each session it reached is told it no longer
-stands.
+prompt, is passed on too: every session the text reached is told that it no longer stands, and is
+woken for that only if it has read the text and the tree is at work.
 
 **Other ways to reach the tree.** `courier_send` without a `status` is an ordinary message, so a
 parent can pass a finding on to its other children. A `status` on a message to a session below the

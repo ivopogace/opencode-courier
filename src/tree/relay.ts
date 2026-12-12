@@ -3,15 +3,16 @@ import { claim } from "../platform/bounded.js"
 import { millis } from "../platform/json.js"
 import { bySession, lineageBy } from "./domain.js"
 import { live } from "./limits.js"
-import type { ChildStore, Passed, WatchPorts } from "./ports.js"
-import { reportOf } from "./report.js"
+import type { ChildStore, Passed, Typed, WatchPorts, Withheld } from "./ports.js"
+import { endedUnreported, reportOf } from "./report.js"
 import { runs } from "./running.js"
 import { childStore } from "./store.js"
-import { BRIEF_FIRST_LINE, typedNotice, withdrawnNotice } from "./text.js"
+import { BRIEF_FIRST_LINE, typedNotice, withdrawnNotice, withheldNotice } from "./text.js"
 import { noteSent, waitsInInbox, type Enqueued, type InboxSettled } from "./wake.js"
 
 const TYPED_MAX = 4000
 const EXCERPT_MAX = 200
+const UNREAD_MAX = 3
 
 function typedText(item: Enqueued["data"]["item"]) {
   if (item.type !== "user") return undefined
@@ -57,8 +58,12 @@ async function rootRuns(ports: WatchPorts, root: string) {
 }
 
 async function ownsWork(ports: WatchPorts, children: ChildStore, sessionID: string) {
-  const [report, waiting] = await Promise.all([reportOf(children, sessionID), waitsInInbox(ports, sessionID, { stalled: false })])
-  return report?.owes === true || report?.blocked === true || waiting
+  const [report, ended, waiting] = await Promise.all([
+    reportOf(children, sessionID),
+    endedUnreported(children, sessionID),
+    waitsInInbox(ports, sessionID, { stalled: false }),
+  ])
+  return (report?.owes === true && !ended) || report?.blocked === true || waiting
 }
 
 async function othersWork(ports: WatchPorts, children: ChildStore, sessionID: string, root: string) {
@@ -66,7 +71,7 @@ async function othersWork(ports: WatchPorts, children: ChildStore, sessionID: st
   const parents = bySession(entries)
   const others = entries.filter((entry) => entry.sessionID !== sessionID && lineageBy(parents, entry.sessionID).at(-1)?.parentID === root)
   const logged = withLoggedGet(ports)
-  return (await Promise.all(others.map((entry) => live(logged, entry.sessionID, "live")))).some((state) => state !== undefined)
+  return (await Promise.all(others.map((entry) => live(logged, entry.sessionID, "live", "rests")))).some((state) => state !== undefined)
 }
 
 async function atWork(ports: WatchPorts, children: ChildStore, sessionID: string, root: string) {
@@ -84,26 +89,117 @@ async function ancestorsOf(children: ChildStore, sessionID: string) {
   return indexed.length ? indexed : (await children.lineage(sessionID)).map((entry) => entry.parentID)
 }
 
-async function steer(ports: WatchPorts, sessionID: string, text: string, description: string, metadata: Record<string, string | boolean>) {
-  const sent = await ports.session.synthetic({ sessionID, text, description, metadata, delivery: "steer" })
-  await noteSent(ports, { sessionID, inboxID: sent.id, text, description }).catch((error: unknown) =>
-    ports.log(`courier fan-up: could not note the wake of ${sessionID}: ${String(error)}`),
+type Metadata = Record<string, string | boolean>
+
+async function post(ports: WatchPorts, sessionID: string, text: string, description: string, metadata: Metadata, wakes: boolean) {
+  const sent = await ports.session.synthetic({
+    sessionID,
+    text,
+    description,
+    metadata: wakes ? metadata : { ...metadata, resume: false },
+    delivery: "steer",
+    ...(wakes ? {} : { resume: false }),
+  })
+  if (wakes)
+    await noteSent(ports, { sessionID, inboxID: sent.id, text, description }).catch((error: unknown) =>
+      ports.log(`courier fan-up: could not note the wake of ${sessionID}: ${String(error)}`),
+    )
+  return sent.id
+}
+
+const forwardOf = (passed: Passed, ancestor: string) => passed.ids?.[passed.to.indexOf(ancestor)]
+
+async function readIn(ports: WatchPorts, sessionID: string) {
+  const messages = await ports.session.context({ sessionID })
+  const kept = new Set(messages.map((message) => message.id))
+  const start = millis(messages[0]?.time?.created)
+  return (id: string, sent: number) => kept.has(id) || (Number.isFinite(start) && sent < start)
+}
+
+async function unreadAt(ports: WatchPorts, ancestor: string, earlier: ReadonlyArray<Passed>) {
+  const sent = earlier.flatMap((item) => {
+    const id = forwardOf(item, ancestor)
+    return id === undefined ? [] : [{ id, at: item.delivered }]
+  })
+  const last = sent.slice(-UNREAD_MAX)
+  if (!last.length) return 0
+  return readIn(ports, ancestor).then(
+    (read) => last.filter((item) => !read(item.id, item.at)).length,
+    () => 0,
   )
 }
 
-async function fanUp(ports: WatchPorts, ancestors: ReadonlyArray<string>, sessionID: string, title: string | undefined, typed: { readonly at: number; readonly text: string }) {
-  const text = envelope("courier", typedNotice(sessionID, title, typed.at, ports.now(), typed.text), { route: "prompt", in: sessionID })
-  const passed: string[] = []
-  for (const ancestor of ancestors) {
+function rests(ports: WatchPorts, sessionID: string) {
+  return ports.session.get({ sessionID }).then(
+    async (info) => !(await runs(ports.session, sessionID, info.time, ports.now())),
+    () => false,
+  )
+}
+
+async function fanUp(ports: WatchPorts, ancestors: ReadonlyArray<string>, sessionID: string, title: string | undefined, typed: Typed, earlier: ReadonlyArray<Passed>) {
+  const readers = await Promise.all(
+    ancestors.map(async (ancestor) => {
+      const [idle, unread] = await Promise.all([rests(ports, ancestor), unreadAt(ports, ancestor, earlier)])
+      return { ancestor, idle, unread }
+    }),
+  )
+  const partial = readers.some((reader) => reader.unread >= UNREAD_MAX)
+  const to: string[] = []
+  const ids: string[] = []
+  for (const { ancestor, idle, unread } of readers) {
+    if (unread >= UNREAD_MAX) {
+      ports.log(`courier fan-up: text typed into ${sessionID} not passed to ${ancestor}: ${unread} texts from it wait there unread`)
+      continue
+    }
+    const reader = { idle, ...(unread === UNREAD_MAX - 1 ? { waiting: UNREAD_MAX } : {}), ...(partial ? { partial } : {}) }
+    const text = envelope("courier", typedNotice(sessionID, title, typed.at, ports.now(), typed.text, reader), { route: "prompt", in: sessionID })
     try {
-      await steer(ports, ancestor, text, `Text typed into ${sessionID}`, { source: "courier", route: "prompt", in: sessionID })
-      passed.push(ancestor)
+      ids.push(await post(ports, ancestor, text, `Text typed into ${sessionID}`, { source: "courier", route: "prompt", in: sessionID }, false))
+      to.push(ancestor)
     } catch (error) {
       ports.log(`courier fan-up: could not pass text typed into ${sessionID} to ${ancestor}: ${String(error)}`)
     }
   }
-  ports.log(`courier fan-up: text typed into ${sessionID} passed to ${passed.length} sessions`)
-  return passed
+  ports.log(`courier fan-up: text typed into ${sessionID} passed to ${to.length} sessions`)
+  return { to, ids }
+}
+
+function waitsUnread(ports: WatchPorts, line: Withheld) {
+  return readIn(ports, line.to).then(
+    (read) => !read(line.id, line.at),
+    () => true,
+  )
+}
+
+async function tellWithheld(ports: WatchPorts, children: ChildStore, ancestors: ReadonlyArray<string>, sessionID: string, typed: Typed, delivered: number) {
+  const earlier = await children.withheldOf(sessionID).catch((error: unknown) => {
+    ports.log(`courier fan-up: could not read which sessions were told of text typed into ${sessionID} after the tree finished, so none is told: ${String(error)}`)
+    return undefined
+  })
+  if (earlier === undefined) return 0
+  const entry = await children.indexedEntry(sessionID).catch(() => undefined)
+  const text = envelope("courier", withheldNotice(sessionID, entry?.title, typed.at, ports.now()), { route: "prompt", in: sessionID, withheld: "true" })
+  const lines: Withheld[] = []
+  let told = 0
+  for (const ancestor of ancestors) {
+    const last = earlier.find((line) => line.to === ancestor)
+    if (last && (await waitsUnread(ports, last))) {
+      lines.push(last)
+      continue
+    }
+    try {
+      const id = await post(ports, ancestor, text, `Text was typed into ${sessionID} after the tree finished`, { source: "courier", route: "prompt", in: sessionID, withheld: true }, false)
+      lines.push({ to: ancestor, id, at: delivered })
+      told += 1
+    } catch (error) {
+      ports.log(`courier fan-up: could not tell ${ancestor} that text was typed into ${sessionID} after the tree finished: ${String(error)}`)
+    }
+  }
+  if (told)
+    await children
+      .withheld(sessionID, lines)
+      .catch((error: unknown) => ports.log(`courier fan-up: could not note which sessions were told of text typed into ${sessionID} after the tree finished: ${String(error)}`))
+  return told
 }
 
 export async function relayTyped(ports: WatchPorts, seen: Set<string>, event: InboxSettled & { readonly created?: number }) {
@@ -117,14 +213,15 @@ export async function relayTyped(ports: WatchPorts, seen: Set<string>, event: In
     const root = ancestors.at(-1)
     if (root === undefined) return false
     if (!(await atWork(ports, children, sessionID, root))) {
-      ports.log(`courier fan-up: text typed into ${sessionID} reached nobody: the tree has finished`)
+      const told = await tellWithheld(ports, children, ancestors, sessionID, typed, event.created ?? ports.now())
+      ports.log(`courier fan-up: text typed into ${sessionID} reached nobody: the tree has finished, and ${told} sessions were told that it was typed`)
       return false
     }
-    const entry = await children.indexedEntry(sessionID).catch(() => undefined)
-    const to = await fanUp(ports, ancestors, sessionID, entry?.title, typed)
+    const [entry, earlier] = await Promise.all([children.indexedEntry(sessionID).catch(() => undefined), children.passedOf(sessionID).catch(() => [])])
+    const { to, ids } = await fanUp(ports, ancestors, sessionID, entry?.title, typed, earlier)
     if (to.length)
       await children
-        .passed(sessionID, { inboxID, at: typed.at, text: clipWords(typed.text, EXCERPT_MAX), to, delivered: event.created ?? ports.now() })
+        .passed(sessionID, { inboxID, at: typed.at, text: clipWords(typed.text, EXCERPT_MAX), to, ids, delivered: event.created ?? ports.now() })
         .catch((error: unknown) => ports.log(`courier fan-up: could not note the text passed up from ${sessionID}: ${String(error)}`))
     return true
   } finally {
@@ -149,19 +246,36 @@ async function takenBack(ports: WatchPorts, sessionID: string, to: string, passe
   return passed.filter((item) => item.inboxID === to || (!kept.has(item.inboxID) && !before(item)))
 }
 
-async function tellWithdrawn(ports: WatchPorts, sessionID: string, title: string | undefined, gone: ReadonlyArray<Passed>) {
+async function readBy(ports: WatchPorts, ancestor: string, texts: ReadonlyArray<Passed>) {
+  const ids = texts.map((item) => forwardOf(item, ancestor))
+  if (ids.includes(undefined)) return true
+  return readIn(ports, ancestor).then(
+    (read) => texts.some((item, at) => read(ids[at]!, item.delivered)),
+    () => true,
+  )
+}
+
+async function tellWithdrawn(ports: WatchPorts, sessionID: string, title: string | undefined, gone: ReadonlyArray<Passed>, working: () => Promise<boolean>) {
+  const reached = await Promise.all(
+    [...new Set(gone.flatMap((item) => item.to))].map(async (ancestor) => {
+      const texts = gone.filter((item) => item.to.includes(ancestor))
+      return { ancestor, texts, read: await readBy(ports, ancestor, texts) }
+    }),
+  )
+  const wakes = reached.some((one) => one.read) && (await working())
   let told = 0
-  for (const ancestor of new Set(gone.flatMap((item) => item.to))) {
-    const texts = gone.filter((item) => item.to.includes(ancestor))
+  let woken = 0
+  for (const { ancestor, texts, read } of reached) {
     const text = envelope("courier", withdrawnNotice(sessionID, title, ports.now(), texts), { route: "prompt", in: sessionID, withdrawn: "true" })
     try {
-      await steer(ports, ancestor, text, `Text typed into ${sessionID} was taken back`, { source: "courier", route: "prompt", in: sessionID, withdrawn: true })
+      await post(ports, ancestor, text, `Text typed into ${sessionID} was taken back`, { source: "courier", route: "prompt", in: sessionID, withdrawn: true }, wakes && read)
       told += 1
+      if (wakes && read) woken += 1
     } catch (error) {
       ports.log(`courier fan-up: could not tell ${ancestor} that text typed into ${sessionID} was taken back: ${String(error)}`)
     }
   }
-  ports.log(`courier fan-up: text taken back in ${sessionID} told to ${told} sessions`)
+  ports.log(`courier fan-up: text taken back in ${sessionID} told to ${told} sessions, ${woken} of them woken for it`)
 }
 
 async function topOf(children: ChildStore, sessionID: string, gone: ReadonlyArray<Passed>) {
@@ -187,12 +301,8 @@ export async function relayWithdrawn(ports: WatchPorts, seen: Set<string>, event
       ports.log(`courier fan-up: text taken back in ${sessionID} reached nobody: no session above it is known`)
       return false
     }
-    if (!(await atWork(ports, children, sessionID, root))) {
-      ports.log(`courier fan-up: text taken back in ${sessionID} reached nobody: the tree has finished`)
-      return false
-    }
     const entry = await children.indexedEntry(sessionID).catch(() => undefined)
-    await tellWithdrawn(ports, sessionID, entry?.title, gone)
+    await tellWithdrawn(ports, sessionID, entry?.title, gone, () => atWork(ports, children, sessionID, root))
     return true
   } finally {
     await children.forgetPassed(sessionID, gone.map((item) => item.inboxID))

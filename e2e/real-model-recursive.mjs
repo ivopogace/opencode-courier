@@ -141,7 +141,7 @@ async function tellAsPerson(sessionID, text, who) {
   if (!response.ok) throw new Error(`the person's message to ${sessionID}: HTTP ${response.status}`)
   console.log(`  (told ${sessionID}, ${who}, as the person: ${text})`)
 }
-async function takeBack({ sessionID, messageID, last }) {
+async function takeBack({ sessionID, messageID, last, unread = 0 }) {
   const post = (step, body) =>
     fetch(`${server}/api/session/${sessionID}/revert/${step}`, { method: "POST", headers: { authorization: auth, "content-type": "application/json" }, body: JSON.stringify(body) })
   const staged = await post("stage", { messageID, files: false })
@@ -149,6 +149,7 @@ async function takeBack({ sessionID, messageID, last }) {
   const committed = await post("commit", {})
   if (!committed.ok) throw new Error(`committing the revert in ${sessionID}: HTTP ${committed.status}`)
   console.log(`  (took the text back in ${sessionID} as the person: a revert staged at ${messageID} with files: false, then committed)`)
+  if (unread > 0) console.log(`  (${unread} session(s) above it had not read the text by then, and no session was left at work to wake them)`)
   return { sessionID, messageID, last, at: Date.now() }
 }
 
@@ -610,6 +611,9 @@ if (withdrawn) {
     for (const send of one.passed) notes.push(`withdrawn: ${who(one.id)} passed the text on to ${send.to}: ${short(send.message ?? "", 200)}`)
     for (const send of one.toItself) notes.push(`withdrawn: ${who(one.id)} sent a message to its own session, which passes the text on to nobody: ${short(send.message ?? "", 200)}`)
     if (!one.passed.length) notes.push(`withdrawn: ${who(one.id)} passed the text on to nobody`)
+    const list = tree.get(one.id).list
+    if (one.withdrawals > 0 && !list.slice(typedAt(list, halfID), one.until).some((message) => message.type === "assistant"))
+      notes.push(`withdrawn: ${who(one.id)} read the text and its withdrawal together, with no step of its own between them`)
   }
   if (holders.length && !reached.length) notes.push("withdrawn: no session got a withdrawal envelope")
   const later = [...tree].flatMap(([id, entry]) => sendsOf(entry.list).filter((send) => after(id, entry.list, send.index, sendStart(entry.list, send))).map((send) => ({ id, send })))

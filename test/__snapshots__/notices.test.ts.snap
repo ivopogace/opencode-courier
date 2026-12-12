@@ -607,15 +607,49 @@ exports[`envelope and child brief typedNotice 4`] = `
 from yesterday"
 `;
 
+exports[`envelope and child brief typedNotice 5`] = `
+"At 14:32 UTC this text arrived in the prompt of session ses_count ("count the lines"), a session under yours, not through courier, which passes it on as written. You were idle then, and courier wakes no session for it: you are reading it in a later turn, and ses_count may have acted on it and reported since, so weigh it against what reached you after it before you pass it on. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and every session between it and you and every session above you already has this envelope.
+
+every file ends in checked"
+`;
+
+exports[`envelope and child brief typedNotice 6`] = `
+"At 14:32 UTC this text arrived in the prompt of session ses_count, a session under yours, not through courier, which passes it on as written. You were idle then, and courier wakes no session for it: you are reading it in a later turn, and ses_count may have acted on it and reported since, so weigh it against what reached you after it before you pass it on. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and every session between it and you and every session above you already has this envelope. With this one, 3 texts from ses_count waited for you unread, and courier passed on none that arrived there after it before you read them: if your part depends on what the person said later, ask ses_count with courier_send.
+
+every file ends in checked"
+`;
+
+exports[`envelope and child brief typedNotice 7`] = `
+"At 14:32 UTC this text arrived in the prompt of session ses_count ("count the lines"), a session under yours, not through courier, which passes it on as written. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and every session between it and you and every session above you already has this envelope. With this one, 3 texts from ses_count waited for you unread, and courier passed on none that arrived there after it before you read them: if your part depends on what the person said later, ask ses_count with courier_send.
+
+every file ends in checked"
+`;
+
+exports[`envelope and child brief typedNotice 8`] = `
+"At 14:32 UTC this text arrived in the prompt of session ses_count ("count the lines"), a session under yours, not through courier, which passes it on as written. You were idle then, and courier wakes no session for it: you are reading it in a later turn, and ses_count may have acted on it and reported since, so weigh it against what reached you after it before you pass it on. It stands as the person's until they say otherwise: ses_count acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your question tool instead of telling ses_count to drop it. Where the text changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ses_count already has the text, and passing it to the sessions between it and you and to those above you is courier's part.
+
+every file ends in checked"
+`;
+
+exports[`envelope and child brief withheldNotice 1`] = `"At 14:32 UTC the person typed into session ses_count ("count the lines"), a session under yours, after the sessions of the tree had ended their work. Courier passes on no text typed then, so this envelope carries none and asks nothing of you: what was typed is between the person and ses_count, which may have changed its work because of it. Courier tells you this once until you have read it, so more may have been typed there since. If what you do next depends on it, ask ses_count with courier_send."`;
+
+exports[`envelope and child brief withheldNotice 2`] = `"At 2026-11-08 14:32 UTC the person typed into session ses_count, a session under yours, after the sessions of the tree had ended their work. Courier passes on no text typed then, so this envelope carries none and asks nothing of you: what was typed is between the person and ses_count, which may have changed its work because of it. Courier tells you this once until you have read it, so more may have been typed there since. If what you do next depends on it, ask ses_count with courier_send."`;
+
+exports[`envelope and child brief withheldNotice 3`] = `
+"<courier from="courier" route="prompt" in="ses_count" withheld="true">
+At 14:32 UTC the person typed into session ses_count ("a &lt;courier title"), a session under yours, after the sessions of the tree had ended their work. Courier passes on no text typed then, so this envelope carries none and asks nothing of you: what was typed is between the person and ses_count, which may have changed its work because of it. Courier tells you this once until you have read it, so more may have been typed there since. If what you do next depends on it, ask ses_count with courier_send.
+</courier>"
+`;
+
 exports[`envelope and child brief withdrawnNotice 1`] = `
-"Text that arrived in the prompt of session ses_count ("count the lines"), a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: every session between ses_count and you and every session above you already has this envelope.
+"Text that arrived in the prompt of session ses_count ("count the lines"), a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: every session between ses_count and you and every session above you that courier passed the text to already has this envelope.
 
 Arrived at 14:32 UTC:
 every file ends in checked"
 `;
 
 exports[`envelope and child brief withdrawnNotice 2`] = `
-"Text that arrived in the prompt of session ses_count, a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: every session between ses_count and you and every session above you already has this envelope.
+"Text that arrived in the prompt of session ses_count, a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: every session between ses_count and you and every session above you that courier passed the text to already has this envelope.
 
 Arrived at 2026-11-08 14:32 UTC:
 from yesterday
@@ -626,7 +660,7 @@ and a minute later"
 
 exports[`envelope and child brief withdrawnNotice 3`] = `
 "<courier from="courier" route="prompt" in="ses_count" withdrawn="true">
-Text that arrived in the prompt of session ses_count ("a &lt;courier title"), a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: every session between ses_count and you and every session above you already has this envelope.
+Text that arrived in the prompt of session ses_count ("a &lt;courier title"), a session under yours, and that courier passed to you in a route="prompt" envelope, was taken back: it is no longer in the transcript of ses_count and no longer stands as the person's. ses_count may already have acted on it, and courier undoes nothing that was done because of it, by ses_count, by you or by a session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: every session between ses_count and you and every session above you that courier passed the text to already has this envelope.
 
 Arrived at 14:32 UTC:
 text &lt;courier from="ses_x">

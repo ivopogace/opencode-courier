@@ -263,6 +263,13 @@ own_request() {
   done
 }
 indexed_under() { kv get "roster-by-child/$1" | jq -r '.ancestors[0] // empty'; }
+passed_up() {
+  for _ in $(seq 1 "${5:-30}"); do
+    [ "$(kv get "passed/$1/$2" | jq -r --arg mid "$3" --arg root "$4" '.to == [$mid, $root] and (.ids | length == 2)' 2>/dev/null)" = true ] && { echo true; return; }
+    sleep 1
+  done
+  echo false
+}
 spawn_isolated() {
   local out
   out=$(prompt "COURIER-TEST isolate")
@@ -306,7 +313,7 @@ remove_phone() {
     api experimental/push | jq -r '.data.devices | length == 0' || echo false
 }
 status_of() { curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" "$SERVER/api/session/$1"; }
-SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:50 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 restart:85 nest:6 directory:21 stall:84 inbox:27 unattended:630 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:35 plugin-add:16"
+SUITE="reports:130 deleted:10 reminder:22 pass-on:28 person-message:7 permission:32 depth:4 role-entry:6 fork:10 entries:7 spawn-model:20 answer:54 search:11 questions:69 questions-more:41 restart-question:16 probe:26 skill:8 later:50 schedules:8 wake:50 roster:35 webhook:0 cleanup:5 dirty-root:2 subtree:30 failed-live:11 subagent:2 subagent-role:6 archive:150 restart:85 nest:6 directory:21 stall:84 inbox:27 unattended:630 busy:45 spawn-native:12 stored-native:15 total-refusal:23 early-report:34 own-checkin:41 idle-stop:40 rolling-slot:33 person-up:42 plugin-add:16"
 BOUND="restart-question roster"
 
 shard_groups() {
@@ -824,58 +831,137 @@ run_pass_on() {
 }
 
 run_person_up() {
-  scenario "text typed into a spawned session reaches every session above it from the plugin, and not once the tree has finished"
+  scenario "text typed into a spawned session of a tree at work is passed to every session above it without waking one, and a fourth is held back while three wait unread"
+  child_delay 1000
   out=$(prompt "COURIER-RELAY-PERSON")
   root=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
   mid=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
   leaf=$(spawned_by "$mid")
   check "the child started a grandchild" "$([ -n "$leaf" ] && [ "$(indexed_under "$leaf")" = "$mid" ] && echo true || echo false)"
-  check "the grandchild ended a turn without a report, so the tree is at work" "$([ -n "$(reply_time "$leaf" "LEAF WAITS" 30)" ] && echo true || echo false)"
+  check "the grandchild scheduled a check-in and ended its turn owing its report" "$([ -n "$(reply_time "$leaf" "LEAF WAITS" 30)" ] && echo true || echo false)"
+  turn_ended "$leaf"
+  turn_ended "$mid"
+  check "so the tree is at work: its parent was not told that it ended without a report" \
+    "$(end_handled "$leaf" "$mid" && [ -n "$(kv get "report/$leaf/prompt")" ] && [ -z "$(kv get "report/$leaf/told")" ] && echo true || echo false)"
   check "the grandchild's brief says courier passes it up, and does not ask it to" \
     "$([ "$(has_text "$leaf" "Do not send it up yourself" 10)" = true ] && ! texts "$leaf" | grep -qF "the person's word" && echo true || echo false)"
   check "the grandchild's task prompt reached its inbox marked as courier's" \
     "$(jq -sr --arg leaf "$leaf" '[.[] | select(.type == "session.inbox.enqueued" and .sessionID == $leaf and .item.type == "user")] | first | .item.metadata.source == "courier" and .item.metadata.task == true' <(probe_log))"
-  prompt_in "$leaf" "PERSON-SAYS: print the number, do not write a file" >/dev/null
-  check "the root replied to the envelope" "$([ -n "$(reply_time "$root" "ROOT HEARD TYPED" 45)" ] && echo true || echo false)"
-  check "the middle replied to the envelope" "$([ -n "$(reply_time "$mid" "RELAYER HEARD TYPED" 45)" ] && echo true || echo false)"
-  for session in "$root" "$mid"; do
-    check "$([ "$session" = "$root" ] && echo root || echo middle) holds exactly one envelope, naming the session and the route" \
-      "$(api "session/$session/message" | jq -r --arg open "<courier from=\"courier\" route=\"prompt\" in=\"$leaf\">" '[.data[] | select(.type == "synthetic") | .text | select(startswith($open) and contains("PERSON-SAYS"))] | length == 1')"
+  mid_requests=$(model_requests "$mid")
+  root_requests=$(model_requests "$root")
+  for n in 1 2 3; do
+    typed=$(api_post "session/$leaf/prompt" "{\"text\":\"PERSON-SAYS-$n: print the number, do not write a file\"}" | jq -r '.data.id // empty')
+    [ "$n" = 1 ] && first=$typed
+    check "text $n typed into the grandchild is passed to the middle and the root" "$(passed_up "$leaf" "$typed" "$mid" "$root")"
   done
-  check "the middle reported, once the grandchild had" "$([ -n "$(reply_time "$root" "ROOT GOT REPORT" 60)" ] && echo true || echo false)"
+  fourth=$(api_post "session/$leaf/prompt" '{"text":"PERSON-SAYS-4: print it twice"}' | jq -r '.data.id // empty')
+  check "a fourth is held back from the middle and the root, which have three unread" \
+    "$([ "$(wait_log "courier fan-up: text typed into $leaf not passed to $mid: 3 texts from it wait there unread" 30)" = true ] &&
+      [ "$(wait_log "courier fan-up: text typed into $leaf not passed to $root: 3 texts from it wait there unread" 10)" = true ] && echo true || echo false)"
+  check "and nothing is kept of what was passed for it" \
+    "$([ -n "$fourth" ] && [ "$(wait_log "courier fan-up: text typed into $leaf passed to 0 sessions" 10)" = true ] && [ -z "$(kv get "passed/$leaf/$fourth")" ] && echo true || echo false)"
+  turn_ended "$leaf"
+  check "the six envelopes were sent as steers that start no turn" \
+    "$(jq -sr --arg mid "$mid" --arg root "$root" '[.[] | select(.type == "session.inbox.enqueued" and (.sessionID == $mid or .sessionID == $root) and .item.metadata.route == "prompt")] |
+      unique_by(.id) | length == 6 and all(.[]; .item.metadata.resume == false and .item.delivery == "steer")' <(probe_log))"
+  check "neither session above was woken: both are at rest, their models were not called and no wake is watched" \
+    "$([ "$(finished "$mid")" = true ] && [ "$(finished "$root")" = true ] && [ "$(model_requests "$mid")" = "$mid_requests" ] && [ "$(model_requests "$root")" = "$root_requests" ] &&
+      [ -z "$(kv get "wake/$mid/$(kv get "passed/$leaf/$first" | jq -r '.ids[0]')")" ] && echo true || echo false)"
+  api_post "session/$leaf/prompt" '{"text":"PERSON-REPORT: report now"}' >/dev/null
+  check "the grandchild's report woke the middle, which read the texts in that turn" "$([ -n "$(reply_time "$mid" "RELAYER HEARD TYPED" 45)" ] && echo true || echo false)"
+  check "the middle's report woke the root, which read them and the report in one turn" "$([ -n "$(reply_time "$root" "ROOT HEARD TYPED ROOT GOT REPORT" 60)" ] && echo true || echo false)"
+  for session in "$root" "$mid"; do
+    check "$([ "$session" = "$root" ] && echo root || echo middle) holds the three texts once each, in the order typed, with no reply of its own before the report that woke it" \
+      "$(api "session/$session/message" | jq -r --arg open "<courier from=\"courier\" route=\"prompt\" in=\"$leaf\">" '.data | sort_by(.id) as $m |
+        [range(0; $m | length) | select($m[.].type == "synthetic" and ($m[.].text | startswith($open)))] as $e |
+        ([range(0; $m | length) | select($m[.].type == "synthetic" and ($m[.].text | contains(" status=\"done\">")))] | first) as $r |
+        ($e | length == 3) and ([$e[] | $m[.].text | capture("PERSON-SAYS-(?<n>[0-9])").n] == ["1", "2", "3"]) and $r != null and $e[2] < $r and
+        ([$m[$e[0]:$r][] | select(.type == "assistant")] | length == 0)')"
+  done
+  envelopes=$(api "session/$root/message" | jq -c --arg open "<courier from=\"courier\" route=\"prompt\" in=\"$leaf\">" '.data | sort_by(.id) | [.[] | select(.type == "synthetic") | .text | select(startswith($open))]')
+  check "each tells the root it was idle when the text arrived and reads it in a later turn" \
+    "$(jq -r 'length == 3 and all(.[]; contains("You were idle then, and courier wakes no session for it: you are reading it in a later turn"))' <<<"$envelopes")"
+  check "only the third says that later text was held back" \
+    "$(jq -r --arg leaf "$leaf" '[.[] | contains("With this one, 3 texts from " + $leaf + " waited for you unread, and courier passed on none that arrived there after it")] == [false, false, true]' <<<"$envelopes")"
+  check "neither session above holds the fourth text or the one that asked for the report" \
+    "$(! texts "$root" | grep -qE "PERSON-SAYS-4|PERSON-REPORT" && ! texts "$mid" | grep -qE "PERSON-SAYS-4|PERSON-REPORT" && echo true || echo false)"
   check "the grandchild heard nothing from the middle" \
     "$(api "session/$leaf/message" | jq -r --arg mid "$mid" '[.data[] | select(.type == "synthetic") | .text | select(startswith("<courier from=\"" + $mid + "\""))] | length == 0')"
   turn_ended "$root"
+
+  scenario "text typed into a spawned session of a finished tree stays there: each session above is told once, without being woken, that the person typed, until it has read that"
+  mid_requests=$(model_requests "$mid")
+  root_requests=$(model_requests "$root")
   prompt_in "$leaf" "PERSON-LATE" >/dev/null
-  check "text typed into the finished tree is logged as reaching nobody" "$(wait_log "courier fan-up: text typed into $leaf reached nobody: the tree has finished" 30)"
-  check "and the root holds no envelope for it" "$(api "session/$root/message" | jq -r '[.data[] | select(.type == "synthetic") | .text | select(contains("PERSON-LATE"))] | length == 0')"
+  check "text typed into the finished tree is logged as reaching nobody, with the two sessions above told that it was typed" \
+    "$(wait_log "courier fan-up: text typed into $leaf reached nobody: the tree has finished, and 2 sessions were told that it was typed" 30)"
+  prompt_in "$leaf" "PERSON-LATER" >/dev/null
+  check "more text typed there adds no line while the first waits unread" \
+    "$(wait_log "courier fan-up: text typed into $leaf reached nobody: the tree has finished, and 0 sessions were told that it was typed" 30)"
+  check "the middle and the root got one line each, as a steer that starts no turn" \
+    "$(jq -sr --arg mid "$mid" --arg root "$root" --arg leaf "$leaf" '[.[] | select(.type == "session.inbox.enqueued" and .item.metadata.withheld == true and .item.metadata.in == $leaf)] | unique_by(.id) |
+      (map(.sessionID) | sort) == ([$mid, $root] | sort) and all(.[]; .item.metadata.resume == false and .item.delivery == "steer")' <(probe_log))"
+  check "neither was woken: both are at rest and their models were not called" \
+    "$([ "$(finished "$mid")" = true ] && [ "$(finished "$root")" = true ] && [ "$(model_requests "$mid")" = "$mid_requests" ] && [ "$(model_requests "$root")" = "$root_requests" ] && echo true || echo false)"
+  prompt_in "$root" "ROOT-NUDGE" >/dev/null
+  check "in its next turn the root read its line" "$([ -n "$(reply_time "$root" "ROOT HEARD WITHHELD" 45)" ] && echo true || echo false)"
+  check "the root holds one line, which names the session and says that courier tells it once until it is read" \
+    "$(api "session/$root/message" | jq -r --arg open "<courier from=\"courier\" route=\"prompt\" in=\"$leaf\" withheld=\"true\">" --arg leaf "$leaf" \
+      '[.data[] | select(.type == "synthetic") | .text | select(startswith($open))] |
+        length == 1 and (.[0] | contains("the person typed into session " + $leaf) and contains("Courier tells you this once until you have read it"))')"
+  check "and nothing of what was typed" "$(! texts "$root" | grep -qF "PERSON-LATE" && echo true || echo false)"
+  turn_ended "$root"
+  prompt_in "$leaf" "PERSON-LATEST" >/dev/null
+  check "the root, which has read its line, is told of the next text, and the middle, which has not, is not" \
+    "$(wait_log "courier fan-up: text typed into $leaf reached nobody: the tree has finished, and 1 sessions were told that it was typed" 30)"
+  check "the middle's model was not called" "$([ "$(model_requests "$mid")" = "$mid_requests" ] && echo true || echo false)"
+  turn_ended "$leaf"
 
   scenario "the envelope gives text typed into a spawned session the person's standing and takes a conflict to the person, as the brief does"
-  envelope=$(api "session/$root/message" | jq -r --arg open "<courier from=\"courier\" route=\"prompt\" in=\"$leaf\">" \
-    '[.data[] | select(.type == "synthetic") | .text | select(startswith($open) and contains("PERSON-SAYS"))] | first // ""')
+  envelope=$(jq -r 'first // ""' <<<"$envelopes")
   check "the root's envelope says the text arrived in the grandchild's prompt and stands as the person's" \
     "$(grep -qF "arrived in the prompt of session $leaf" <<<"$envelope" && grep -qF "It stands as the person's until they say otherwise" <<<"$envelope" && echo true || echo false)"
   check "it has a session above ask the person about a conflict, and names no other sender" \
     "$(grep -qF "ask the person with your question tool instead of telling $leaf to drop it" <<<"$envelope" && ! grep -qiE "cannot tell who|unverified|a client|password" <<<"$envelope" && echo true || echo false)"
   check "the grandchild's brief states the same rule" "$(has_text "$leaf" "stands as the person's until the person says otherwise" 10)"
 
-  scenario "text typed into a spawned session and taken back before the model answers, as the TUI's stop does, is withdrawn at every session above it"
+  scenario "a session that ended its turn without reporting does not keep its tree at work: text typed into it stays there"
+  child_delay 1000
+  out=$(prompt "COURIER-RELAY-PERSON-SILENT")
+  root=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
+  mid=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
+  leaf=$(spawned_by "$mid")
+  check "the grandchild ended its turn without a report, and the middle was told" \
+    "$([ -n "$leaf" ] && [ "$(has_text "$mid" "<courier from=\"$leaf\" ended=\"without-report\">" 45)" = true ] && echo true || echo false)"
+  check "so did the middle, and the root was told" "$(has_text "$root" "<courier from=\"$mid\" ended=\"without-report\">" 45)"
+  turn_ended "$leaf"
+  turn_ended "$mid"
+  turn_ended "$root"
+  check "both still owe their reports" \
+    "$([ "$(reported "$leaf")" = false ] && [ "$(reported "$mid")" = false ] && [ -n "$(kv get "report/$leaf/told")" ] && [ -n "$(kv get "report/$mid/told")" ] && echo true || echo false)"
+  prompt_in "$leaf" "PERSON-AFTER: print the number" >/dev/null
+  check "text typed into the grandchild is logged as reaching nobody" \
+    "$(wait_log "courier fan-up: text typed into $leaf reached nobody: the tree has finished, and 2 sessions were told that it was typed" 30)"
+  check "and neither session above holds the text" \
+    "$(! texts "$root" | grep -qF "PERSON-AFTER" && ! texts "$mid" | grep -qF "PERSON-AFTER" && echo true || echo false)"
+  turn_ended "$leaf"
+  turn_ended "$mid"
+  turn_ended "$root"
+
+  scenario "text typed into a spawned session and taken back before the model answers, as the TUI's stop does, is withdrawn at every session above it that has not read it, without waking one"
+  child_delay 1000
   out=$(prompt "COURIER-RELAY-PERSON")
   root=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
   mid=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
   leaf=$(spawned_by "$mid")
-  check "a second tree is at work, its grandchild owing a report" "$([ -n "$leaf" ] && [ -n "$(reply_time "$leaf" "LEAF WAITS" 30)" ] && echo true || echo false)"
+  check "a tree is at work, its grandchild owing a report" "$([ -n "$leaf" ] && [ -n "$(reply_time "$leaf" "LEAF WAITS" 30)" ] && echo true || echo false)"
   turn_ended "$leaf"
-  typed=$(api_post "session/$leaf/prompt" '{"text":"PERSON-TAKES-BACK: write the number to a file"}' | jq -r '.data.id // empty')
-  check "text sent to the grandchild through the API reached the root and the middle" \
-    "$([ -n "$typed" ] && [ "$(has_text "$root" "PERSON-TAKES-BACK" 30)" = true ] && [ "$(has_text "$mid" "PERSON-TAKES-BACK" 30)" = true ] && echo true || echo false)"
-  check "what was passed is kept under the message's id, with the sessions it reached" \
-    "$(kv get "passed/$leaf/$typed" | jq -r --arg mid "$mid" --arg root "$root" '.to == [$mid, $root] and (.text | startswith("PERSON-TAKES-BACK"))')"
-  check "the root and the middle replied to the envelope" \
-    "$([ -n "$(reply_time "$root" "ROOT HEARD TYPED" 45)" ] && [ -n "$(reply_time "$mid" "RELAYER HEARD TYPED" 45)" ] && echo true || echo false)"
   turn_ended "$mid"
-  turn_ended "$root"
-  prompt_at=$(kv get "report/$mid/prompt" | jq -r .at)
+  mid_requests=$(model_requests "$mid")
+  root_requests=$(model_requests "$root")
+  typed=$(api_post "session/$leaf/prompt" '{"text":"PERSON-TAKES-BACK: write the number to a file"}' | jq -r '.data.id // empty')
+  check "text sent to the grandchild through the API is passed to the middle and the root, and kept under the message's id" \
+    "$([ -n "$typed" ] && [ "$(passed_up "$leaf" "$typed" "$mid" "$root")" = true ] && kv get "passed/$leaf/$typed" | jq -r '.text | startswith("PERSON-TAKES-BACK")')"
   check "the grandchild's turn is interrupted before the model answers" \
     "$(api_post "session/$leaf/interrupt?resume=true" '{}' | jq -r '(.data // .) | .interrupted == true')"
   check "and has ended" "$([[ $(person "experimental/session/$leaf/wait") == 20* ]] && echo true || echo false)"
@@ -885,35 +971,44 @@ run_person_up() {
     "$(api_post "session/$leaf/revert/stage" "$(jq -nc --arg id "$typed" '{messageID: $id, files: false}')" | jq -r --arg id "$typed" '.data.messageID == $id')"
   check "and committed" "$([[ $(person "session/$leaf/revert/commit") == 20* ]] && echo true || echo false)"
   check "the grandchild's transcript no longer has the text" "$(api "session/$leaf/message" | jq -r --arg id "$typed" 'any(.data[]; .id == $id) | not')"
-  check "the root replied to the withdrawal" "$([ -n "$(reply_time "$root" "ROOT HEARD WITHDRAWN" 45)" ] && echo true || echo false)"
-  check "the middle replied to the withdrawal" "$([ -n "$(reply_time "$mid" "RELAYER HEARD WITHDRAWN" 45)" ] && echo true || echo false)"
-  for session in "$root" "$mid"; do
-    check "$([ "$session" = "$root" ] && echo root || echo middle) holds exactly one withdrawal, naming the session and the route and showing the text" \
-      "$(api "session/$session/message" | jq -r --arg open "<courier from=\"courier\" route=\"prompt\" in=\"$leaf\" withdrawn=\"true\">" --arg leaf "$leaf" \
-        '[.data[] | select(.type == "synthetic") | .text | select(startswith($open) and contains("was taken back: it is no longer in the transcript of " + $leaf) and contains("PERSON-TAKES-BACK: write the number to a file"))] | length == 1')"
-  done
-  check "the plugin logged whom it told" "$(wait_log "courier fan-up: text taken back in $leaf told to 2 sessions" 10)"
+  check "the plugin logged whom it told" "$(wait_log "courier fan-up: text taken back in $leaf told to 2 sessions" 30)"
   check "what was passed is forgotten" "$([ -z "$(kv get "passed/$leaf/$typed")" ] && echo true || echo false)"
-  turn_ended "$mid"
-  check "the withdrawal asked the middle for no new report" "$(kv get "report/$mid/prompt" | jq -r --argjson prompt "$prompt_at" '.at == $prompt')"
+  check "each withdrawal was sent as a steer that starts no turn" \
+    "$(jq -sr --arg mid "$mid" --arg root "$root" '[.[] | select(.type == "session.inbox.enqueued" and (.sessionID == $mid or .sessionID == $root) and .item.metadata.withdrawn == true)] |
+      unique_by(.id) | length == 2 and all(.[]; .item.metadata.resume == false and .item.delivery == "steer")' <(probe_log))"
+  check "neither session above was woken, by the text or by its withdrawal" \
+    "$([ "$(finished "$mid")" = true ] && [ "$(finished "$root")" = true ] && [ "$(model_requests "$mid")" = "$mid_requests" ] && [ "$(model_requests "$root")" = "$root_requests" ] && echo true || echo false)"
+  prompt_in "$root" "ROOT-NUDGE" >/dev/null
+  check "in its next turn the root read the text and its withdrawal together" "$([ -n "$(reply_time "$root" "ROOT HEARD TYPED ROOT HEARD WITHDRAWN" 45)" ] && echo true || echo false)"
+  check "the root holds one of each, the withdrawal right after the text, naming the session and the route and showing the text" \
+    "$(api "session/$root/message" | jq -r --arg leaf "$leaf" '.data | sort_by(.id) as $m |
+      [range(0; $m | length) | select($m[.].type == "synthetic" and ($m[.].text | startswith("<courier from=\"courier\" route=\"prompt\" in=\"" + $leaf + "\">") and contains("PERSON-TAKES-BACK")))] as $e |
+      [range(0; $m | length) | select($m[.].type == "synthetic" and ($m[.].text | startswith("<courier from=\"courier\" route=\"prompt\" in=\"" + $leaf + "\" withdrawn=\"true\">") and
+        contains("was taken back: it is no longer in the transcript of " + $leaf) and contains("PERSON-TAKES-BACK: write the number to a file")))] as $w |
+      ($e | length == 1) and ($w | length == 1) and $e[0] < $w[0] and ([$m[$e[0]:$w[0]][] | select(.type == "assistant")] | length == 0)')"
+  turn_ended "$root"
+  check "the middle, which nothing has woken, has read neither" \
+    "$([ "$(model_requests "$mid")" = "$mid_requests" ] && ! texts "$mid" | grep -qF "PERSON-TAKES-BACK" && echo true || echo false)"
 
-  scenario "text taken back in a session its parent has cleaned up is still withdrawn at every session it reached, and what was passed goes when the session is deleted"
+  scenario "text taken back in a session its parent has cleaned up wakes every session that has read it while the tree is at work, and what was passed goes when the session is deleted"
+  child_delay 1000
   out=$(prompt "COURIER-RELAY-PERSON")
   root=$(jq -r 'select(.type == "tool_use") | .sessionID' <<<"$out" | head -1)
   mid=$(tool_state courier_spawn <<<"$out" | jq -r '.metadata.metadata.sessionID')
   leaf=$(spawned_by "$mid")
-  check "a third tree is at work, its grandchild owing a report" "$([ -n "$leaf" ] && [ -n "$(reply_time "$leaf" "LEAF WAITS" 30)" ] && echo true || echo false)"
+  check "a tree is at work, its grandchild owing a report" "$([ -n "$leaf" ] && [ -n "$(reply_time "$leaf" "LEAF WAITS" 30)" ] && echo true || echo false)"
   turn_ended "$leaf"
   stays=$(api_post "session/$leaf/prompt" '{"text":"PERSON-STAYS: print the number"}' | jq -r '.data.id // empty')
-  check "a first text sent to the grandchild through the API reached the root and the middle" \
-    "$([ -n "$stays" ] && [ "$(has_text "$root" "PERSON-STAYS" 30)" = true ] && [ "$(has_text "$mid" "PERSON-STAYS" 30)" = true ] && echo true || echo false)"
+  check "a first text sent to the grandchild through the API is passed to the middle and the root" "$([ -n "$stays" ] && passed_up "$leaf" "$stays" "$mid" "$root" || echo false)"
   turn_ended "$leaf"
   typed=$(api_post "session/$leaf/prompt" '{"text":"PERSON-CLEANED-UP: write the number to a file"}' | jq -r '.data.id // empty')
-  check "a second one reached them too" \
-    "$([ -n "$typed" ] && [ "$(has_text "$root" "PERSON-CLEANED-UP" 30)" = true ] && [ "$(has_text "$mid" "PERSON-CLEANED-UP" 30)" = true ] && echo true || echo false)"
+  check "a second one is passed to them too" "$([ -n "$typed" ] && passed_up "$leaf" "$typed" "$mid" "$root" || echo false)"
   check "the grandchild reported" "$(has_text "$mid" "<courier from=\"$leaf\" status=\"done\">" 30)"
   check "and its parent cleaned it up: its roster entry, reverse key and report state are gone" \
     "$(for _ in $(seq 1 30); do [ -z "$(kv get "roster/$mid/$leaf")$(kv get "roster-by-child/$leaf")$(kv get "report/$leaf/prompt")" ] && { echo true; exit; }; sleep 1; done; echo false)"
+  check "the middle then sent the root a blocked report, which keeps the tree at work" "$(has_text "$root" "<courier from=\"$mid\" status=\"blocked\">" 30)"
+  check "both sessions above have read the two texts, in the turns those reports started" \
+    "$([ -n "$(reply_time "$mid" "RELAYER HEARD TYPED" 45)" ] && [ -n "$(reply_time "$root" "ROOT HEARD TYPED" 45)" ] && echo true || echo false)"
   check "what was passed outlives the cleanup, both texts" \
     "$([ "$(kv get "passed/$leaf/$stays" | jq -r --arg mid "$mid" --arg root "$root" '.to == [$mid, $root]')" = true ] &&
       kv get "passed/$leaf/$typed" | jq -r --arg mid "$mid" --arg root "$root" '.to == [$mid, $root] and (.text | startswith("PERSON-CLEANED-UP"))')"
@@ -921,6 +1016,7 @@ run_person_up() {
   turn_ended "$leaf"
   turn_ended "$mid"
   turn_ended "$root"
+  prompt_at=$(kv get "report/$mid/prompt" | jq -r .at)
   check "the revert is staged at the second text, leaving the files alone" \
     "$(api_post "session/$leaf/revert/stage" "$(jq -nc --arg id "$typed" '{messageID: $id, files: false}')" | jq -r --arg id "$typed" '.data.messageID == $id')"
   check "and committed" "$([[ $(person "session/$leaf/revert/commit") == 20* ]] && echo true || echo false)"
@@ -935,8 +1031,13 @@ run_person_up() {
           length == 1 and (.[0] | contains("the prompt of session " + $leaf + ", a session under yours") and contains("PERSON-CLEANED-UP: write the number to a file") and (contains("PERSON-STAYS") | not))')"
   done
   check "the plugin logged whom it told" "$(wait_log "courier fan-up: text taken back in $leaf told to 2 sessions" 10)"
+  check "each withdrawal was sent to wake its session" \
+    "$(jq -sr --arg mid "$mid" --arg root "$root" '[.[] | select(.type == "session.inbox.enqueued" and (.sessionID == $mid or .sessionID == $root) and .item.metadata.withdrawn == true)] |
+      unique_by(.id) | length == 2 and all(.[]; .item.metadata | has("resume") | not)' <(probe_log))"
   check "the text taken back is forgotten, the one that stands is kept" \
     "$([ -z "$(kv get "passed/$leaf/$typed")" ] && [ -n "$(kv get "passed/$leaf/$stays")" ] && echo true || echo false)"
+  turn_ended "$mid"
+  check "the withdrawal asked the middle for no new report" "$(kv get "report/$mid/prompt" | jq -r --argjson prompt "$prompt_at" '.at == $prompt')"
   check "the grandchild is deleted" "$([[ $(curl -s -o /dev/null -w '%{http_code}' -u "opencode:$OPENCODE_PASSWORD" -X DELETE "$SERVER/api/session/$leaf") == 20* ]] && echo true || echo false)"
   check "and what was passed from it is gone" \
     "$(for _ in $(seq 1 20); do [ -z "$(kv get "passed/$leaf/$stays")" ] && { echo true; exit; }; sleep 1; done; echo false)"

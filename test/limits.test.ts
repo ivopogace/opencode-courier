@@ -2,14 +2,14 @@ import { describe, expect, test } from "bun:test"
 import { DateTime } from "effect"
 import { send } from "../src/tree/send.js"
 import { spawn } from "../src/tree/spawn.js"
-import { admit, liveBelow } from "../src/tree/limits.js"
+import { admit, live, liveBelow } from "../src/tree/limits.js"
 import { shapeContext } from "../src/tree/context.js"
 import { busy, DEFAULT_LIMITS, endedAt, endsIdle, readLimits, readRemovedOptions, turnEnd } from "../src/tree/domain.js"
 import { runs, turnOf } from "../src/tree/running.js"
 import type { ContextPorts, CourierPorts, LimitPorts, Role, SpawnGate } from "../src/tree/ports.js"
 import { SKILL_ID } from "../src/kernel/protocol.js"
 import { childBrief, depthRefusal, childrenRefusal, ROLE_KEY, ROLE_PREFIX, rolePart, STANDING_KEY, standingEntry, totalRefusal } from "../src/tree/text.js"
-import { reportOf } from "../src/tree/report.js"
+import { endedUnreported, reportOf } from "../src/tree/report.js"
 import { childStore, wakeStore } from "../src/tree/store.js"
 import { fakeInstructions as sharedInstructions, withInstructions } from "./fixtures/instructions.js"
 
@@ -568,6 +568,32 @@ describe("a failed session with live sessions under it (#462)", () => {
   })
 })
 
+describe("endedUnreported", () => {
+  const noted = async (note: (children: ReturnType<typeof childStore>) => Promise<unknown>) => {
+    const { storage } = limitPorts(DEFAULT_LIMITS)
+    const children = childStore(storage)
+    await note(children)
+    return endedUnreported(children, "ses_a")
+  }
+
+  test("a session nothing reached, and one that owes its report with its parent untold, have not", async () => {
+    expect(await noted(async () => undefined)).toBe(false)
+    expect(await noted((children) => children.prompted("ses_a", 100))).toBe(false)
+    expect(await noted(async (children) => (await children.told("ses_a", 50), children.prompted("ses_a", 100)))).toBe(false)
+    expect(await noted(async (children) => (await children.stopped("ses_a", 50), children.prompted("ses_a", 100)))).toBe(false)
+  })
+
+  test("one whose parent was told since its prompt, or that was stopped since, has", async () => {
+    expect(await noted(async (children) => (await children.prompted("ses_a", 100), children.told("ses_a", 150)))).toBe(true)
+    expect(await noted(async (children) => (await children.prompted("ses_a", 100), children.stopped("ses_a", 100)))).toBe(true)
+  })
+
+  test("one that has reported, failed or been interrupted since has not: it owes nothing", async () => {
+    for (const by of ["report", "failed", "interrupted"] as const)
+      expect(await noted(async (children) => (await children.prompted("ses_a", 100), await children.told("ses_a", 150), children.settled("ses_a", by, 200)))).toBe(false)
+  })
+})
+
 describe("admit, with children that owe a report", () => {
   async function owing(c: "failed" | "interrupted" | "silent") {
     const { ports, child, storage } = limitPorts({ ...DEFAULT_LIMITS, maxChildren: 2, maxTotal: 2 }, {
@@ -588,6 +614,24 @@ describe("admit, with children that owe a report", () => {
     const ports = await owing("silent")
     await expect(admit(ports, "ses_root")).rejects.toThrow(childrenRefusal(2, 2))
     await expect(admit(ports, "ses_b")).rejects.toThrow(totalRefusal(2, 2, 0))
+  })
+
+  test("counts one whose parent was told so and one that was stopped, which only the fan-up of typed text leaves out", async () => {
+    const ports = await owing("silent")
+    await childStore(ports.storage).told("ses_b", 150)
+    await childStore(ports.storage).stopped("ses_c", 150)
+    await expect(admit(ports, "ses_root")).rejects.toThrow(childrenRefusal(2, 2))
+    expect(await Promise.all(["ses_b", "ses_c"].map((id) => live(ports, id)))).toEqual(["live", "live"])
+    expect(await Promise.all(["ses_a", "ses_b", "ses_c"].map((id) => live(ports, id, "live", "rests")))).toEqual([undefined, undefined, undefined])
+  })
+
+  test("the fan-up counts one that owes its report and has not ended, and one whose notes cannot be read", async () => {
+    const ports = await owing("silent")
+    await childStore(ports.storage).told("ses_c", 150)
+    expect(await live(ports, "ses_b", "live", "rests")).toBe("live")
+    const get = ports.storage.get
+    ;(ports.storage as any).get = (key: string) => (key === "report/ses_c/told" ? Promise.reject(new Error("down")) : get(key))
+    expect(await live(ports, "ses_c", "live", "rests")).toBe("live")
   })
 
   test("but not one that reported, failed or was interrupted since its last prompt", async () => {

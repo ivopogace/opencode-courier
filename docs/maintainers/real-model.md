@@ -156,7 +156,8 @@ mid-run; the plugin passes it up, and the skill says to pass it on to the parts 
 parts wait on files (`.go-count`, `.go-halves`) that the checker creates once the finding has come
 down far enough, so the sessions are still running when it arrives. The checks follow the words: the
 root got the plugin's `route="prompt"` envelope and passed them on, without a status, to the other
-part, which passed them on to each of its halves.
+part, which passed them on to each of its halves; and the "count" session's report says what it did
+because of them, which is how a session above learns what the person changed without the exchange.
 
 A failing run waits out no timeout: once nothing can move before the waits run out, the checker
 creates the files itself, and the log names where the finding stopped. That decision is `releaseOf`

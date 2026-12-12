@@ -460,6 +460,7 @@ const findingChecks = [
   ["the root got the plugin's envelope for it", envelopeAt !== -1],
   ["the root passed it on to the other part, without a status, once the envelope arrived", envelopeAt !== -1 && onward.length > 0 && onward.every((one) => one.sent && one.reached !== -1)],
   ["that part's session passed it on to each of its own sessions, once it arrived", onward.length > 0 && onward.every((one) => one.below.length > 0 && one.down.every((down) => down.sent))],
+  ['the "count" session\'s report says what it did because of the person\'s message', countReport !== undefined && (countReport.message ?? "").toLowerCase().includes(SUFFIX.trim())],
 ]
 
 const toldHalf = toldHalfOf(tree)

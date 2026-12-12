@@ -458,12 +458,13 @@ function findingRun(variant: Finding): Run {
 const F2 = "the root got the plugin's envelope for it"
 const F3 = "the root passed it on to the other part, without a status, once the envelope arrived"
 const F4 = "that part's session passed it on to each of its own sessions, once it arrived"
+const F5 = 'the "count" session\'s report says what it did because of the person\'s message'
 
 describe("the recursive checker with --finding", () => {
   test("the plugin's envelope at the root, no message from the count session, and the words passed down to every half pass every check", () => {
     const run = check(findingRun("passed"), ["--finding"])
     expect(run.failed).toEqual([])
-    expect(Object.keys(run.checks)).toHaveLength(13)
+    expect(Object.keys(run.checks)).toHaveLength(14)
     expect(run.exitCode).toBe(0)
     expect(run.notes).toContain('finding: the "count" session did not send the words up itself; its report: 42 checked')
   })
@@ -507,6 +508,13 @@ describe("the recursive checker with --finding", () => {
     const root = run.tree.ses_root!
     root[root.findIndex((message) => message.type === "synthetic" && (message.text as string).startsWith('<courier from="courier"'))] = synthetic(`<courier from="ses_count">\n${FINDING}\n</courier>`)
     expect(check(run, ["--finding"]).failed).toEqual([F2, F3, F4])
+  })
+
+  test("a count session whose report leaves out what it did because of the person's message fails only that check", () => {
+    const run = findingRun("passed")
+    const count = run.tree.ses_count!
+    count[count.findIndex((message) => message.type === "assistant" && JSON.stringify(message).includes("42 checked"))] = step("tool-calls", write("count/total.txt"), send("ses_root", "Wrote count/total.txt.", "done"))
+    expect(check(run, ["--finding"]).failed).toEqual([F5])
   })
 
   test("a part's session that passes it on to one half of two fails only that check", () => {

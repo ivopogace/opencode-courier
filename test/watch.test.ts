@@ -1335,7 +1335,8 @@ describe("the fan-up of text typed into a spawned session", () => {
       made.sent.length = 0
       await typeMany(made, 1, 4)
       expect(envelopes(made.sent)).toEqual(["ses_mid"])
-      expect(made.sent[0].text).not.toContain(CAPPED)
+      expect(made.sent[0].text).toBe(envelopeOf("TEXT-4", { idle: true, partial: true }))
+      expect(made.sent[0].text).toContain("passing it to the sessions between it and you and to those above you is courier's part.")
       expect(made.store.get(passedKey("ses_leaf", "msg_4"))).toMatchObject({ to: ["ses_mid"], ids: ["msg_c7"] })
     })
 

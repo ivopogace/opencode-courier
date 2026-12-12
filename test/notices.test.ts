@@ -111,6 +111,17 @@ describe("envelope and child brief", () => {
     expect(tree.typedNotice("ses_count", "count the lines", at, at, "every file ends in checked", { idle: true })).toMatchSnapshot()
     expect(tree.typedNotice("ses_count", undefined, at, at, "every file ends in checked", { idle: true, waiting: 3 })).toMatchSnapshot()
     expect(tree.typedNotice("ses_count", "count the lines", at, at, "every file ends in checked", { waiting: 3 })).toMatchSnapshot()
+    expect(tree.typedNotice("ses_count", "count the lines", at, at, "every file ends in checked", { idle: true, partial: true })).toMatchSnapshot()
+  })
+  test("typedNotice says the sessions between and above have the envelope only when courier passed it to each of them", () => {
+    const HAVE = "ses_count already has the text, and every session between it and you and every session above you already has this envelope."
+    const PART = "ses_count already has the text, and passing it to the sessions between it and you and to those above you is courier's part."
+    const all = tree.typedNotice("ses_count", "count the lines", 0, 0, "x", { idle: true, waiting: 3 })
+    const some = tree.typedNotice("ses_count", "count the lines", 0, 0, "x", { idle: true, partial: true })
+    expect(all).toContain(HAVE)
+    expect(all).not.toContain("courier's part")
+    expect(some).toContain(PART)
+    expect(some).not.toContain("already has this envelope")
   })
   test("typedNotice tells an idle session that it reads the text late, and the last text passed that later ones were held back", () => {
     const at = Date.UTC(2026, 10, 8, 14, 32)

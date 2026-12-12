@@ -418,6 +418,7 @@ function clock(at: number, from: number) {
 export interface TypedReader {
   readonly idle?: boolean
   readonly waiting?: number
+  readonly partial?: boolean
 }
 
 export function typedNotice(sessionID: string, title: string | undefined, at: number, now: number, text: string, reader: TypedReader = {}) {
@@ -431,13 +432,16 @@ export function typedNotice(sessionID: string, title: string | undefined, at: nu
       ? ""
       : ` With this one, ${count(reader.waiting, "text")} from ${sessionID} waited for you unread, and courier passed on none that arrived there ` +
         `after it before you read them: if your part depends on what the person said later, ask ${sessionID} with courier_send.`
+  const others = reader.partial
+    ? "passing it to the sessions between it and you and to those above you is courier's part."
+    : "every session between it and you and every session above you already has this envelope."
   return [
     `At ${clock(at, now)} this text arrived in the prompt of session ${sessionID}${named}, a session under yours, not through courier, ` +
       `which passes it on as written. ${late}It stands as the person's until they say otherwise: ` +
       `${sessionID} acts on it and decides what it means for its part. If you think it breaks the job, ask the person with your ` +
       `question tool instead of telling ${sessionID} to drop it. Where the text ` +
       `changes other parts of the job, send it to the sessions you started that those parts are under, and only to them: ${sessionID} already has ` +
-      `the text, and passing it to the sessions between it and you and to those above you is courier's part.${capped}`,
+      `the text, and ${others}${capped}`,
     "",
     text,
   ].join("\n")
@@ -459,8 +463,8 @@ export function withdrawnNotice(sessionID: string, title: string | undefined, no
     `Text that arrived in the prompt of session ${sessionID}${named}, a session under yours, and that courier passed to you in a ` +
       `route="prompt" envelope, was taken back: it is no longer in the transcript of ${sessionID} and no longer stands as the person's. ` +
       `${sessionID} may already have acted on it, and courier undoes nothing that was done because of it, by ${sessionID}, by you or by a ` +
-      "session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: telling the sessions " +
-      `between ${sessionID} and you and those above you is courier's part.`,
+      "session you passed it to. Where you passed it on, tell those sessions that it is withdrawn, and only them: every session between " +
+      `${sessionID} and you and every session above you that courier passed the text to already has this envelope.`,
     ...texts.flatMap(({ at, text }) => ["", `Arrived at ${clock(at, now)}:`, text]),
   ].join("\n")
 }

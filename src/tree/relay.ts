@@ -136,26 +136,26 @@ function rests(ports: WatchPorts, sessionID: string) {
   )
 }
 
-async function forward(ports: WatchPorts, ancestor: string, sessionID: string, title: string | undefined, typed: Typed, earlier: ReadonlyArray<Passed>) {
-  const [idle, unread] = await Promise.all([rests(ports, ancestor), unreadAt(ports, ancestor, earlier)])
-  if (unread >= UNREAD_MAX) {
-    ports.log(`courier fan-up: text typed into ${sessionID} not passed to ${ancestor}: ${unread} texts from it wait there unread`)
-    return undefined
-  }
-  const reader = { idle, ...(unread === UNREAD_MAX - 1 ? { waiting: UNREAD_MAX } : {}) }
-  const text = envelope("courier", typedNotice(sessionID, title, typed.at, ports.now(), typed.text, reader), { route: "prompt", in: sessionID })
-  return post(ports, ancestor, text, `Text typed into ${sessionID}`, { source: "courier", route: "prompt", in: sessionID }, false)
-}
-
 async function fanUp(ports: WatchPorts, ancestors: ReadonlyArray<string>, sessionID: string, title: string | undefined, typed: Typed, earlier: ReadonlyArray<Passed>) {
+  const readers = await Promise.all(
+    ancestors.map(async (ancestor) => {
+      const [idle, unread] = await Promise.all([rests(ports, ancestor), unreadAt(ports, ancestor, earlier)])
+      return { ancestor, idle, unread }
+    }),
+  )
+  const partial = readers.some((reader) => reader.unread >= UNREAD_MAX)
   const to: string[] = []
   const ids: string[] = []
-  for (const ancestor of ancestors) {
+  for (const { ancestor, idle, unread } of readers) {
+    if (unread >= UNREAD_MAX) {
+      ports.log(`courier fan-up: text typed into ${sessionID} not passed to ${ancestor}: ${unread} texts from it wait there unread`)
+      continue
+    }
+    const reader = { idle, ...(unread === UNREAD_MAX - 1 ? { waiting: UNREAD_MAX } : {}), ...(partial ? { partial } : {}) }
+    const text = envelope("courier", typedNotice(sessionID, title, typed.at, ports.now(), typed.text, reader), { route: "prompt", in: sessionID })
     try {
-      const id = await forward(ports, ancestor, sessionID, title, typed, earlier)
-      if (id === undefined) continue
+      ids.push(await post(ports, ancestor, text, `Text typed into ${sessionID}`, { source: "courier", route: "prompt", in: sessionID }, false))
       to.push(ancestor)
-      ids.push(id)
     } catch (error) {
       ports.log(`courier fan-up: could not pass text typed into ${sessionID} to ${ancestor}: ${String(error)}`)
     }

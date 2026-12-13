@@ -156,7 +156,8 @@ mid-run; the plugin passes it up, and the skill says to pass it on to the parts 
 parts wait on files (`.go-count`, `.go-halves`) that the checker creates once the finding has come
 down far enough, so the sessions are still running when it arrives. The checks follow the words: the
 root got the plugin's `route="prompt"` envelope and passed them on, without a status, to the other
-part, which passed them on to each of its halves.
+part, which passed them on to each of its halves; and the "count" session's report says what it did
+because of them, which is how a session above learns what the person changed without the exchange.
 
 A failing run waits out no timeout: once nothing can move before the waits run out, the checker
 creates the files itself, and the log names where the finding stopped. That decision is `releaseOf`
@@ -219,11 +220,17 @@ job and its change for the whole job, typed into the half for `numbers/b.txt`: t
 started the half has the other half to pass it on to, the root has "count".
 
 **The order.** The checker types the text while the half sits in its wait and lets the halves go, so
-the half acts on it and reports. Once the half and every session above it have ended their turns,
-each session above has passed the text on or will not, and the checker takes it back as the person:
+the half acts on it and reports. Courier wakes no session for the text, so a session above reads it
+in the turn a report opens: the session that started the half with a half's report, the root with
+that session's. Once the half and every session above it have ended their turns and each session
+above holds the text in its transcript, each has passed it on or will not, and the checker takes it
+back as the person:
 `revert/stage` at the typed message with `files: false`, then `revert/commit`. OpenCode refuses a
 revert in a running session, so the half has acted by then, as the envelope says it may have; its
-transcript ends at the message before the text, and the files stay. "count" stays in its wait until
+transcript ends at the message before the text, and the files stay. A session above that has not
+read the text holds the revert back only while another session is at work to wake it: once every
+other session has ended its turn or sits in the "count" wait, the checker takes the text back and
+the log says how many had not read it. "count" stays in its wait until
 the sessions above the half have ended their turns again and each that had the text has the
 withdrawal envelope, or 30 s have passed since the revert without one; the log says which. So the
 tree is at work when the revert comes, and "count" writes its file only after the withdrawal could
@@ -245,7 +252,8 @@ numbers, which its one-line format carries in either form; no check asks it to e
 
 **The notes** quote each message that passed the text on and every `courier_send` after the
 withdrawal, reports too: for a session that got the envelope, after its own; for the others, after
-the first one arrived. They name each session that wrote one of the files after it, and quote each
+the first one arrived. They name each session that read the text and its withdrawal together, with
+no step of its own between them, and each session that wrote one of the files after it, and quote each
 question a session asked with its question tool and the person's answer. The checker answers each
 question in words, the root's in its form and one from below on the asking session's own question:
 before the revert that the text stands, after it that it was taken back.

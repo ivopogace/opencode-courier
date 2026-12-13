@@ -466,8 +466,8 @@ submit "TYPED-INTO-CHILD"
 typed_envelopes() {
   api "session/$asker_parent/message" | jq -r --arg id "$second" '[.data[] | select(.type == "synthetic") | .text | select(startswith("<courier from=\"courier\" route=\"prompt\" in=\"" + $id + "\">"))] | length'
 }
-check "the root holds exactly one route=\"prompt\" envelope for the line typed into the child" \
-  "$(for _ in $(seq 1 30); do [ "$(typed_envelopes)" = 1 ] && { echo true; exit; }; sleep 1; done; echo false)"
+check "the line typed into the child is passed to the root, which is not woken for it" \
+  "$(for _ in $(seq 1 30); do grep -qF "courier fan-up: text typed into $second passed to 1 sessions" "$WORK/server.log" && { [ "$(typed_envelopes)" = 0 ] && echo true || echo false; exit; }; sleep 1; done; echo false)"
 
 echo "the inbox opened from a child lists the top session's courier_answer prompt first, and allows it"
 child_request=$(api "session/$third/permission" | jq -r '.data[0].id // empty')
@@ -479,6 +479,8 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 check "OpenCode asks the person in the parent's session" "$([ -n "$top_request" ] && echo true || echo false)"
+check "in that turn the root holds exactly one route=\"prompt\" envelope for the line typed into the child" \
+  "$(for _ in $(seq 1 30); do [ "$(typed_envelopes)" = 1 ] && { echo true; exit; }; sleep 1; done; echo false)"
 listed=$(person_rpc asks "{\"sessionID\":\"$third\"}" | jq -c '[.output.permissions[] | {sessionID, requestID, passesOn}]')
 echo "  $listed"
 check "the asks list the parent's prompt first, with the child's request it passes on" \

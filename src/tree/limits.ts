@@ -1,25 +1,27 @@
 import { isNotFound, millis } from "../platform/json.js"
 import { bySession, lineageBy } from "./domain.js"
 import type { LimitPorts, Reservation } from "./ports.js"
-import { reportOf } from "./report.js"
+import { endedUnreported, reportOf } from "./report.js"
 import { runs } from "./running.js"
 import { childStore } from "./store.js"
 import { childrenRefusal, depthRefusal, totalRefusal } from "./text.js"
 import { waitsInInbox } from "./wake.js"
 
-export async function live(ports: Pick<LimitPorts, "session" | "storage">, sessionID: string, unread?: "live") {
+export async function live(ports: Pick<LimitPorts, "session" | "storage">, sessionID: string, unread?: "live", ended?: "rests") {
+  const children = childStore(ports.storage)
   const [time, report] = await Promise.all([
     ports.session.get({ sessionID }).then(
       (info) => info.time,
       (error: unknown) => (isNotFound(error) ? null : undefined),
     ),
-    reportOf(childStore(ports.storage), sessionID).catch(() => null),
+    reportOf(children, sessionID).catch(() => null),
   ])
   if (time === null) return undefined
   if (report === null && unread) return unread
   const inTurn = report?.reportedAt !== undefined && !(millis(time?.idle) >= report.reportedAt)
   const running = time !== undefined && !report?.ended && !inTurn && (await runs(ports.session, sessionID, time))
-  if (running || report?.owes || (await waitsInInbox(ports, sessionID, { stalled: false }).catch(() => true))) return "live"
+  const owes = async () => report?.owes === true && !(ended && (await endedUnreported(children, sessionID).catch(() => false)))
+  if (running || (await owes()) || (await waitsInInbox(ports, sessionID, { stalled: false }).catch(() => true))) return "live"
   return report?.blocked ? "blocked" : undefined
 }
 

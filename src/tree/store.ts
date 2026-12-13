@@ -3,7 +3,7 @@ import type { Status } from "../kernel/protocol.js"
 import { scanAll, scanEntries, type Storage } from "../platform/storage.js"
 import { undoOnFailure } from "../platform/undo.js"
 import { lineageIn, type RosterEntry } from "./domain.js"
-import type { ChildStore, Marked, Passed, ReportField, ReportNote, ReportNotes, Settled, Typed, Wake, WakeStore } from "./ports.js"
+import type { ChildStore, Marked, Passed, ReportField, ReportNote, ReportNotes, Settled, Typed, Wake, WakeStore, Withheld } from "./ports.js"
 
 const ROSTER_PREFIX = "roster/"
 const BY_CHILD = "roster-by-child/"
@@ -29,6 +29,7 @@ export const toldKey = (sessionID: string) => `${REPORT_PREFIX}${sessionID}/told
 export const stoppedKey = (sessionID: string) => `${REPORT_PREFIX}${sessionID}/stopped`
 export const nudgedKey = (sessionID: string) => `${REPORT_PREFIX}${sessionID}/nudged`
 export const restartedKey = (sessionID: string) => `${REPORT_PREFIX}${sessionID}/restarted`
+export const withheldKey = (sessionID: string) => `${REPORT_PREFIX}${sessionID}/withheld`
 
 const REPORT_KEYS: Readonly<Record<ReportField, (sessionID: string) => string>> = {
   prompt: promptKey,
@@ -62,12 +63,28 @@ const PASSED_PREFIX = "passed/"
 
 export const passedKey = (sessionID: string, inboxID: string) => `${PASSED_PREFIX}${sessionID}/${inboxID}`
 
+const isString = (id: unknown): id is string => typeof id === "string"
+
 function readPassed(inboxID: string, value: unknown): Passed | undefined {
   const typed = readTyped(value)
   const delivered = num(obj(value).delivered)
   const to: unknown = obj(value).to
   if (!typed || delivered === undefined || !Array.isArray(to)) return undefined
-  return { inboxID, ...typed, to: to.filter((id): id is string => typeof id === "string"), delivered }
+  const reached = to.filter(isString)
+  const ids: unknown = obj(value).ids
+  const sent = Array.isArray(ids) && ids.length === reached.length && ids.every(isString) ? { ids } : {}
+  return { inboxID, ...typed, to: reached, ...sent, delivered }
+}
+
+function readWithheld(value: unknown): Withheld[] {
+  const lines: unknown = obj(value).lines
+  if (!Array.isArray(lines)) return []
+  return lines.flatMap((line: unknown) => {
+    const to = str(obj(line).to)
+    const id = str(obj(line).id)
+    const at = num(obj(line).at)
+    return to === undefined || id === undefined || at === undefined ? [] : [{ to, id, at }]
+  })
 }
 
 function isReverse(value: unknown): value is ReverseEntry {
@@ -159,7 +176,7 @@ export function childStore(storage: Storage): ChildStore {
   const sessionsUnder = async (prefix: string) => new Set((await scanEntries<unknown>(storage, prefix)).map(({ key }) => key.slice(0, key.indexOf("/"))))
 
   const forgetReport = async (sessionID: string) => {
-    await Promise.all([...Object.values(REPORT_KEYS).map((key) => storage.remove(key(sessionID))), forgetTyped(sessionID)])
+    await Promise.all([...Object.values(REPORT_KEYS).map((key) => storage.remove(key(sessionID))), storage.remove(withheldKey(sessionID)), forgetTyped(sessionID)])
   }
 
   return {
@@ -293,7 +310,7 @@ export function childStore(storage: Storage): ChildStore {
     forgetTyped,
     typedSessions: () => sessionsUnder(TYPED_PREFIX),
     async passed(sessionID, { inboxID, ...passed }) {
-      await storage.set(passedKey(sessionID, inboxID), { ...passed, to: [...passed.to] })
+      await storage.set(passedKey(sessionID, inboxID), { ...passed, to: [...passed.to], ...(passed.ids ? { ids: [...passed.ids] } : {}) })
     },
     async passedOf(sessionID) {
       const rows = await passedRows(sessionID)
@@ -306,6 +323,10 @@ export function childStore(storage: Storage): ChildStore {
     },
     forgetPassed,
     passedSessions: () => sessionsUnder(PASSED_PREFIX),
+    async withheld(sessionID, lines) {
+      await storage.set(withheldKey(sessionID), { lines: lines.map(({ to, id, at }) => ({ to, id, at })) })
+    },
+    withheldOf: async (sessionID) => readWithheld(await storage.get(withheldKey(sessionID))),
   }
 }
 

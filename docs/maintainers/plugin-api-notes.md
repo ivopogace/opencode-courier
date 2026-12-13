@@ -96,6 +96,14 @@ code handles it.
   is delivered at the first step of the session's next turn, whatever starts it; one that arrives
   while a turn runs is taken at that turn's next step, which costs the turn a model call. Where:
   `src/tree/wake.ts`.
+- **A waiting item is final**: `admit` in `packages/core/src/session/inbox.ts` keeps the first item
+  admitted under an id, and the plugin API can neither remove nor rewrite one. So courier bounds
+  what it queues unread where it would otherwise pile up: the fan-up's three texts a session, and
+  one line for text typed into a finished tree. A pin bump re-checks it. Where: `src/tree/relay.ts`.
+- **A message carries no time to the model**: a synthetic message reaches it as its text alone, and
+  the host's own instructions give the day at most (`packages/core/src/session/context.ts`). A
+  notice can say when its text arrived and whether the receiver was idle then, not how old it is
+  when read. Where: `typedNotice` in `src/tree/text.ts`.
 - **A resumed turn keeps queued prompts parked**: the turn a restart picks up again
   (`resume` with `continued` in `packages/core/src/session/execution.ts`) takes steered items at its
   next step and leaves `queue` items waiting until it ends. `courier_later` is courier's one `queue`

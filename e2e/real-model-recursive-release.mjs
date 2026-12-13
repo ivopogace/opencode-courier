@@ -131,7 +131,9 @@ export function withdrawalOf(tree, { typed, takenBack, created }, now) {
     const at = half.list.findIndex((message) => message.type === "user" && message.text?.includes(typed.text))
     if (at === -1 || half.list[at].id === undefined)
       return { release: "the text typed into the half is not in its transcript, and it and every session above it have ended their turns" }
-    return { takeBack: { sessionID: typed.sessionID, messageID: half.list[at].id, last: half.list[at - 1]?.id } }
+    const unread = above.filter((entry) => typedAt(entry.list, typed.sessionID) === -1).length
+    if (unread > 0 && ![...tree].every(([id, entry]) => rests(id, entry) || waitOf(entry.list, [GO_COUNT]) !== undefined)) return undefined
+    return { takeBack: { sessionID: typed.sessionID, messageID: half.list[at].id, last: half.list[at - 1]?.id, ...(unread > 0 ? { unread } : {}) } }
   }
   const held = above.filter((entry) => typedAt(entry.list, typed.sessionID) !== -1)
   if (held.length > 0 && held.every((entry) => withdrawalsAt(entry.list, typed.sessionID).length > 0))

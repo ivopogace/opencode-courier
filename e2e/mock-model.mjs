@@ -35,6 +35,7 @@ const SUMMARY = "## Objective\n- Courier test"
 
 const TYPED_ENVELOPE = /<courier from="courier" route="prompt" in="ses_\w+">/
 const WITHDRAWN_ENVELOPE = /<courier from="courier" route="prompt" in="ses_\w+" withdrawn="true">/
+const WITHHELD_ENVELOPE = /<courier from="courier" route="prompt" in="ses_\w+" withheld="true">/
 
 function decide(body) {
   const messages = (body.messages ?? []).filter((message) => !isInstructionUpdate(message))
@@ -391,20 +392,32 @@ function relayPersonWords(messages, lastAssistant) {
   const call = last?.role === "tool" ? messages[lastAssistant]?.tool_calls?.find((item) => item.id === last.tool_call_id) : undefined
   const recent = messages.slice(lastAssistant + 1).map((message) => textOf(message.content)).join("\n")
   if (briefedBy && first.includes("CHILD-PERSON-WORDS")) {
+    const calls = messages.flatMap((message) => message.tool_calls ?? [])
+    const lastReply = messages.findLastIndex((message) => message.role === "assistant" && !message.tool_calls?.length)
+    const turn = messages.slice(lastReply + 1).map((message) => textOf(message.content)).join("\n")
+    const waits = !first.includes("CHILD-PERSON-WORDS-SILENT")
+    if (waits && lastAssistant === -1) return { tool: "courier_later", args: { message: "LEAF-CHECK-IN", delayMinutes: 600 } }
     if (recent.includes("PERSON-LATE")) return { text: "LATE HEARD" }
     if (recent.includes("PERSON-TAKES-BACK")) return { text: "ANSWERED TOO LATE", hold: true }
-    const report = recent.includes("PERSON-SAYS") ? "WORDS DONE" : recent.includes("PERSON-CLEANED-UP") ? "WORDS DONE, CLEAN UP" : undefined
-    if (report && sent.length === 0) return { tool: "courier_send", args: { sessionID: briefedBy[1], message: report, status: "done" } }
-    return { text: sent.length ? "WORDS REPORTED" : "LEAF WAITS" }
+    const report = turn.includes("PERSON-REPORT") ? "WORDS DONE" : turn.includes("PERSON-CLEANED-UP") ? "WORDS DONE, CLEAN UP" : undefined
+    if (report && sent.length === 0) {
+      const scheduled = messages.map((message) => textOf(message.content)).join("\n").match(/Scheduled (later_[\w-]+)/)
+      if (scheduled && !calls.some((item) => item.function?.name === "courier_cancel")) return { tool: "courier_cancel", args: { id: scheduled[1] } }
+      return { tool: "courier_send", args: { sessionID: briefedBy[1], message: report, status: "done" } }
+    }
+    if (sent.length) return { text: "WORDS REPORTED" }
+    return { text: recent.includes("PERSON-SAYS") ? "LEAF NOTED" : "LEAF WAITS" }
   }
   if (briefedBy && first.includes("CHILD-RELAYS-PERSON")) {
-    if (lastAssistant === -1) return { tool: "courier_spawn", args: { task: "CHILD-PERSON-WORDS" } }
+    if (lastAssistant === -1) return { tool: "courier_spawn", args: { task: first.includes("CHILD-RELAYS-PERSON-SILENT") ? "CHILD-PERSON-WORDS-SILENT" : "CHILD-PERSON-WORDS" } }
     if (call?.function?.name === "courier_spawn") return { text: "RELAYER SPAWNED" }
     const later = messages.map((message) => textOf(message.content)).join("\n")
     const reported = sent.some((item) => (item.function.arguments ?? "").includes("RELAYER DONE"))
+    const asked = sent.some((item) => (item.function.arguments ?? "").includes("RELAYER ASKS"))
     const cleans = later.match(/<courier from="(ses_\w+)" status="done">\nWORDS DONE, CLEAN UP/)
     const cleaned = messages.flatMap((message) => message.tool_calls ?? []).some((item) => item.function?.name === "courier_cleanup")
     if (cleans && !cleaned) return { tool: "courier_cleanup", args: { sessionID: cleans[1] } }
+    if (cleans && !asked) return { tool: "courier_send", args: { sessionID: briefedBy[1], message: "RELAYER ASKS: keep the number?", status: "blocked" } }
     if (!cleans && !reported && /<courier from="ses_\w+" status="done">/.test(later)) return { tool: "courier_send", args: { sessionID: briefedBy[1], message: "RELAYER DONE", status: "done" } }
     const replies = [
       TYPED_ENVELOPE.test(later) && "RELAYER HEARD TYPED",
@@ -415,11 +428,12 @@ function relayPersonWords(messages, lastAssistant) {
     return { text: replies.filter(Boolean).join(" ") || "RELAYER WAITS" }
   }
   if (!first.includes("COURIER-RELAY-PERSON")) return undefined
-  if (lastAssistant === -1) return { tool: "courier_spawn", args: { task: "CHILD-RELAYS-PERSON" } }
+  if (lastAssistant === -1) return { tool: "courier_spawn", args: { task: first.includes("COURIER-RELAY-PERSON-SILENT") ? "CHILD-RELAYS-PERSON-SILENT" : "CHILD-RELAYS-PERSON" } }
   if (call?.function?.name === "courier_spawn") return { text: "ROOT SPAWNED" }
   const replies = [
     TYPED_ENVELOPE.test(recent) && "ROOT HEARD TYPED",
     WITHDRAWN_ENVELOPE.test(recent) && "ROOT HEARD WITHDRAWN",
+    WITHHELD_ENVELOPE.test(recent) && "ROOT HEARD WITHHELD",
     /<courier from="ses_\w+" status="done">/.test(recent) && "ROOT GOT REPORT",
   ]
   return { text: replies.filter(Boolean).join(" ") || "ROOT WOKE" }

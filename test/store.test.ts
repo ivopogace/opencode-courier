@@ -95,6 +95,7 @@ test("the stores write a child's roster entry, reverse key and report state unde
     "remove report/ses_child/stopped",
     "remove report/ses_child/nudged",
     "remove report/ses_child/restarted",
+    "remove report/ses_child/withheld",
   ])
   expect([...store.keys()]).toEqual([])
 })
@@ -166,6 +167,31 @@ test("the load sweep drops the typed rows of sessions with no roster entry", asy
   expect(store.has("typed/ses_gone/msg_2")).toBe(false)
 })
 
+test("the lines told of text typed after the tree finished are kept under report/<sessionID>/withheld, malformed ones are dropped, and they go with the child's other rows", async () => {
+  const { storage, store, writes } = loggingStorage()
+  const children = childStore(storage)
+  await children.record({ sessionID: "ses_child", parentID: "ses_parent", title: "Child", directory: "/repo", isolated: false, createdAt: 1, reports: "status" })
+  expect(await children.withheldOf("ses_child")).toEqual([])
+  writes.length = 0
+  await children.withheld("ses_child", [{ to: "ses_parent", id: "msg_a", at: 20 }, { to: "ses_root", id: "msg_b", at: 30 }])
+  expect(writes).toEqual(['set report/ses_child/withheld {"lines":[{"to":"ses_parent","id":"msg_a","at":20},{"to":"ses_root","id":"msg_b","at":30}]}'])
+  expect(await children.withheldOf("ses_child")).toEqual([{ to: "ses_parent", id: "msg_a", at: 20 }, { to: "ses_root", id: "msg_b", at: 30 }])
+  expect((await children.allNotes()).get("ses_child")?.prompt.at).toBeUndefined()
+
+  await storage.set("report/ses_child/withheld", { lines: [{ to: "ses_parent", id: "msg_a", at: 20 }, { to: "ses_root", id: 7, at: 30 }, { to: "ses_root", id: "msg_c" }, "x"] })
+  expect(await children.withheldOf("ses_child")).toEqual([{ to: "ses_parent", id: "msg_a", at: 20 }])
+  await storage.set("report/ses_child/withheld", { lines: "none" })
+  expect(await children.withheldOf("ses_child")).toEqual([])
+
+  await children.withheld("ses_child", [{ to: "ses_parent", id: "msg_a", at: 20 }])
+  await forgetChild(storage, "ses_parent", "ses_child")
+  expect([...store.keys()]).toEqual([])
+
+  await children.withheld("ses_gone", [{ to: "ses_parent", id: "msg_a", at: 20 }])
+  await pruneExpired(storage, Date.now(), () => true)
+  expect([...store.keys()]).toEqual([])
+})
+
 test("passed text is kept under passed/<sessionID>/<inboxID>, read back in the order it was delivered, and outlives the child's roster entry and its other rows", async () => {
   const { storage, store, writes } = loggingStorage()
   const children = childStore(storage)
@@ -184,6 +210,16 @@ test("passed text is kept under passed/<sessionID>/<inboxID>, read back in the o
   ])
   expect(await children.passedOf("ses_other")).toEqual([])
   expect(await children.passedSessions()).toEqual(new Set(["ses_child"]))
+  await children.passed("ses_ids", { inboxID: "msg_1", at: 10, text: "words", to: ["ses_parent", "ses_root"], ids: ["msg_a", "msg_b"], delivered: 20 })
+  expect(writes.at(-1)).toBe('set passed/ses_ids/msg_1 {"at":10,"text":"words","to":["ses_parent","ses_root"],"ids":["msg_a","msg_b"],"delivered":20}')
+  await storage.set("passed/ses_ids/msg_2", { at: 11, text: "one id short", to: ["ses_parent", "ses_root"], ids: ["msg_a"], delivered: 30 })
+  await storage.set("passed/ses_ids/msg_3", { at: 12, text: "no strings", to: ["ses_parent"], ids: [7], delivered: 40 })
+  expect(await children.passedOf("ses_ids")).toEqual([
+    { inboxID: "msg_1", at: 10, text: "words", to: ["ses_parent", "ses_root"], ids: ["msg_a", "msg_b"], delivered: 20 },
+    { inboxID: "msg_2", at: 11, text: "one id short", to: ["ses_parent", "ses_root"], delivered: 30 },
+    { inboxID: "msg_3", at: 12, text: "no strings", to: ["ses_parent"], delivered: 40 },
+  ])
+  await children.forgetPassed("ses_ids")
   expect(await children.typedSessions()).toEqual(new Set())
 
   await children.forgetPassed("ses_child", ["msg_1"])

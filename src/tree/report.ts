@@ -38,6 +38,11 @@ export async function reportOf(children: Notes, sessionID: string) {
   }
 }
 
+export async function endedUnreported(children: Notes, sessionID: string) {
+  const { prompt, settled, told, stopped } = await children.notes(sessionID, ["prompt", "settled", "told", "stopped"])
+  return prompt.at !== undefined && !since(settled.at, prompt.at) && (since(told.at, prompt.at) || since(stopped.at, prompt.at))
+}
+
 export async function awaited(children: Notes, sessionID: string) {
   const { prompt, settled, told } = await children.notes(sessionID, ["prompt", "settled", "told"])
   return prompt.at !== undefined && !since(settled.at, prompt.at) && !since(told.at, prompt.at)

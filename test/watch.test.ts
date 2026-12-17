@@ -1528,16 +1528,17 @@ describe("the fan-up of text typed into a spawned session", () => {
       ["no metadata", null],
       ["another plugin's source", { source: "goal", goalID: "g" }],
       ["unknown metadata", { client: "x" }],
+      ["another session's prompt", { sessionOrigin: { sessionID: "ses_other" } }],
     ])("%s is stored", async (_, metadata) => expect(await stored(item("msg_1", "words", metadata))).toBe(true))
 
     test.each([
       ["courier's own prompt", item("msg_1", "words", { source: "courier", task: true })],
-      ["OpenCode's automation", item("msg_1", "words", { automation: { id: "aut_1" } })],
       ["whitespace", item("msg_1", " \n\t")],
       ["the brief's first line", item("msg_1", `${BRIEF_FIRST_LINE}ses_mid through opencode-courier.\n\nTask:\nx`)],
       ["the root's session", item("msg_1", "words", null, "ses_root")],
       ["a session not in any tree", item("msg_1", "words", null, "ses_other")],
       ["a synthetic item", { ...item("msg_1", "words"), data: { sessionID: "ses_leaf", inboxID: "msg_1", item: { type: "synthetic", payload: { text: "words" } } } }],
+      ["OpenCode's automation", { ...item("msg_1", "words"), data: { sessionID: "ses_leaf", inboxID: "msg_1", item: { type: "synthetic", payload: { text: "words", metadata: { source: "automation", automation: { id: "aut_1" } } } } } }],
     ])("%s is not", async (_, event) => expect(await stored(event)).toBe(false))
 
     test("a slash command's template is relayed as a person's text is: a user item says nothing of its origin", async () => {

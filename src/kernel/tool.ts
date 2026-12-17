@@ -10,7 +10,9 @@ export const rethrow =
     throw describeFailure(tool, error)
   }
 
-export const isDeclined = (error: unknown) => obj(error)._tag === "Permission.DeclinedError"
+const STOPS: ReadonlySet<unknown> = new Set(["Permission.DeclinedError", "Permission.CancelledError"])
+
+export const isDeclined = (error: unknown) => STOPS.has(obj(error)._tag)
 
 export const rethrowUnlessDeclined =
   (tool: string) =>

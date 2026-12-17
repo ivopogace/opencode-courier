@@ -45,6 +45,8 @@ function decide(body) {
   const lastAssistant = messages.findLastIndex((message) => message.role === "assistant")
   const last = messages.at(-1)
   const prompt = textOf(messages.findLast((message) => message.role === "user")?.content)
+  if (prompt.includes("E2E-SEARCH-SESSION-TOOLS"))
+    return last?.role === "tool" ? { text: "SESSION TOOLS SEARCHED" } : { tool: "execute", args: { code: 'return await search({ namespace: "opencode.session" })' } }
   const relayed = relayFinding(messages, lastAssistant)
   if (relayed) return relayed
   const personRelayed = relayPersonWords(messages, lastAssistant)
@@ -660,11 +662,9 @@ createServer((request, response) => {
     const lessonsEntry = /(<|&lt;)context key="lessons"(>|&gt;)\n\s*opencode-courier lessons:/.test(everything)
     const standingEntry = /(<|&lt;)context key="standing"(>|&gt;)\n\s*opencode-courier standing:/.test(everything)
     const skills = [...system.matchAll(/<skill>\s*<id>([^<]+)<\/id>/g)].map((match) => match[1])
-    const automations = /^- automation \(\d+ tools?/m.test(everything) || /\bautomation[._]create\b/.test(JSON.stringify(body.tools ?? []) + everything)
-    const sessionInterrupt = /\bopencode[._]session[._]interrupt\b/.test(JSON.stringify(body.tools ?? []) + everything)
-    const opencodeTools = Math.max(-1, ...[...everything.matchAll(/^- opencode \((\d+) tools?/gm)].map((match) => Number(match[1])))
+    const automations = /^- automation( \/\/|$)/m.test(everything) || /\bautomation[._]create\b/.test(JSON.stringify(body.tools ?? []) + everything)
     const options = Object.fromEntries(Object.entries(body).filter(([key]) => !["messages", "tools", "stream", "stream_options", "tool_choice"].includes(key)))
-    if (log) appendFileSync(log, `${JSON.stringify({ url: request.url, stream: !!body.stream, session, role, roleEntry, rolePart, updateRole, systemHash, lessonsEntry, standingEntry, skills, automations, sessionInterrupt, opencodeTools, tools: (body.tools ?? []).map((tool) => tool.function?.name), options, reply })}\n`)
+    if (log) appendFileSync(log, `${JSON.stringify({ url: request.url, stream: !!body.stream, session, role, roleEntry, rolePart, updateRole, systemHash, lessonsEntry, standingEntry, skills, automations, tools: (body.tools ?? []).map((tool) => tool.function?.name), options, reply })}\n`)
     if (reply.status) {
       response.writeHead(reply.status, { "content-type": "application/json", ...reply.headers })
       response.end(JSON.stringify({ error: { message: reply.error, type: "forbidden" } }))

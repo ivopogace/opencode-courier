@@ -1,10 +1,10 @@
 # Plugin API traps
 
 What the OpenCode V2 plugin API and host do that the plugin works around or relies on, at
-`@opencode/plugin@2.5.1` and OpenCode 2.5.1. Only two kinds are listed: traps no unit or e2e test
+`@opencode/plugin@2.6.1` and OpenCode 2.6.1. Only two kinds are listed: traps no unit or e2e test
 catches, and facts a pin bump must re-check. A trap a test fails on lives in that test. OpenCode's
 source is on the `v2` branch of https://github.com/anomalyco/opencode, each release tagged
-(`v2.5.1`); a host path is given where a pin bump must find the code again. Each release is pinned
+(`v2.6.1`); a host path is given where a pin bump must find the code again. Each release is pinned
 to one host version, so no trap says since when it holds. How the modules fit together:
 [architecture.md](architecture.md).
 
@@ -26,10 +26,13 @@ code handles it.
   the context, so a stop interrupts them. Where: `src/*/tools.ts`.
 - **A decline stops the step's other calls**: when one tool call of a step fails with a plain
   decline or a dismissed question, the host stops the calls still running beside it, each settled
-  as `aborted`, and ends the turn as a stop by the person (`firstFailure` in
+  as `aborted`, and ends the turn as a stop by the person (the `joined` race in `attempt`,
   `packages/core/src/session/runner/step.ts`). `courier_spawn` and `courier_answer` rethrow the
   person's plain decline of their own permission prompt, so a call the model made in the same step
-  is interrupted with them. A pin bump re-checks it. Where: `src/kernel/tool.ts`.
+  is interrupted with them. A request pending when its location shuts down fails with
+  `Permission.CancelledError` instead, which the host ends the step on as its own stop, not the
+  person's (`classifyInteraction`); the two tools rethrow it untouched as well. A pin bump re-checks
+  both. Where: `src/kernel/tool.ts`.
 
 ## Events
 
@@ -62,7 +65,8 @@ code handles it.
   delivery, and `notePrompt` tells its own messages apart by metadata: the report reminder by
   `reminder: "report"`, whether or not its id was noted. Where: `src/tree/events.ts`.
 - **A `user` item does not say where it came from**: the API, `opencode run`, `/init`, `/review`, a
-  prompt with a skill attached and a `subagent` follow-up all arrive with `metadata: null`. The
+  prompt with a skill attached and a `subagent` follow-up all arrive with `metadata: null`; only another
+  session's `opencode.session.prompt` names its sender, in `metadata.sessionOrigin`. The
   fan-up of typed text goes by item kind. Where: `src/tree/relay.ts`.
 - **What the TUI sends** (`packages/tui/src/component/prompt/index.tsx`): typed text through
   `data.session.prompt`, a slash command through `session.command`; `!` calls `session.shell`, which
@@ -87,7 +91,11 @@ code handles it.
   prompt, compaction, skill or resume rings the run coordinator again. Where: `src/tree/wake.ts`.
 - **A lost wake is silent**: `enqueued` with no `started`, when a revert is staged or an interrupt
   falls between the doorbell and the stop. Neither reproduces on demand, so `watchWake` keys on the
-  signature. Where: `src/tree/wake.ts`.
+  signature. A wake lost to a shutdown or crash is the host's to replay, in the background service
+  only: `session.synthetic` marks its row `wake_on_restart` unless `resume: false` or a revert is
+  staged, a person's stop and the turn's end retire the mark, and the boot sweep wakes each session
+  that still holds one (`packages/core/src/session/synthetic.ts`,
+  `packages/core/src/session/execution/restart.ts`). Where: `src/tree/wake.ts`.
 - **A waiting item is invisible**: it is not in the transcript until delivered, and the plugin API
   cannot list the inbox. `session.synthetic` with the id of a waiting or delivered item returns it
   and wakes the session again, so a re-sent wake adds no message. Where: `src/tree/wake.ts`.
@@ -183,8 +191,11 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
   retired, nothing resumed on the next boot (`stopReason` in
   `packages/core/src/session/runner/step.ts`, `stop` in `packages/core/src/session/execution.ts`).
   Courier cannot tell it from the person's interrupt and treats it as one; a courier message waiting
-  in the session is sent again by the missed-wake check. So `reason: "shutdown"` is a server
-  shutdown or hand-over and nothing else. A pin bump re-checks it with the `archive` group of
+  in the session is sent again by the missed-wake check. A request cancelled by its location's
+  shutdown is no user stop (`classifyInteraction`): the call fails `aborted`, and the turn goes on
+  in the reloaded location or ends `interrupted` with `reason: "shutdown"`, its wakes kept. So
+  `reason: "shutdown"` is a server shutdown, a hand-over or a location closing under a pending
+  request, and nothing else. A pin bump re-checks it with the `archive` group of
   `e2e/run.sh`. Where: `noteInterrupted` in `src/tree/events.ts`, `wakeEnded` in `src/tree/wake.ts`.
 - **Deleting or moving a session rejects its requests**: on `session.deleted`, and on
   `session.moved` in the location it left, the host replies `reject` to the session's pending
@@ -197,7 +208,8 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
 - **`permission.assert` resolves with nothing**: the request's id and `once` or `always` come only
   from the events, and with `save` an `always` saves a project-wide rule, so `courier_answer`
   asserts without it. A refusal is a `Tool.Error` whose `message` holds the person's feedback; a
-  plain rejection throws `Permission.DeclinedError`, which ends the step only if rethrown untouched.
+  plain rejection throws `Permission.DeclinedError`, and a location's shutdown
+  `Permission.CancelledError`; each ends the step only if rethrown untouched.
   Where: `refusalOf` in `src/person/permission.ts`.
 - **`opencode run --auto` replies `once`** to every request in its session, asserted ones included,
   and rejects one whose `metadata.required` is `true` (`packages/cli/src/run/noninteractive.ts`),
@@ -219,7 +231,8 @@ that ran the model would go idle. A pin bump re-checks its name, its shape (cour
   and the turn goes on; one without is a dismissal. So courier wraps no tool of OpenCode's, and its
   default export is a promise plugin. Where: `answerForm` in `src/person/question/answer.ts`.
 - **`form.created` carries the question**: `metadata.kind: "question"`, `metadata.tool`
-  (`messageID` and the call's `id`) and the fields. `form.replied` carries the answer;
+  (`messageID` and the call's `id`, the enclosing `execute` call's when a Code Mode script asks) and
+  the fields. `form.replied` carries the answer;
   `form.cancelled` only the form's id, not why. Why is in the `session.tool.failed` that follows for
   that call id: `error.type` `aborted` with the message "The user dismissed this question", "Tool
   execution interrupted" (the turn was stopped) or "Interaction cancelled because the location shut
@@ -252,11 +265,12 @@ the tree's top session. A pin bump re-checks each trap below with the `unattende
   session's times, `session.wait` still returns at once, and `/goal`'s idle hook reads only host
   jobs. A cancel without a message is a dismissal only to the `question` tool, which awaits its own
   form; behind a plugin's form no call waits, so a dismissal ends nobody's turn.
-- **Only three kinds are shown everywhere.** The desktop and web app render a session's form only
-  when `metadata.kind` is `question`, `websearch.provider` or `mcp-elicitation`
-  (`packages/app/src/session/requests/session-request-tree.ts`), and the question dock reads only
-  `string` and `multiselect` fields, shows each field's `description` and neither the form's title
-  nor `when` conditions. The TUI's form prompt renders any form, with its title
+- **The kind decides who is told, not what is shown.** The desktop and web app's dock shows a
+  session's first pending form of any kind but `env-secret` (`asking` in
+  `packages/desktop/crates/session-view/src/dock/question/mod.rs`), with each field's `description`,
+  else its `title`, and neither the form's title nor `when` conditions; it notifies only for
+  `question`, `mcp-elicitation` and `websearch.provider` (`form_kind_notice` in
+  `packages/desktop/features/notifications/src/events.rs`). The TUI's form prompt renders any form, with its title
   (`packages/tui/src/routes/session/form.tsx`), in place of the session's composer. So courier's
   form is of kind `question`, of question-shaped fields, and names the child in each description.
 - **`opencode run` cancels the forms of its session**, those pending when it is admitted and each
@@ -326,8 +340,9 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
 - **A gone directory answers 404 `LocationNotFoundError`** on routes that boot its location, so a
   `NotFound` tag test for a deleted session matches it too. Where: `isNotFound` in
   `src/platform/json.ts`.
-- **A deleted session's own tag** is `Session.NotFoundError` from the plugin's `session.get`, at load
-  too, and `SessionNotFoundError` over HTTP. What must not be dropped for a session whose directory
+- **A deleted session's own tag** is `SessionNotFoundError`, from the plugin's `session.get`, at load
+  too, as over HTTP: the Promise adapter maps the host's `Session.NotFoundError` to it
+  (`adaptApiMethod` in `packages/plugin/src/promise/adapter.ts`). What must not be dropped for a session whose directory
   is gone, as a worktree is after `courier_cleanup`, tests that tag alone. Where:
   `isSessionNotFound` in `src/platform/json.ts`, `pruneExpired` in `src/tree/roster.ts`.
 - **Directories are canonical**: ones that differ by a trailing slash or `..` are one location, and
@@ -412,7 +427,10 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
   `parentID` succeeds, fails or is interrupted by the person, the host admits
   `<background-result kind="subagent" sessionID="…" state="completed|error|cancelled|running">` with its last text
   (`packages/core/src/session/subagent-completion.ts`, `metadata.source: "subagent"` and `childID`, `steer`, no `resume: false`) and wakes the parent. Nothing opts
-  out. So `courier_stop` waits (`SETTLE_MS`) for the report its interrupt of a background subagent
+  out; with the `subagent_join` flag a succeeded turn's report waits for the child's own jobs,
+  subagents and waiting inbox items, never says `running`, and a held child is woken for any
+  waiting item, a `resume: false` one included
+  (`packages/core/src/session/execution/subagent-report.ts`). So `courier_stop` waits (`SETTLE_MS`) for the report its interrupt of a background subagent
   brings, and interrupts again the parent it woke. A spawned session counts the report as a
   prompt, except the report of a session on its own roster, which a
   [roster entry with `native: true`](architecture.md#storage) brings: that session reports with
@@ -420,7 +438,8 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
   in `src/tree/events.ts`.
 - **`opencode run` owns the family**: it answers the asks of its session's children by `parentID`
   and cancels their forms, and re-checks for exit only when a turn ends in the root or a job
-  (`packages/cli/src/run/noninteractive.ts`). A child still running then holds the run. So a
+  (`packages/cli/src/run/noninteractive.ts`). A subagent the run's own prompt started, still
+  running or with input waiting, holds the run; a child of an earlier prompt does not. So a
   scenario prompts a session that has such a child through the API. Where: `api_prompt` in
   `e2e/run.sh`.
 - **`opencode_session_interrupt`** (`packages/core/src/tool/plugin/session-interrupt.ts`, on every
@@ -428,6 +447,17 @@ lets a plugin change a notification before it goes. A pin bump re-checks each tr
   it by `parentID`, and that session's children by `parentID`. `CHILD_RULES` denies it on `*`, as
   it does `automation_*`, so a spawned session cannot stop its courier parent or a sibling; a root
   keeps it.
+- **`opencode.session.create` and `opencode.session.prompt`**
+  (`packages/core/src/tool/plugin/cross-session.ts`, Code Mode tools on every local session, no
+  flag; `create` is pinned in the catalog) start a session with no `parentID` in any existing
+  folder, with the caller's permission rules, and prompt any session by id, steered or queued. The
+  prompt is a plain `user` item whose metadata is `sessionOrigin: { sessionID }`, and the tools'
+  own `context` hook puts a `[From session …]` line before it. Courier has no rule for either: a
+  session one starts is in no tree, and a prompt one sends counts as typed text, which the fan-up
+  passes up. A pin bump re-checks the metadata key. Where: `typedText` in `src/tree/relay.ts`.
+- **Two levels of subagents**: `experimental.subagent_depth` is 2 unless the config says otherwise
+  (`packages/core/src/session/subagent-depth.ts`), so a subagent may start its own. Where:
+  `src/tree/subtree.ts`.
 - **Code Mode's `agent()`** (`packages/core/src/tool/plugin/codemode-agents.ts`, only with the
   `codemode_agents` flag) asserts `subagent` and creates a child with `parentID`, which it runs
   inside the script: no job, so no `<background-result>`. `courier_tree` lists it as a subagent, and
@@ -532,15 +562,21 @@ writes: [architecture.md](architecture.md#instruction-entries).
 - **An automation sends the plugin no event**: `ctx.experimental.automation` creates, lists and
   deletes them, and courier reads none, so a child that sets one to
   wake itself and ends its turn would read as ended without a report. Every spawned session gets
-  `CHILD_RULES`, `automation_*` denied on `*`: the tools are `create`, `list`, `pause`, `resume` and
-  `delete` in the `automation` namespace (`packages/core/src/tool/plugin/automation.ts`), their ids
+  `CHILD_RULES`, `automation_*` denied on `*`: the tools are `create`, `update`, `list`, `pause`,
+  `resume` and `delete` in the `automation` namespace (`packages/core/src/tool/plugin/automation.ts`), their ids
   and permission actions `automation_<name>`, which a pin bump re-checks. As Code Mode tools in `execute`'s catalog only
-  a rule drops them (`Tool.snapshot`, `packages/core/src/tool.ts`), not the `context` hook. Hence
+  a rule drops them (`Tool.snapshot`, `packages/core/src/tool.ts`), not the `context` hook. The
+  catalog a model is sent names a namespace on one line, `- automation // …`, without its tools or
+  their number (`packages/core/src/codemode/catalog.ts`), and lists a tool only when it is pinned;
+  the rest are found with `search`, which is how the `schedules` group of `e2e/run.sh` reads what a
+  session is offered. Hence
   `courier_later`'s own scheduler ([architecture.md](architecture.md#courier_laters-scheduler)).
   Where: `src/tree/spawn.ts`.
-- **A firing is a `user` item with `metadata.automation`**, sent to its own session, another of
-  the project or a child it creates (`packages/core/src/automation.ts`); the fan-up of typed text
-  skips it. Where: `typedText` in `src/tree/relay.ts`.
+- **A firing is a `synthetic` item with `metadata.source: "automation"`** and `metadata.automation`,
+  steered into its own session, another of the project or a child it creates (`admit` in
+  `packages/core/src/automation.ts`); a pause notice is one with `metadata.automation` and no
+  `source`. Neither is a `user` item, so the fan-up of typed text never sees one, and courier
+  counts each as a new prompt. Where: `kindOf` in `src/tree/events.ts`.
 
 ## `/goal`'s idle reviewer
 

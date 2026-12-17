@@ -225,6 +225,7 @@ describe("answer", () => {
 
     expect(failure).toBe(declined)
     expect(isDeclined(failure)).toBe(true)
+    expect(isDeclined(Object.assign(new Error(""), { _tag: "Permission.CancelledError" }))).toBe(true)
     expect(isDeclined(denied())).toBe(false)
     expect(isDeclined(new Error("x"))).toBe(false)
     expect(worktree.replies).toEqual([])

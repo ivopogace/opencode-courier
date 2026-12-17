@@ -1802,6 +1802,10 @@ run_later() {
       [ -z "$(kv get later/later_e2e_gone)" ] && [ -z "$(kv get later-failed/later_e2e_gone)" ] && echo true || echo false)"
 }
 
+session_tools() {
+  api "session/$1/message" | jq -c '[.data[] | select(.type == "assistant") | .content[]? | select(.type == "tool" and .name == "execute") | .state | tostring | scan("opencode\\.session\\.[a-z_]+")] | unique'
+}
+
 run_schedules() {
   scenario "a spawned session is not offered OpenCode's automation tools, and its root is"
   child_delay 1000
@@ -1812,21 +1816,18 @@ run_schedules() {
   check "the child's session carries the courier's rule denying them" \
     "$(session_info "$child" | jq -r '.permissions == [{ "action": "automation_*", "resource": "*", "effect": "deny" }, { "action": "opencode_session_interrupt", "resource": "*", "effect": "deny" }]')"
   check "the root was offered them" \
-    "$(jq -sr --arg parent "$parent" --arg child "$child" '
-      ([.[] | select(.session == $child) | .opencodeTools] | max) as $below
-      | any(.[]; .session == $parent and (.automations or ($below >= 0 and .opencodeTools > $below)))' <(model_log))"
+    "$(jq -sr --arg parent "$parent" 'any(.[]; .session == $parent and .automations)' <(model_log))"
   check "no request of the child offered them" \
     "$(jq -sr --arg child "$child" '[.[] | select(.session == $child and (.tools | length > 0))]
       | length > 0 and all(.automations | not)' <(model_log))"
 
-  scenario "a spawned session is not offered OpenCode's session interrupt, and its root is"
-  check "the root's requests offered it" \
-    "$(jq -sr --arg parent "$parent" --arg child "$child" '
-      ([.[] | select(.session == $child) | .opencodeTools] | max) as $below
-      | any(.[]; .session == $parent and (.sessionInterrupt or ($below >= 0 and .opencodeTools > $below)))' <(model_log))"
-  check "no request of the child offered it" \
-    "$(jq -sr --arg child "$child" '[.[] | select(.session == $child and (.tools | length > 0))]
-      | length > 0 and all(.sessionInterrupt | not)' <(model_log))"
+  scenario "a spawned session cannot find OpenCode's session interrupt in Code Mode, and its root can"
+  api_prompt "$parent" "E2E-SEARCH-SESSION-TOOLS"
+  api_prompt "$child" "E2E-SEARCH-SESSION-TOOLS"
+  check "the root's search of the namespace lists it" \
+    "$([ -n "$(reply_time "$parent" "SESSION TOOLS SEARCHED" 30)" ] && session_tools "$parent" | jq -r 'index("opencode.session.interrupt") != null' || echo false)"
+  check "the child's search lists the namespace's other tools without it" \
+    "$([ -n "$(reply_time "$child" "SESSION TOOLS SEARCHED" 30)" ] && session_tools "$child" | jq -r 'length > 0 and index("opencode.session.interrupt") == null' || echo false)"
 }
 
 run_roster() {

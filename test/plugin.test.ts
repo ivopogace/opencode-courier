@@ -805,6 +805,10 @@ test("courier_spawn rethrows the person's plain decline of a folder outside the 
     source: { type: "tool", messageID: "msg_p", id: "call_1" },
   })
 
+  const cancelled = Object.assign(new Error("Permission request cancelled because the location shut down."), { _tag: "Permission.CancelledError" })
+  decline(cancelled)
+  expect(await spawning("/elsewhere/prepared")).toBe(cancelled)
+
   decline(Object.assign(new Error("Permission denied: external_directory"), { _tag: "Tool.Error", error: { _tag: "Permission.BlockedError" } }))
   expect(await spawning("/elsewhere/prepared")).toEqual(
     new Error(`courier_spawn failed: ${outsideDirectoryRefusal("/elsewhere/prepared", "/repo", "Permission denied: external_directory")}`),

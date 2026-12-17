@@ -2,12 +2,32 @@
 
 Start many OpenCode V2 sessions from your main one, and they talk to it while they work.
 
+> **Deprecated.** OpenCode 2.6.0 and later start and prompt sessions themselves. opencode-courier
+> gets no new features and follows no OpenCode release after 2.6.1: see [Deprecated](#deprecated).
+
 [![CI](https://github.com/ivopogace/opencode-courier/actions/workflows/ci.yml/badge.svg)](https://github.com/ivopogace/opencode-courier/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/opencode-courier)](https://www.npmjs.com/package/opencode-courier)
 [![License: MIT](https://img.shields.io/npm/l/opencode-courier)](LICENSE)
 [![Supported OpenCode V2 version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fivopogace%2Fopencode-courier%2Fmain%2Fpackage.json&query=%24.peerDependencies%5B%27%40opencode%2Fplugin%27%5D&label=opencode&color=blue)](#supported-opencode-version)
 
 ![A top session fixes two issues in parallel with a lead per issue: a worker's finding wakes its lead mid-run, the lead passes it on, and the sibling rewrites its test, followed in the tree panel](https://raw.githubusercontent.com/ivopogace/opencode-courier/main/docs/demo.gif)
+
+## Deprecated
+
+OpenCode has its own tools for this from 2.6.0 on: `subagent` for ordinary delegation, and
+`opencode.session.create` and `opencode.session.prompt` for independent sessions that message each
+other. A prompt for the main session, with no plugin:
+
+> Create a new independent session with opencode.session.create and give it this prompt: "Run
+> `` `echo $((6 * 7))` ``. When you are done, send the number it printed back to the session that
+> prompted you, with opencode.session.prompt." Then end your turn. When its message arrives, tell
+> me the number.
+
+What OpenCode's tools leave to you, and courier does: a started session's permission request or
+question reaches you where you are, a report carries a status and is asked for when a session ends
+without one, and a tree of sessions is listed, stopped and dropped as one.
+
+The last release works on OpenCode 2.6.1. Fixes are not planned, and the pin stays where it is.
 
 ## Quickstart
 

@@ -89,8 +89,9 @@ subject claims for repositories created after 2026-07-15
 the version that `@opencode/plugin` depends on. CI installs `@opencode/cli` at the version of the
 peer.
 
-`latest.yml` opens an issue, "OpenCode X.Y.Z is out: move the pin from W", for a newer release that
-is `latest` when it runs, once per version. To bump the pin:
+The project is deprecated, and the pin stays at 2.6.1. `latest.yml`, started by hand, opens an
+issue, "OpenCode X.Y.Z is out: move the pin from W", for a newer release that is `latest` when it
+runs, once per version. To bump the pin:
 
 1. Move `@opencode/plugin` (peer and devDependency) to the new version, and `effect` (peer and
    devDependency) to the one it depends on (`npm view @opencode/plugin@<new> dependencies.effect`).

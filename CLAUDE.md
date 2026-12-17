@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 opencode-courier is an OpenCode V2 plugin that lets sessions spawn, message and wake each other
-without polling. Before changing the plugin, read README.md (the user-facing reference),
+without polling. It is deprecated (README.md, "Deprecated"): no new features, and no pin bump past
+OpenCode 2.6.1. Before changing the plugin, read README.md (the user-facing reference),
 `docs/reference.md` (the long form of the behaviour) and `docs/maintainers/plugin-api-notes.md` (the
 host's traps). `docs/maintainers/` also has `architecture.md` (modules, import rules, storage keys,
 the hub), `development.md` (commands, suites, CI), `real-model.md` and `releasing.md`.
@@ -31,7 +32,7 @@ the hub), `development.md` (commands, suites, CI), `real-model.md` and `releasin
   in groups named in its `SUITE`. `tui.sh`: the TUI in tmux. `real-model.sh`: a smoke test with a
   real model, not in CI.
 - `.github/workflows/ci.yml` runs the unit, live (four shards), TUI and SonarCloud jobs on every pull
-  request (the live and TUI jobs skip a docs-only one, SonarCloud a fork's); `latest.yml` runs the live and TUI suites on OpenCode's latest release and opens an issue for a
+  request (the live and TUI jobs skip a docs-only one, SonarCloud a fork's); `latest.yml`, started by hand only, runs the live and TUI suites on OpenCode's latest release and opens an issue for a
   newer one.
 
 ## Commands

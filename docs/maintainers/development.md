@@ -118,5 +118,5 @@ an uncovered line SonarCloud names in `src/tui.tsx` or a module's `tui.tsx` is a
 not of the source. To find it, run the file through `transformSolidSource` from
 `@opentui/solid/scripts/solid-transform.js` and read the line there.
 
-`latest.yml` runs the live suites on the newest OpenCode release, nightly and on `main`, allowed to
+`latest.yml`, started by hand, runs the live suites on the newest OpenCode release, allowed to
 fail. It opens an issue when that release is newer than the pin ([the pin](releasing.md#the-plugin-api-pin)).
